@@ -230,6 +230,39 @@ public class CameraViewHandlerAppleConnectTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task PreviewAspectScalesThePreviewInTheViewOfThePlatformViewFactoryOfTheApp()
+	{
+		SetupBuilder();
+		var provider = new AppleFakeCameraProvider { AvailableCameras = [] };
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var view = new CameraView { PreviewAspect = Aspect.AspectFill };
+			var platformViewOfTheApp = new UIView();
+
+			// Act
+			var (handler, exception, _) = CreateHandlerWithThePlatformViewFactoryOfTheApp(view, provider, () => platformViewOfTheApp);
+
+			try
+			{
+				// Assert
+				Assert.Null(exception);
+				Assert.NotNull(handler);
+				var previewView = new CameraManagerAccessor(handler.CameraManager).PreviewView;
+				Assert.NotNull(previewView);
+				Assert.Same(platformViewOfTheApp, previewView.Superview);
+				var previewLayer = Assert.IsType<AVCaptureVideoPreviewLayer>(previewView.Layer, exactMatch: false);
+				Assert.Equal(AVLayerVideoGravity.ResizeAspectFill, previewLayer.VideoGravity);
+			}
+			finally
+			{
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
 	// The view of an app's factory stays the app's, which may keep or reuse it: the handler takes out and releases only the preview that it put in
 	[Fact]
 	public async Task DisconnectingAHandlerWhosePlatformViewCameFromThePlatformViewFactoryOfTheAppTakesThePreviewOutOfThatViewAndLeavesItToTheApp()

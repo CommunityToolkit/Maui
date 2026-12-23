@@ -44,6 +44,7 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 		Assert.Contains(nameof(ICameraView.ImageCaptureResolution), keys);
 		Assert.Contains(nameof(ICameraView.SelectedCamera), keys);
 		Assert.Contains(nameof(ICameraView.PreviewEffect), keys);
+		Assert.Contains(nameof(ICameraView.PreviewAspect), keys);
 	}
 
 	// Without custom mappers the handlers take CameraViewHandler's static PropertyMapper and CommandMapper when they are created, so the test
@@ -160,11 +161,64 @@ public class CameraViewHandlerAppleTests : CameraHandlerTestBase
 
 			var platformView = handler.PlatformView;
 			var previewLayer = Assert.IsType<AVCaptureVideoPreviewLayer>(platformView.Layer, exactMatch: false);
-			Assert.Equal(AVLayerVideoGravity.ResizeAspectFill, previewLayer.VideoGravity);
+			Assert.Equal(AVLayerVideoGravity.ResizeAspect, previewLayer.VideoGravity);
 			var session = Assert.IsType<AVCaptureSession>(previewLayer.Session, exactMatch: false);
 			Assert.Equal(AVCaptureSession.PresetPhoto, session.SessionPreset);
 			Assert.False(session.Running);
 			Assert.Same(session, new CameraManagerAccessor(handler.CameraManager).CaptureSession);
+
+			DisconnectAndRelease(view);
+		});
+	}
+
+	[Theory]
+	[InlineData(Aspect.AspectFit, AVLayerVideoGravity.ResizeAspect)]
+	[InlineData(Aspect.Center, AVLayerVideoGravity.ResizeAspect)]
+	[InlineData(Aspect.AspectFill, AVLayerVideoGravity.ResizeAspectFill)]
+	[InlineData(Aspect.Fill, AVLayerVideoGravity.ResizeAspectFill)]
+	public async Task PreviewAspectChangesTheVideoGravityOfTheConnectedPreview(Aspect previewAspect, AVLayerVideoGravity expectedVideoGravity)
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var view = new CameraView { PreviewAspect = expectedVideoGravity is AVLayerVideoGravity.ResizeAspect ? Aspect.AspectFill : Aspect.AspectFit };
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+			var previewLayer = Assert.IsType<AVCaptureVideoPreviewLayer>(handler.PlatformView.Layer, exactMatch: false);
+			Assert.NotEqual(expectedVideoGravity, previewLayer.VideoGravity);
+
+			// Act
+			view.PreviewAspect = previewAspect;
+
+			// Assert
+			Assert.Equal(expectedVideoGravity, previewLayer.VideoGravity);
+
+			DisconnectAndRelease(view);
+		});
+	}
+
+	[Fact]
+	public async Task PreviewBarsAreBlackUntilTheAppSetsABackgroundColor()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var view = new CameraView();
+
+			// Act
+			var handler = CreateHandler<AppleNoConnectCameraViewHandler>(view);
+
+			// Assert
+			Assert.Equal(UIColor.Black, handler.PlatformView.BackgroundColor);
+
+			// Act
+			view.BackgroundColor = Colors.Red;
+
+			// Assert
+			Assert.Equal(UIColor.Red, handler.PlatformView.BackgroundColor);
 
 			DisconnectAndRelease(view);
 		});

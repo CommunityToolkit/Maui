@@ -200,6 +200,54 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
+	public async Task PreviewAspectChangesTheScaleTypeOfTheRunningPreview()
+	{
+		// Arrange
+		SetupBuilder();
+
+		await RunWithCameraViewAsync(host =>
+		{
+			foreach (var (previewAspect, expectedScaleType) in new[]
+			{
+				(Aspect.AspectFill, PreviewView.ScaleType.FillCenter),
+				(Aspect.AspectFit, PreviewView.ScaleType.FitCenter),
+				(Aspect.Fill, PreviewView.ScaleType.FillCenter),
+				(Aspect.Center, PreviewView.ScaleType.FitCenter)
+			})
+			{
+				// Act
+				host.View.PreviewAspect = previewAspect;
+
+				// Assert
+				Assert.Equal(expectedScaleType, host.PreviewView.GetScaleType());
+			}
+
+			return Task.CompletedTask;
+		});
+	}
+
+	// Setting the default value on purpose: what counts is that the app set the property, not which value it has
+	[Fact]
+	public async Task PreviewAspectThatTheAppSetsReplacesTheScaleTypeOfItsOwnPreviewView()
+	{
+		// Arrange
+		SetupBuilder();
+		EnsureCameraPermissions();
+		var view = new CameraView { PreviewAspect = Aspect.AspectFit };
+
+		// Act
+		var previewViewOfTheApp = await ConnectWithThePlatformViewFactoryOfTheAppAsync(view);
+
+		// Assert
+		await RunWithCameraViewAsync(host =>
+		{
+			Assert.Same(previewViewOfTheApp, host.Handler.PlatformView);
+			Assert.Equal(PreviewView.ScaleType.FitCenter, previewViewOfTheApp.GetScaleType());
+			return Task.CompletedTask;
+		}, view, disconnectWhenDone: false);
+	}
+
+	[Fact]
 	public async Task HandlerUsesTheMappersItWasGiven()
 	{
 		SetupBuilder();

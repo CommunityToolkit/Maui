@@ -30,7 +30,7 @@ public class CameraManagerAppleTests : CameraHandlerTestBase
 			var platformView = scope.Manager.CreatePlatformView();
 
 			var previewLayer = Assert.IsType<AVCaptureVideoPreviewLayer>(platformView.Layer, exactMatch: false);
-			Assert.Equal(AVLayerVideoGravity.ResizeAspectFill, previewLayer.VideoGravity);
+			Assert.Equal(AVLayerVideoGravity.ResizeAspect, previewLayer.VideoGravity);
 
 			var session = Assert.IsType<AVCaptureSession>(previewLayer.Session, exactMatch: false);
 			Assert.Same(scope.Access.CaptureSession, session);

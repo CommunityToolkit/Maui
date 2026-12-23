@@ -1,4 +1,5 @@
-﻿using Android.Content.PM;
+﻿using System.Runtime.Versioning;
+using Android.Content.PM;
 using Android.Runtime;
 using AndroidX.Camera.Core;
 using AndroidX.Camera.Extensions;
@@ -53,6 +54,69 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 			Assert.Equal(PreviewView.ScaleType.FitCenter, previewView.GetScaleType());
 			Assert.Same(AppContext, previewView.Context);
 		});
+	}
+
+	[Fact]
+	[SupportedOSPlatform("android26.0")]
+	public async Task ACroppedPreviewStaysInsideItsView()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(26))
+		{
+			throw new SkipException("PixelCopy needs Android 8 (API 26) or later.");
+		}
+
+		SetupBuilder();
+
+		await RunWithStreamingSessionAsync(async session =>
+		{
+			// Arrange
+			const int previewSize = 240;
+			const int margin = 20;
+			var previewView = session.PreviewView!;
+			var parent = (Android.Views.ViewGroup)previewView.Parent!;
+			// MAUI's layouts do not clip their children
+			parent.SetClipChildren(false);
+			parent.SetBackgroundColor(Android.Graphics.Color.Magenta);
+			previewView.LayoutParameters = new Android.Widget.FrameLayout.LayoutParams(previewSize, previewSize) { Gravity = Android.Views.GravityFlags.Center };
+			await AssertionExtensions.AssertEventually(() => previewView.Width == previewSize && previewView.Height == previewSize, 5000, 20, "The preview was not resized.");
+
+			// Act
+			session.View.PreviewAspect = Aspect.AspectFill;
+			session.Manager.UpdatePreviewAspect();
+
+			// Assert: the picture is larger than the view, so only clipping keeps it off the parent
+			await AssertionExtensions.AssertEventually(() => IsViewfinderLargerThan(previewView, previewSize), 10000, 20, "The viewfinder never grew beyond the preview's bounds.");
+			for (var frame = 0; frame < 3; frame++)
+			{
+				await WaitForNextFrameAsync(previewView);
+			}
+
+			var location = new int[2];
+			previewView.GetLocationInWindow(location);
+			using var area = new Android.Graphics.Rect(location[0] - margin, location[1] - margin, location[0] + previewSize + margin, location[1] + previewSize + margin);
+			using var bitmap = await CopyWindowAreaAsync(area) ?? throw new InvalidOperationException("PixelCopy failed.");
+			var middle = bitmap.Width / 2;
+			var last = bitmap.Width - 1;
+			foreach (var (side, x, y) in new[] { ("left", 0, middle), ("right", last, middle), ("top", middle, 0), ("bottom", middle, last) })
+			{
+				var pixel = new Android.Graphics.Color(bitmap.GetPixel(x, y));
+				Assert.True(pixel.R > 247 && pixel.G < 8 && pixel.B > 247, $"The preview drew over its parent at the {side}: ({pixel.R}, {pixel.G}, {pixel.B}).");
+			}
+		});
+	}
+
+	static bool IsViewfinderLargerThan(PreviewView previewView, int size) =>
+		Enumerable.Range(0, previewView.ChildCount)
+			.Select(previewView.GetChildAt)
+			.OfType<Android.Views.View>()
+			.Where(child => child is Android.Views.SurfaceView or Android.Views.TextureView)
+			.Any(viewfinder => viewfinder.Width * viewfinder.ScaleX > size + 1 || viewfinder.Height * viewfinder.ScaleY > size + 1);
+
+	static Task WaitForNextFrameAsync(Android.Views.View view)
+	{
+		var frameStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		view.PostOnAnimation(new Java.Lang.Runnable(() => frameStartedSource.TrySetResult()));
+		return frameStartedSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
 	}
 
 	[Fact]
@@ -379,7 +443,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 	// executor (CreatePlatformView creates it) and a Context that is a LifecycleOwner (CameraX binds the camera to one). The guards
 	// themselves are tested in CameraManagerGuardAndroidTests.
 	[Theory]
-	[InlineData("resolutionSelector")]
+	[InlineData("previewResolutionSelector")]
 	[InlineData("cameraExecutor")]
 	[InlineData("lifecycleOwner")]
 	public async Task ConnectCameraWithoutAPreconditionOfTheUseCasesReportsItsExceptionAndLetsNothingEscape(string missing)
@@ -390,7 +454,7 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		// Reading the real cameras initializes CameraX, so the listener of ConnectCamera runs within a few UI-thread messages.
 		var provider = new StubCameraProvider { AvailableCameras = await GetRealCamerasAsync() };
 		var session = await CreateSessionAsync(provider, missing is "lifecycleOwner" ? new TestMauiContext(MauiContext, Android.App.Application.Context) : null);
-		if (missing is not "resolutionSelector")
+		if (missing is not "previewResolutionSelector")
 		{
 			await session.Manager.UpdateCaptureResolution(Size.Zero, CancellationToken.None);
 		}
@@ -1233,7 +1297,8 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 			var nativeObjects = new[]
 			{
 				"camera", "cameraControl", "cameraPreview", "cameraExecutor", "imageCapture", "videoCapture", "videoRecorder",
-				"imageCallback", "previewView", "processCameraProvider", "resolutionSelector", "resolutionFilter", "orientationListener"
+				"imageCallback", "previewView", "processCameraProvider", "resolutionSelector", "resolutionFilter", "previewResolutionSelector",
+				"previewResolutionFilter", "orientationListener"
 			}.ToDictionary(name => name, name => GetPrivateField<Java.Lang.Object>(session.Manager, name));
 			AotSafeAssert.All(nativeObjects, entry => Assert.NotNull(entry.Value));
 

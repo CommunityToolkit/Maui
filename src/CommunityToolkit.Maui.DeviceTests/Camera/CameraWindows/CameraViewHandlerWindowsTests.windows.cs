@@ -41,6 +41,34 @@ public class CameraViewHandlerWindowsTests : CameraHandlerTestBase
 		Assert.Contains(nameof(ICameraView.ImageCaptureResolution), keys);
 		Assert.Contains(nameof(ICameraView.SelectedCamera), keys);
 		Assert.Contains(nameof(ICameraView.PreviewEffect), keys);
+		Assert.Contains(nameof(ICameraView.PreviewAspect), keys);
+	}
+
+	[Theory]
+	[InlineData(Aspect.AspectFit, Microsoft.UI.Xaml.Media.Stretch.Uniform)]
+	[InlineData(Aspect.Center, Microsoft.UI.Xaml.Media.Stretch.Uniform)]
+	[InlineData(Aspect.AspectFill, Microsoft.UI.Xaml.Media.Stretch.UniformToFill)]
+	[InlineData(Aspect.Fill, Microsoft.UI.Xaml.Media.Stretch.UniformToFill)]
+	public async Task PreviewAspectChangesTheStretchOfTheConnectedPreview(Aspect previewAspect, Microsoft.UI.Xaml.Media.Stretch expectedStretch)
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var oppositePreviewAspect = expectedStretch is Microsoft.UI.Xaml.Media.Stretch.Uniform ? Aspect.AspectFill : Aspect.AspectFit;
+			var view = new CameraView { PreviewAspect = oppositePreviewAspect };
+			var handler = CreateHandler<WindowsNoConnectCameraViewHandler>(view);
+			var mediaElement = Assert.IsType<MediaPlayerElement>(handler.PlatformView);
+			Assert.NotEqual(expectedStretch, mediaElement.Stretch);
+
+			// Act
+			view.PreviewAspect = previewAspect;
+
+			// Assert
+			Assert.Equal(expectedStretch, mediaElement.Stretch);
+			DisconnectAndRelease(view);
+		});
 	}
 
 	// Without custom mappers the handlers take CameraViewHandler's static PropertyMapper and CommandMapper when they are created, so the test
