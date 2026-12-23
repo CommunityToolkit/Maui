@@ -57,6 +57,9 @@ sealed class ViewImage(int width, int height, int[] pixels, double viewHeight)
 	public bool HasSameColor(double horizontalFraction, double otherHorizontalFraction) =>
 		!IsEmpty && IsSamePixel(GetMiddlePixel(horizontalFraction), GetMiddlePixel(otherHorizontalFraction));
 
+	public bool HasSamePixels(ViewImage other) =>
+		!IsEmpty && other.HasSize(width, height) && other.HasPixels(pixels);
+
 	// The same tolerance as the other pixel assertions
 	static bool IsSamePixel(int first, int second) =>
 		Enumerable.Range(0, 4).All(component => Math.Abs(((first >> (component * 8)) & 0xFF) - ((second >> (component * 8)) & 0xFF)) <= 1);
@@ -67,6 +70,10 @@ sealed class ViewImage(int width, int height, int[] pixels, double viewHeight)
 
 		return IsSamePixel(pixel, (alpha << 24) | (red << 16) | (green << 8) | blue);
 	}
+
+	bool HasSize(int otherWidth, int otherHeight) => (width, height) == (otherWidth, otherHeight);
+
+	bool HasPixels(int[] otherPixels) => pixels.Zip(otherPixels).All(static pair => IsSamePixel(pair.First, pair.Second));
 
 	int GetColumn(double horizontalFraction) => (int)Math.Round(horizontalFraction * (width - 1));
 

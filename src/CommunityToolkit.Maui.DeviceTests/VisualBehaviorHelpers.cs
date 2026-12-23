@@ -5,6 +5,7 @@ using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using System.Runtime.ExceptionServices;
 using CommunityToolkit.Maui.DeviceTests.Runners;
 using CoreGraphics;
+using UIKit;
 using PlatformView = UIKit.UIView;
 #elif ANDROID
 using Microsoft.Maui.Platform;
@@ -60,12 +61,21 @@ static class VisualBehaviorHelpers
 	}
 #else
 #if IOS || MACCATALYST
-	public static async Task<ViewImage> GetImageAsync(PlatformView platformView, IMauiContext mauiContext)
+	// ToBitmap renders the layer, and iOS 26 leaves a slider's glass thumb out of that picture
+	public static Task<ViewImage> GetImageAsync(PlatformView platformView, IMauiContext mauiContext)
 	{
-		using var bitmap = await platformView.ToBitmap(mauiContext);
+		_ = mauiContext;
+
+		if (platformView.Bounds.IsEmpty)
+		{
+			return Task.FromResult(new ViewImage(0, 0, [], 0));
+		}
+
+		using var renderer = new UIGraphicsImageRenderer(platformView.Bounds.Size);
+		using var bitmap = renderer.CreateImage(_ => platformView.DrawViewHierarchy(platformView.Bounds, true));
 		if (bitmap.CGImage is not CGImage cgImage)
 		{
-			return new ViewImage(0, 0, [], 0);
+			return Task.FromResult(new ViewImage(0, 0, [], 0));
 		}
 
 		var width = (int)cgImage.Width;
@@ -81,7 +91,7 @@ static class VisualBehaviorHelpers
 			pixels[i] = (bytes[i * 4 + 3] << 24) | (bytes[i * 4] << 16) | (bytes[i * 4 + 1] << 8) | bytes[i * 4 + 2];
 		}
 
-		return new ViewImage(width, height, pixels, platformView.Bounds.Height);
+		return Task.FromResult(new ViewImage(width, height, pixels, platformView.Bounds.Height));
 	}
 #else
 	public static async Task<ViewImage> GetImageAsync(PlatformView platformView, IMauiContext mauiContext)

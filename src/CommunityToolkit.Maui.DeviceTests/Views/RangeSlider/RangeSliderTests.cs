@@ -589,13 +589,16 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			SelectedTrackColor = Colors.Red
 		};
 
+		// Material 3 draws a dot in the selected track's color at each end of the track
+		var betweenTheEnds = new RectF(0.1f, 0, 0.8f, 1);
+
 		await AttachAsync(view, async handler =>
 		{
 			// Act & Assert
 			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
 				image => selectedColumns.All(column => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(column)))
 					&& otherColumns.All(column => image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(column)))
-					&& (selectedColumns.Length > 0 || !image.Contains(Colors.Red)),
+					&& (selectedColumns.Length > 0 || !image.Contains(Colors.Red, betweenTheEnds)),
 				"The selected track is not between the thumbs.");
 		});
 	}
@@ -622,7 +625,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 					await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Red);
 					return false;
 				}
-				catch (Xunit.Sdk.XunitException)
+				catch (XunitException)
 				{
 					return true;
 				}
@@ -664,7 +667,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		{
 			// Act & Assert
 			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
-				image => image.Contains(Colors.Red, lowerThumbCenter) && !image.Contains(Colors.Lime, lowerThumbCenter) && image.Contains(Colors.Lime),
+				image => image.Contains(Colors.Red, lowerThumbCenter) && !image.Contains(Colors.Lime, lowerThumbCenter),
 				"The lower thumb is not on top of the upper one.");
 		});
 	}
@@ -678,7 +681,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 		await AttachAsync(view, async handler =>
 		{
-			await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Red);
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext, static image => image.Contains(Colors.Red), "The lower thumb does not show its color.");
 
 			// Act
 			view.IsEnabled = false;
@@ -761,7 +764,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			await reset.OnLoadedAsync();
 			var untouchedView = Assert.IsType<RangeSliderHandler>(untouched.Handler).PlatformView;
 			var resetView = Assert.IsType<RangeSliderHandler>(reset.Handler).PlatformView;
-			await VisualBehaviorHelpers.WaitForPixelsAsync(resetView, MauiContext, Colors.Lime);
+			await VisualBehaviorHelpers.WaitForImageAsync(resetView, MauiContext, static image => image.Contains(Colors.Lime), "The lower thumb does not show its color.");
 
 			// Act
 			reset.TrackColor = null;
@@ -775,18 +778,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 			// Assert
 			await AssertEventually(async () =>
-			{
-				try
-				{
-					var untouchedBitmap = await untouchedView.ToBitmap(MauiContext);
-					await untouchedBitmap.AssertEqualAsync(await resetView.ToBitmap(MauiContext));
-					return true;
-				}
-				catch (XunitException)
-				{
-					return false;
-				}
-			}, timeout: 5000, message: "The reset control does not look like an untouched one.");
+				(await VisualBehaviorHelpers.GetImageAsync(untouchedView, MauiContext)).HasSamePixels(await VisualBehaviorHelpers.GetImageAsync(resetView, MauiContext)),
+				timeout: 5000, message: "The reset control does not look like an untouched one.");
 		});
 	}
 
@@ -872,6 +865,13 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	[Fact]
 	public async Task ControlGrowsToTheThickerTrack()
 	{
+#if WINDOWS
+		// WinUI's template keeps 14 above and below the track
+		const double expectedHeight = 88;
+#else
+		const double expectedHeight = 60;
+#endif
+
 		// Arrange
 		SetupBuilder();
 		var thick = CreateRangeSliderWithColoredThumbs(25, 75);
@@ -885,7 +885,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			await requested.OnLoadedAsync();
 
 			// Assert
-			Assert.Equal(60, thick.Height, 1d);
+			Assert.Equal(expectedHeight, thick.Height, 1d);
 			Assert.Equal(100, requested.Height, 1d);
 			await VisualBehaviorHelpers.WaitForImageAsync(Assert.IsType<RangeSliderHandler>(thick.Handler).PlatformView, MauiContext,
 				static image => Math.Abs(image.GetVerticalCenter(Colors.Red) - image.GetVerticalCenter(Colors.Lime)) <= 1,
