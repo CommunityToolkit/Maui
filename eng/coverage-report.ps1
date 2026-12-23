@@ -187,8 +187,9 @@ function ConvertTo-FileCobertura {
             $writer.WriteAttributeString('name', $packageName)
             $writer.WriteStartElement('classes')
             foreach ($file in ($packages[$packageName].Keys | Sort-Object)) {
-                # ReportGenerator reads '/', '+' and '$' in class names as nesting.
-                $className = ($file -replace '^src/', '' -replace '\.cs$', '').Replace('/', '.').Replace('+', '.').Replace('$', '.')
+                # ReportGenerator reads '/', '+' and '$' in class names as nesting. It also adds the lines of a class 'X.Y' to a class 'X', so
+                # without the extension the lines of X.Y.cs would count twice next to X.cs.
+                $className = ($file -replace '^src/', '').Replace('/', '.').Replace('+', '.').Replace('$', '.')
                 $writer.WriteStartElement('class')
                 $writer.WriteAttributeString('name', $className)
                 $writer.WriteAttributeString('filename', $file)
