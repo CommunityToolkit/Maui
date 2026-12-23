@@ -59,17 +59,6 @@ public partial class MauiRangeSlider : UIControl
 	/// <inheritdoc/>
 	public override bool CanBecomeFocused => Enabled;
 
-	/// <inheritdoc/>
-	public override UISemanticContentAttribute SemanticContentAttribute
-	{
-		get => base.SemanticContentAttribute;
-		set
-		{
-			base.SemanticContentAttribute = value;
-			SetNeedsLayout();
-		}
-	}
-
 	bool IsRightToLeft => EffectiveUserInterfaceLayoutDirection is UIUserInterfaceLayoutDirection.RightToLeft;
 
 	bool AreThumbsAtOnePlace => values.UpperPosition - values.LowerPosition < samePlaceTolerance;
@@ -443,7 +432,7 @@ public partial class MauiRangeSlider : UIControl
 	// Disabled thumbs are translucent: without a hole under each one, the track and the other thumb show through
 	void UpdateDisabledMasks()
 	{
-		if (Enabled)
+		if (Enabled || Bounds.IsEmpty)
 		{
 			track.Layer.Mask = null;
 			upperSlider.Layer.Mask = null;
@@ -454,18 +443,30 @@ public partial class MauiRangeSlider : UIControl
 		var upperThumb = GetDrawnThumbRectangle(values.UpperPosition);
 		var tracks = ConvertRectFromView(track.Bounds.UnionWith(selectedRange.Frame), track);
 
-		var trackMask = CreateMaskWithHole(track, tracks, lowerThumb);
-		// Two holes in one path would fill each other where they overlap
-		trackMask.Mask = CreateMaskWithHole(track, tracks, upperThumb);
-		track.Layer.Mask = trackMask;
-		upperSlider.Layer.Mask = CreateMaskWithHole(upperSlider, Bounds.Inset(-largestThumbShadow, -largestThumbShadow), lowerThumb);
+		track.Layer.Mask = CreateMaskWithHoles(track, tracks, lowerThumb, upperThumb);
+		upperSlider.Layer.Mask = CreateMaskWithHoles(upperSlider, Bounds.Inset(-largestThumbShadow, -largestThumbShadow), lowerThumb);
 	}
 
-	CAShapeLayer CreateMaskWithHole(UIView view, CGRect visibleArea, CGRect hole)
+	// A picture, because overlapping holes of one path fill each other again, and iOS 17 ignores the mask of a mask
+	CALayer CreateMaskWithHoles(UIView view, CGRect visibleArea, params CGRect[] holes)
 	{
-		using var path = UIBezierPath.FromRect(ConvertRectToView(visibleArea, view));
-		path.AppendPath(UIBezierPath.FromRoundedRect(ConvertRectToView(hole, view), hole.Height / 2));
-		return new CAShapeLayer { Path = path.CGPath, FillRule = CAShapeLayer.FillRuleEvenOdd };
+		var area = ConvertRectToView(visibleArea, view);
+		using var renderer = new UIGraphicsImageRenderer(area.Size);
+		using var image = renderer.CreateImage(context =>
+		{
+			UIColor.Black.SetFill();
+			context.FillRect(new CGRect(CGPoint.Empty, area.Size));
+
+			foreach (var hole in holes)
+			{
+				var holeInArea = ConvertRectToView(hole, view);
+				holeInArea.Offset(-area.X, -area.Y);
+				using var path = UIBezierPath.FromRoundedRect(holeInArea, holeInArea.Height / 2);
+				path.Fill(CGBlendMode.Clear, 1);
+			}
+		});
+
+		return new CALayer { Frame = area, Contents = image.CGImage };
 	}
 
 	CGRect GetDrawnThumbRectangle(double position)
