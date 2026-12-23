@@ -25,6 +25,7 @@ CommunityToolkit.Maui.Maps released with the `-maps` suffix until it was retired
 ## Versioning
 
 - Rules: any breaking change gives a major, else a feature gives a minor, else a patch.
+- A change of behavior without an API break needs no major and gets no `breaking change` label. The notes still list it under breaking changes, with what to do.
 - CommunityToolkit.Maui and Core share one version. A breaking change in either makes both major.
 - Version source: `tag`; changelog: none. Publish trigger: `push tag`.
 - CI derives the version from the tag (`.github/workflows/dotnet-build.yml`, workflow `Build`): the suffix (`-camera`, `-mediaelement`) is stripped, so `9.0.0-camera` builds Camera `9.0.0`.
