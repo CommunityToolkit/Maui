@@ -67,7 +67,7 @@ sealed record RangeSliderValues
 
 		if (!TryGetStepCount(out var stepCount))
 		{
-			return StopAtOtherThumb(thumb, valueInRange);
+			return IsAtOtherThumb(thumb, valueInRange) ? GetValueOfOtherThumb(thumb) : StopAtOtherThumb(thumb, valueInRange);
 		}
 
 		var nearestStop = GetNearestStop(valueInRange, stepCount);
@@ -143,6 +143,16 @@ sealed record RangeSliderValues
 	{
 		var wholeQuotient = Math.Round(quotient);
 		return Math.Abs(quotient - wholeQuotient) <= wholeStepTolerance ? wholeQuotient : quotient;
+	}
+
+	double GetValueOfOtherThumb(RangeSliderThumb thumb) => thumb is RangeSliderThumb.Lower ? UpperValue : LowerValue;
+
+	// Android and iOS give a position as a float: a thumb stopped by one at 77 comes back as 76.99999809265137
+	bool IsAtOtherThumb(RangeSliderThumb thumb, double value)
+	{
+		var otherPosition = thumb is RangeSliderThumb.Lower ? UpperPosition : LowerPosition;
+
+		return (float)((value - Minimum) / (Maximum - Minimum)) == (float)otherPosition;
 	}
 
 	double StopAtOtherThumb(RangeSliderThumb thumb, double value) =>
