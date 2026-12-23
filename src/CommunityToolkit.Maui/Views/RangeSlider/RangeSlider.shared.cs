@@ -1,453 +1,347 @@
-using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows.Input;
 using CommunityToolkit.Maui.Core;
-using CommunityToolkit.Maui.Extensions;
-using Microsoft.Maui.Controls.Shapes;
 
 namespace CommunityToolkit.Maui.Views;
 
 /// <summary>
-/// RangeSlider control
+/// A slider with two thumbs, with which the user selects a range of numbers, such as a lowest and a highest price.
 /// </summary>
-public partial class RangeSlider : ContentView
+/// <remarks>
+/// The control never changes a <see cref="LowerValue"/> or <see cref="UpperValue"/> that the app set. A thumb whose value can't be shown, because
+/// it is outside <see cref="Minimum"/> to <see cref="Maximum"/> or past the other thumb, is drawn at the nearest possible place. The properties
+/// change only when the user moves a thumb: then both of them get the values that the thumbs show.
+/// To show the high end on the left, set <see cref="VisualElement.FlowDirection"/> to <see cref="FlowDirection.RightToLeft"/>.
+/// </remarks>
+public partial class RangeSlider : View, IRangeSlider
 {
-	/// <summary>
-	/// Gets or sets the minimum value
-	/// </summary>
-	[BindableProperty]
-	public partial double MinimumValue { get; set; } = RangeSliderDefaults.MinimumValue;
+	// Long enough for a Maximum that arrives from a server after a Minimum from XAML
+	internal static readonly TimeSpan ReversedRangeTraceDelay = TimeSpan.FromSeconds(5);
+
+	readonly WeakEventManager weakEventManager = new();
+
+	bool isLowerValueSet;
+	bool isUpperValueSet;
+	bool isFollowingRange;
+	bool isReversedRangeTraceStarted;
 
 	/// <summary>
-	/// Gets or sets the maximum value
-	/// </summary>
-	[BindableProperty]
-	public partial double MaximumValue { get; set; } = RangeSliderDefaults.MaximumValue;
-
-	/// <summary>
-	/// Gets or sets the lower value
-	/// </summary>
-	[BindableProperty(CoerceValueMethodName = nameof(CoerceLowerValue))]
-	public partial double LowerValue { get; set; } = RangeSliderDefaults.LowerValue;
-
-	/// <summary>
-	/// Gets or sets the upper value
-	/// </summary>
-	[BindableProperty(CoerceValueMethodName = nameof(CoerceUpperValue))]
-	public partial double UpperValue { get; set; } = RangeSliderDefaults.UpperValue;
-
-	/// <summary>
-	/// Gets or sets the step size
-	/// </summary>
-	[BindableProperty]
-	public partial double StepSize { get; set; } = RangeSliderDefaults.StepSize;
-
-	/// <summary>
-	/// Gets or sets the lower thumb color
-	/// </summary>
-	[BindableProperty]
-	public partial Color LowerThumbColor { get; set; } = RangeSliderDefaults.LowerThumbColor;
-
-	/// <summary>
-	/// Gets or sets the upper thumb color
-	/// </summary>
-	[BindableProperty]
-	public partial Color UpperThumbColor { get; set; } = RangeSliderDefaults.UpperThumbColor;
-
-	/// <summary>
-	/// Gets or sets the inner track color
-	/// </summary>
-	[BindableProperty]
-	public partial Color InnerTrackColor { get; set; } = RangeSliderDefaults.InnerTrackColor;
-
-	/// <summary>
-	/// Gets or sets the inner track size
-	/// </summary>
-	[BindableProperty]
-	public partial double InnerTrackSize { get; set; } = RangeSliderDefaults.InnerTrackSize;
-
-	/// <summary>
-	/// Gets or sets the inner track corner radius
-	/// </summary>
-	[BindableProperty]
-	public partial CornerRadius InnerTrackCornerRadius { get; set; } = RangeSliderDefaults.InnerTrackCornerRadius;
-
-	/// <summary>
-	/// Gets or sets the outer track color
-	/// </summary>
-	[BindableProperty]
-	public partial Color OuterTrackColor { get; set; } = RangeSliderDefaults.OuterTrackColor;
-
-	/// <summary>
-	/// Gets or sets the outer track size
-	/// </summary>
-	[BindableProperty]
-	public partial double OuterTrackSize { get; set; } = RangeSliderDefaults.OuterTrackSize;
-
-	/// <summary>
-	/// Gets or sets the outer track corner radius
-	/// </summary>
-	[BindableProperty]
-	public partial CornerRadius OuterTrackCornerRadius { get; set; } = RangeSliderDefaults.OuterTrackCornerRadius;
-
-	internal static readonly BindablePropertyKey FocusModePropertyKey = BindableProperty.CreateReadOnly(nameof(FocusMode), typeof(RangeSliderFocusMode), typeof(RangeSlider), RangeSliderDefaults.FocusMode);
-
-	/// <summary>
-	/// This is a read-only <see cref="FocusMode"/> property that represents the focus state of the slider thumbs.
-	/// </summary>
-	public static readonly BindableProperty FocusModeProperty = FocusModePropertyKey.BindableProperty;
-
-	/// <summary>
-	/// Gets the current focus state of the slider thumbs.
-	/// </summary>
-	public RangeSliderFocusMode FocusMode => (RangeSliderFocusMode)GetValue(FocusModeProperty);
-
-	/// <summary>
-	/// Gets the platform-specific thumb size measured from the underlying .NET MAUI Slider thumb.
-	/// It was observed that the thumb size differs on Windows compared to other platforms.
-	/// </summary>
-#if WINDOWS
-	public const double PlatformThumbSize = 17.5;
-#else
-	public const double PlatformThumbSize = 31.5;
-#endif
-
-	readonly RoundRectangle outerTrack = new()
-	{
-		HorizontalOptions = LayoutOptions.Start,
-		VerticalOptions = LayoutOptions.Center,
-	};
-
-	readonly RoundRectangle innerTrack = new()
-	{
-		HorizontalOptions = LayoutOptions.Start,
-		VerticalOptions = LayoutOptions.Center,
-	};
-
-	readonly Slider lowerSlider = new()
-	{
-		HorizontalOptions = LayoutOptions.Start,
-		VerticalOptions = LayoutOptions.Center,
-		BackgroundColor = Colors.Transparent,
-		MinimumTrackColor = Colors.Transparent,
-		MaximumTrackColor = Colors.Transparent,
-	};
-
-	readonly Slider upperSlider = new()
-	{
-		HorizontalOptions = LayoutOptions.End,
-		VerticalOptions = LayoutOptions.Center,
-		BackgroundColor = Colors.Transparent,
-		MinimumTrackColor = Colors.Transparent,
-		MaximumTrackColor = Colors.Transparent,
-	};
-
-	/// <summary>
-	/// Internal property used to defer clamping until initialization completes so all bindable properties, bindings, and default values settle before coercion runs.
-	/// </summary>
-	internal bool IsClampingEnabled { get; set; }
-
-	/// <summary>
-	/// Initializes a new instance of the <see cref="RangeSlider"/> class
-	/// </summary>
-	public RangeSlider()
-	{
-		PropertyChanged += HandlePropertyChanged;
-
-		WidthRequest = RangeSliderDefaults.WidthRequest;
-		outerTrack.SetBinding(RoundRectangle.HeightRequestProperty, BindingBase.Create<RangeSlider, double>(static p => p.OuterTrackSize, BindingMode.OneWay, source: this));
-		outerTrack.SetBinding(RoundRectangle.BackgroundColorProperty, BindingBase.Create<RangeSlider, Color>(static p => p.OuterTrackColor, BindingMode.OneWay, source: this));
-		outerTrack.SetBinding(RoundRectangle.CornerRadiusProperty, BindingBase.Create<RangeSlider, CornerRadius>(static p => p.OuterTrackCornerRadius, BindingMode.OneWay, source: this));
-		innerTrack.SetBinding(RoundRectangle.HeightRequestProperty, BindingBase.Create<RangeSlider, double>(static p => p.InnerTrackSize, BindingMode.OneWay, source: this));
-		innerTrack.SetBinding(RoundRectangle.BackgroundColorProperty, BindingBase.Create<RangeSlider, Color>(static p => p.InnerTrackColor, BindingMode.OneWay, source: this));
-		innerTrack.SetBinding(RoundRectangle.CornerRadiusProperty, BindingBase.Create<RangeSlider, CornerRadius>(static p => p.InnerTrackCornerRadius, BindingMode.OneWay, source: this));
-		lowerSlider.SetBinding(Slider.ThumbColorProperty, BindingBase.Create<RangeSlider, Color>(static p => p.LowerThumbColor, BindingMode.OneWay, source: this));
-		upperSlider.SetBinding(Slider.ThumbColorProperty, BindingBase.Create<RangeSlider, Color>(static p => p.UpperThumbColor, BindingMode.OneWay, source: this));
-
-		Content = new Grid
-		{
-			Children =
-			{
-				outerTrack,
-				innerTrack,
-				lowerSlider,
-				upperSlider,
-			},
-		};
-
-		Loaded += FinalizeInitialization;
-	}
-
-	/// <summary>
-	/// Initializes a new instance of the RangeSlider class for unit testing purposes.
-	/// </summary>
-	/// <param name="unitTest">The value is irrelevant - passing this parameter enables the class for unit testing scenarios.</param>
-	internal RangeSlider(bool unitTest) : this()
-	{
-		FinalizeInitialization(this, EventArgs.Empty);
-	}
-
-	/// <summary>
-	/// Enables clamping and finalizes setup after all bindable properties, bindings, and defaults have been initialized.
-	/// Once initialization completes, coerces <see cref="LowerValue"/> and <see cref="UpperValue"/> into valid, clamped ranges,
-	/// wires up event handlers, and updates slider ranges, values, focus state, and track layouts.
-	/// </summary>
-	void FinalizeInitialization(object? sender, EventArgs e)
-	{
-		IsClampingEnabled = true;
-		CoerceValue(LowerValueProperty);
-		CoerceValue(UpperValueProperty);
-		lowerSlider.DragStarted += HandleLowerSliderDragStarted;
-		lowerSlider.DragCompleted += HandleLowerSliderDragCompleted;
-		lowerSlider.PropertyChanged += HandleLowerSliderPropertyChanged;
-		lowerSlider.Focused += HandleLowerSliderFocused;
-		upperSlider.DragStarted += HandleUpperSliderDragStarted;
-		upperSlider.DragCompleted += HandleUpperSliderDragCompleted;
-		upperSlider.PropertyChanged += HandleUpperSliderPropertyChanged;
-		upperSlider.Focused += HandleUpperSliderFocused;
-		UpdateSliderRanges();
-		UpdateLowerSliderValue();
-		UpdateUpperSliderValue();
-		UpdateFocusedSliderLayout();
-		UpdateOuterTrackLayout();
-		UpdateInnerTrackLayout();
-	}
-
-	/// <summary>
-	/// This method changes the value of the <see cref="FocusMode"/> property.
-	/// </summary>
-	/// <param name="focusMode">The new focus mode</param>
-	protected void SetFocusMode(RangeSliderFocusMode focusMode) => SetValue(FocusModePropertyKey, focusMode);
-
-	static object CoerceLowerValue(BindableObject bindable, object value)
-	{
-		var rangeSlider = (RangeSlider)bindable;
-		var input = (double)value;
-
-		if (rangeSlider.IsClampingEnabled)
-		{
-			if (rangeSlider.MinimumValue <= rangeSlider.MaximumValue)
-			{
-				input = Math.Min(Math.Clamp(input, rangeSlider.MinimumValue, rangeSlider.MaximumValue), rangeSlider.UpperValue);
-			}
-			else
-			{
-				input = Math.Max(Math.Clamp(input, rangeSlider.MaximumValue, rangeSlider.MinimumValue), rangeSlider.UpperValue);
-			}
-		}
-
-		return input;
-	}
-
-	static object CoerceUpperValue(BindableObject bindable, object value)
-	{
-		var rangeSlider = (RangeSlider)bindable;
-		var input = (double)value;
-
-		if (rangeSlider.IsClampingEnabled)
-		{
-			if (rangeSlider.MinimumValue <= rangeSlider.MaximumValue)
-			{
-				input = Math.Max(Math.Clamp(input, rangeSlider.MinimumValue, rangeSlider.MaximumValue), rangeSlider.LowerValue);
-			}
-			else
-			{
-				input = Math.Min(Math.Clamp(input, rangeSlider.MaximumValue, rangeSlider.MinimumValue), rangeSlider.LowerValue);
-			}
-		}
-
-		return input;
-	}
-
-	void HandlePropertyChanged(object? sender, PropertyChangedEventArgs e)
-	{
-		if (string.IsNullOrWhiteSpace(e.PropertyName))
-		{
-			return;
-		}
-
-		if (e.PropertyName.IsOneOf(MinimumValueProperty, MaximumValueProperty, StepSizeProperty))
-		{
-			UpdateSliderRanges();
-		}
-
-		if (e.PropertyName.IsOneOf(WidthProperty, MinimumValueProperty, MaximumValueProperty, StepSizeProperty))
-		{
-			UpdateFocusedSliderLayout();
-		}
-
-		if (e.PropertyName == LowerValueProperty.PropertyName)
-		{
-			UpdateLowerSliderValue();
-		}
-
-		if (e.PropertyName == UpperValueProperty.PropertyName)
-		{
-			UpdateUpperSliderValue();
-		}
-
-		if (e.PropertyName.IsOneOf(WidthProperty, MinimumValueProperty, MaximumValueProperty, OuterTrackSizeProperty))
-		{
-			UpdateOuterTrackLayout();
-		}
-
-		if (e.PropertyName.IsOneOf(WidthProperty, MinimumValueProperty, MaximumValueProperty, LowerValueProperty, UpperValueProperty, InnerTrackSizeProperty))
-		{
-			UpdateInnerTrackLayout();
-		}
-	}
-
-	void HandleLowerSliderDragStarted(object? sender, EventArgs e)
-	{
-		SetFocusMode(RangeSliderFocusMode.Lower);
-		UpdateFocusedSliderLayout();
-	}
-
-	void HandleLowerSliderDragCompleted(object? sender, EventArgs e)
-	{
-		SetFocusMode(RangeSliderFocusMode.Default);
-		UpdateFocusedSliderLayout();
-	}
-
-	/// <summary>
-	/// Computes the effective unit used for slider value calculations.
+	/// Gets or sets the lowest value the user can select. The default is 0. This is a bindable property.
 	/// </summary>
 	/// <remarks>
-	/// The returned unit is derived from <see cref="StepSize"/> and corrected for the sign of the range:
-	/// - If <see cref="StepSize"/> is 0, defaults to 1 (no stepping).
-	/// - Otherwise uses the absolute value of <see cref="StepSize"/>.
-	/// - If <see cref="MinimumValue"/> is greater than <see cref="MaximumValue"/>, the unit is negated to match a descending range.
-	/// This ensures consistent mapping between slider positions and <see cref="LowerValue"/>/<see cref="UpperValue"/> across ascending and descending ranges.
+	/// While <see cref="Minimum"/> isn't below <see cref="Maximum"/>, as when a range hasn't loaded yet, the user can't move the thumbs.
+	/// To show the highest value on the left, don't swap the two: set <see cref="VisualElement.FlowDirection"/> to <see cref="FlowDirection.RightToLeft"/>.
+	/// Analyzer MCT006 warns about swapped numbers.
 	/// </remarks>
-	/// <returns>
-	/// A positive unit for ascending ranges or a negative unit for descending ranges. Defaults to 1 or -1 when <see cref="StepSize"/> is 0.
-	/// </returns>
-	double GetUnit()
+	[BindableProperty(PropertyChangedMethodName = nameof(OnMinimumPropertyChanged))]
+	public partial double Minimum { get; set; } = RangeSliderDefaults.Minimum;
+
+	/// <summary>
+	/// Gets or sets the highest value the user can select. The default is 1. This is a bindable property.
+	/// </summary>
+	/// <remarks>The user can always select <see cref="Maximum"/>, also when <see cref="StepSize"/> doesn't divide the range evenly.</remarks>
+	[BindableProperty(PropertyChangedMethodName = nameof(OnMaximumPropertyChanged))]
+	public partial double Maximum { get; set; } = RangeSliderDefaults.Maximum;
+
+	/// <summary>
+	/// Gets or sets the value of the lower thumb: the start of the selected range. It binds two-way by default. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Until something sets it, it equals <see cref="Minimum"/> and follows it. After that, the control keeps the value that was set, even one
+	/// outside the range, and changes it only when the user moves a thumb.
+	/// </remarks>
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, CoerceValueMethodName = nameof(OnSettingLowerValue), PropertyChangedMethodName = nameof(OnLowerValuePropertyChanged))]
+	public partial double LowerValue { get; set; } = RangeSliderDefaults.Minimum;
+
+	/// <summary>
+	/// Gets or sets the value of the upper thumb: the end of the selected range. It binds two-way by default. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Until something sets it, it equals <see cref="Maximum"/> and follows it. After that, the control keeps the value that was set, even one
+	/// outside the range, and changes it only when the user moves a thumb.
+	/// </remarks>
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, CoerceValueMethodName = nameof(OnSettingUpperValue), PropertyChangedMethodName = nameof(OnUpperValuePropertyChanged))]
+	public partial double UpperValue { get; set; } = RangeSliderDefaults.Maximum;
+
+	/// <summary>
+	/// Gets or sets the distance between two values that the user can select, counted from <see cref="Minimum"/>. The default,
+	/// <see langword="null"/>, lets the user select any value. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// A value that isn't finite and greater than 0 is ignored, and .NET MAUI logs a warning. A value that the app sets isn't rounded to a step.
+	/// </remarks>
+	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrPositive))]
+	public partial double? StepSize { get; set; }
+
+	/// <summary>
+	/// Gets or sets the color of the track outside the two thumbs, or <see langword="null"/>, the default, for the platform's color. This is a bindable property.
+	/// </summary>
+	[BindableProperty]
+	public partial Color? TrackColor { get; set; }
+
+	/// <summary>
+	/// Gets or sets the color of the track between the two thumbs, or <see langword="null"/>, the default, for the platform's color. This is a bindable property.
+	/// </summary>
+	[BindableProperty]
+	public partial Color? SelectedTrackColor { get; set; }
+
+	/// <summary>
+	/// Gets or sets the color of the lower thumb, or <see langword="null"/>, the default, for the platform's color. This is a bindable property.
+	/// </summary>
+	[BindableProperty]
+	public partial Color? LowerThumbColor { get; set; }
+
+	/// <summary>
+	/// Gets or sets the color of the upper thumb, or <see langword="null"/>, the default, for the platform's color. This is a bindable property.
+	/// </summary>
+	[BindableProperty]
+	public partial Color? UpperThumbColor { get; set; }
+
+	/// <summary>
+	/// Gets or sets the thickness of the track, in device-independent units, or <see langword="null"/>, the default, for the platform's thickness.
+	/// This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// The track between the two thumbs has the same thickness, unless <see cref="SelectedTrackThickness"/> is set. The thumbs keep their size, and the
+	/// control grows when the track needs more height. A negative or non-finite value is ignored, and .NET MAUI logs a warning.
+	/// </remarks>
+	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
+	public partial double? TrackThickness { get; set; }
+
+	/// <summary>
+	/// Gets or sets the thickness of the track between the two thumbs, in device-independent units, or <see langword="null"/>, the default, for the
+	/// same thickness as the rest of the track. This is a bindable property.
+	/// </summary>
+	/// <remarks>A negative or non-finite value is ignored, and .NET MAUI logs a warning.</remarks>
+	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
+	public partial double? SelectedTrackThickness { get; set; }
+
+	/// <summary>
+	/// Gets or sets the radius of the corners at both ends of the track, in device-independent units, or <see langword="null"/>, the default, for the
+	/// platform's fully round ends. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// 0 gives straight ends. More than half of the thickness counts as half, which is fully round. A negative or non-finite value is ignored, and
+	/// .NET MAUI logs a warning.
+	/// </remarks>
+	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
+	public partial double? TrackCornerRadius { get; set; }
+
+	/// <summary>
+	/// Gets or sets the radius of the corners at both ends of the track between the two thumbs, in device-independent units, or
+	/// <see langword="null"/>, the default, for the same radius as <see cref="TrackCornerRadius"/>, or the platform's shape when neither is set.
+	/// This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// These ends are at the middle of the thumbs, so the thumbs usually hide them. They show when the track is thicker than the thumbs, on Android with
+	/// Material 3, which leaves a gap beside each thumb, and through a pressed thumb on iOS 26 and later. More than half of the thickness counts as half.
+	/// A negative or non-finite value is ignored, and .NET MAUI logs a warning.
+	/// </remarks>
+	[BindableProperty(ValidateValueMethodName = nameof(IsNullOrNotNegative))]
+	public partial double? SelectedTrackCornerRadius { get; set; }
+
+	/// <summary>
+	/// Gets or sets what a screen reader calls the lower thumb, such as "Lowest price". This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Screen readers say it after the control's <c>SemanticProperties.Description</c>. The default, <see langword="null"/>, says "Range start",
+	/// which only Android translates: set it in an app with more languages.
+	/// </remarks>
+	[BindableProperty]
+	public partial string? LowerThumbDescription { get; set; }
+
+	/// <summary>
+	/// Gets or sets what a screen reader calls the upper thumb, such as "Highest price". This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Screen readers say it after the control's <c>SemanticProperties.Description</c>. The default, <see langword="null"/>, says "Range end",
+	/// which only Android translates: set it in an app with more languages.
+	/// </remarks>
+	[BindableProperty]
+	public partial string? UpperThumbDescription { get; set; }
+
+	/// <summary>
+	/// Gets or sets the command that runs, without a parameter, when the user starts to drag a thumb. This is a bindable property.
+	/// </summary>
+	/// <remarks>The command isn't executed when its <see cref="ICommand.CanExecute(object?)"/> returns <see langword="false"/>.</remarks>
+	[BindableProperty]
+	public partial ICommand? DragStartedCommand { get; set; }
+
+	/// <summary>
+	/// Gets or sets the command that runs, without a parameter, when the user releases a thumb. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Use it for slow work, such as a search. Keyboard and screen reader changes don't run it, so also handle <see cref="LowerValueChanged"/>
+	/// and <see cref="UpperValueChanged"/> when those users need the same result.
+	/// The command isn't executed when its <see cref="ICommand.CanExecute(object?)"/> returns <see langword="false"/>.
+	/// </remarks>
+	[BindableProperty]
+	public partial ICommand? DragCompletedCommand { get; set; }
+
+	/// <summary>
+	/// Occurs after <see cref="LowerValue"/> changed, whether the user moved the thumb or the app set the property.
+	/// </summary>
+	public event EventHandler<ValueChangedEventArgs> LowerValueChanged
 	{
-		double unit = StepSize == 0 ? 1 : Math.Abs(StepSize);
-		return MinimumValue <= MaximumValue ? unit : -unit;
+		add => weakEventManager.AddEventHandler(value);
+		remove => weakEventManager.RemoveEventHandler(value);
 	}
 
-	void HandleLowerSliderPropertyChanged(object? sender, PropertyChangedEventArgs e)
+	/// <summary>
+	/// Occurs after <see cref="UpperValue"/> changed, whether the user moved the thumb or the app set the property.
+	/// </summary>
+	public event EventHandler<ValueChangedEventArgs> UpperValueChanged
 	{
-		if (string.IsNullOrWhiteSpace(e.PropertyName))
+		add => weakEventManager.AddEventHandler(value);
+		remove => weakEventManager.RemoveEventHandler(value);
+	}
+
+	/// <summary>
+	/// Occurs once when the user starts to drag a thumb, before the values change. A tap on a thumb or on the track counts as a short drag.
+	/// </summary>
+	public event EventHandler DragStarted
+	{
+		add => weakEventManager.AddEventHandler(value);
+		remove => weakEventManager.RemoveEventHandler(value);
+	}
+
+	/// <summary>
+	/// Occurs once when the user releases a thumb, after the last change of the values. It also occurs after a tap and when the system cancels the drag.
+	/// </summary>
+	/// <remarks>
+	/// Keyboard and screen reader changes don't raise it, so also handle <see cref="LowerValueChanged"/> and <see cref="UpperValueChanged"/>
+	/// when those users need the same result.
+	/// </remarks>
+	public event EventHandler DragCompleted
+	{
+		add => weakEventManager.AddEventHandler(value);
+		remove => weakEventManager.RemoveEventHandler(value);
+	}
+
+	bool IsRangeReversed => Minimum > Maximum;
+
+	// SetValueFromRenderer instead of a local value, so that a OneWay binding or a Style keeps applying its later values
+	double IRangeSlider.LowerValue
+	{
+		get => LowerValue;
+		set => SetValueFromRenderer(LowerValueProperty, value);
+	}
+
+	double IRangeSlider.UpperValue
+	{
+		get => UpperValue;
+		set => SetValueFromRenderer(UpperValueProperty, value);
+	}
+
+	void IRangeSlider.DragStarted()
+	{
+		weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(DragStarted));
+		ExecuteCommand(DragStartedCommand);
+	}
+
+	void IRangeSlider.DragCompleted()
+	{
+		weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(DragCompleted));
+		ExecuteCommand(DragCompletedCommand);
+	}
+
+	/// <inheritdoc/>
+	protected override void OnHandlerChanged()
+	{
+		base.OnHandlerChanged();
+
+		UpdateAppThemeSubscription();
+		TraceRangeThatStaysReversed();
+	}
+
+	static void ExecuteCommand(ICommand? command)
+	{
+		if (command?.CanExecute(null) is true)
+		{
+			command.Execute(null);
+		}
+	}
+
+	static bool IsNullOrPositive(BindableObject bindable, object value) => value is null || (value is double number && double.IsFinite(number) && number > 0);
+
+	static bool IsNullOrNotNegative(BindableObject bindable, object value) => value is null || (value is double number && double.IsFinite(number) && number >= 0);
+
+	static object OnSettingLowerValue(BindableObject bindable, object value)
+	{
+		var rangeSlider = (RangeSlider)bindable;
+		rangeSlider.isLowerValueSet |= !rangeSlider.isFollowingRange;
+
+		// Reset here, not after SetValueFromRenderer: a handler of the change event may set the other value
+		rangeSlider.isFollowingRange = false;
+		return value;
+	}
+
+	static object OnSettingUpperValue(BindableObject bindable, object value)
+	{
+		var rangeSlider = (RangeSlider)bindable;
+		rangeSlider.isUpperValueSet |= !rangeSlider.isFollowingRange;
+		rangeSlider.isFollowingRange = false;
+		return value;
+	}
+
+	static void OnMinimumPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var rangeSlider = (RangeSlider)bindable;
+		if (!rangeSlider.isLowerValueSet)
+		{
+			rangeSlider.isFollowingRange = true;
+			rangeSlider.SetValueFromRenderer(LowerValueProperty, newValue);
+		}
+
+		rangeSlider.TraceRangeThatStaysReversed();
+	}
+
+	static void OnMaximumPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var rangeSlider = (RangeSlider)bindable;
+		if (!rangeSlider.isUpperValueSet)
+		{
+			rangeSlider.isFollowingRange = true;
+			rangeSlider.SetValueFromRenderer(UpperValueProperty, newValue);
+		}
+
+		rangeSlider.TraceRangeThatStaysReversed();
+	}
+
+	static void OnLowerValuePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var rangeSlider = (RangeSlider)bindable;
+		rangeSlider.weakEventManager.HandleEvent(rangeSlider, new ValueChangedEventArgs((double)oldValue, (double)newValue), nameof(LowerValueChanged));
+	}
+
+	static void OnUpperValuePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var rangeSlider = (RangeSlider)bindable;
+		rangeSlider.weakEventManager.HandleEvent(rangeSlider, new ValueChangedEventArgs((double)oldValue, (double)newValue), nameof(UpperValueChanged));
+	}
+
+	partial void UpdateAppThemeSubscription();
+
+	void TraceRangeThatStaysReversed()
+	{
+		// Without a handler there may be no dispatcher, for example in an app's own unit tests
+		if (isReversedRangeTraceStarted || Handler is null || !IsRangeReversed)
 		{
 			return;
 		}
 
-		if (e.PropertyName == Slider.ValueProperty.PropertyName)
+		isReversedRangeTraceStarted = true;
+		Dispatcher.DispatchDelayed(ReversedRangeTraceDelay, TraceReversedRange);
+	}
+
+	void TraceReversedRange()
+	{
+		if (Handler is null || !IsRangeReversed)
 		{
-			LowerValue = CalculateValueFromSliderValue(lowerSlider.Value);
-			SetFocusMode(RangeSliderFocusMode.Lower);
-			UpdateInnerTrackLayout();
-		}
-	}
-
-	void HandleLowerSliderFocused(object? sender, FocusEventArgs e)
-	{
-		SetFocusMode(RangeSliderFocusMode.Lower);
-		UpdateFocusedSliderLayout();
-	}
-
-	void HandleUpperSliderDragStarted(object? sender, EventArgs e)
-	{
-		SetFocusMode(RangeSliderFocusMode.Upper);
-		UpdateFocusedSliderLayout();
-	}
-
-	void HandleUpperSliderDragCompleted(object? sender, EventArgs e)
-	{
-		SetFocusMode(RangeSliderFocusMode.Default);
-		UpdateFocusedSliderLayout();
-	}
-
-	void HandleUpperSliderPropertyChanged(object? sender, PropertyChangedEventArgs e)
-	{
-		if (string.IsNullOrWhiteSpace(e.PropertyName))
-		{
+			isReversedRangeTraceStarted = false;
 			return;
 		}
 
-		if (e.PropertyName == Slider.ValueProperty.PropertyName)
-		{
-			UpperValue = CalculateValueFromSliderValue(upperSlider.Value);
-			SetFocusMode(RangeSliderFocusMode.Upper);
-			UpdateInnerTrackLayout();
-		}
-	}
-
-	double CalculateValueFromSliderValue(double sliderValue)
-	{
-		return (StepSize == 0.0 ? sliderValue : Math.Round(sliderValue)) * GetUnit() + MinimumValue;
-	}
-
-	void HandleUpperSliderFocused(object? sender, FocusEventArgs e)
-	{
-		SetFocusMode(RangeSliderFocusMode.Upper);
-		UpdateFocusedSliderLayout();
-	}
-
-	void UpdateFocusedSliderLayout()
-	{
-		double unit = GetUnit();
-		double maxValue = (MaximumValue - MinimumValue) / unit;
-		double middleValue = FocusMode switch
-		{
-			RangeSliderFocusMode.Lower => upperSlider.Value,
-			RangeSliderFocusMode.Upper => lowerSlider.Value,
-			_ => (lowerSlider.Value + upperSlider.Value) / 2,
-		};
-		lowerSlider.Minimum = 0;
-		lowerSlider.Maximum = middleValue;
-		upperSlider.Minimum = middleValue;
-		upperSlider.Maximum = maxValue;
-
-		double range = upperSlider.Maximum - lowerSlider.Minimum;
-		double trackWidth = Width - PlatformThumbSize;
-		if (IsLayoutValid(range, trackWidth))
-		{
-			lowerSlider.WidthRequest = trackWidth * (lowerSlider.Maximum - lowerSlider.Minimum) / range + PlatformThumbSize;
-			upperSlider.WidthRequest = trackWidth * (upperSlider.Maximum - upperSlider.Minimum) / range + PlatformThumbSize;
-		}
-	}
-
-	void UpdateSliderRanges()
-	{
-		double unit = GetUnit();
-		double maxValue = (MaximumValue - MinimumValue) / unit;
-		lowerSlider.Minimum = 0;
-		lowerSlider.Maximum = maxValue;
-		upperSlider.Minimum = 0;
-		upperSlider.Maximum = maxValue;
-	}
-
-	void UpdateLowerSliderValue()
-	{
-		lowerSlider.Value = (LowerValue - MinimumValue) / GetUnit();
-	}
-
-	void UpdateUpperSliderValue()
-	{
-		upperSlider.Value = (UpperValue - MinimumValue) / GetUnit();
-	}
-
-	void UpdateOuterTrackLayout()
-	{
-		outerTrack.TranslationX = PlatformThumbSize / 2 - OuterTrackSize / 2;
-		outerTrack.WidthRequest = (Width - PlatformThumbSize) + OuterTrackSize;
-	}
-
-	void UpdateInnerTrackLayout()
-	{
-		double range = upperSlider.Maximum - lowerSlider.Minimum;
-		double trackWidth = Width - PlatformThumbSize;
-		if (IsLayoutValid(range, trackWidth))
-		{
-			innerTrack.TranslationX = trackWidth * (lowerSlider.Value - lowerSlider.Minimum) / range + PlatformThumbSize / 2 - InnerTrackSize / 2;
-			innerTrack.WidthRequest = trackWidth * (upperSlider.Value - lowerSlider.Value) / range + InnerTrackSize;
-		}
-	}
-
-	bool IsLayoutValid(double range, double trackWidth)
-	{
-		return range != 0 && trackWidth > 0;
+		Trace.TraceWarning(FormattableString.Invariant($"{nameof(RangeSlider)}: {nameof(Minimum)} ({Minimum}) is greater than {nameof(Maximum)} ({Maximum}), so the user can't move the thumbs. Set {nameof(Minimum)} to the lower number. To show the highest value on the left, set {nameof(FlowDirection)} to {nameof(FlowDirection.RightToLeft)}."));
 	}
 }

@@ -47,6 +47,9 @@ sealed record RangeSliderValues
 
 	bool IsRangeExactInDecimal => Math.Abs(Minimum) < largestExactNumber && Math.Abs(Maximum) < largestExactNumber;
 
+	public static RangeSliderValues Create(IRangeSlider rangeSlider) =>
+		new(rangeSlider.Minimum, rangeSlider.Maximum, rangeSlider.StepSize, rangeSlider.LowerValue, rangeSlider.UpperValue);
+
 	public double GetValue(RangeSliderThumb thumb) => thumb is RangeSliderThumb.Lower ? LowerValue : UpperValue;
 
 	public double GetValueAtPosition(double position) => position switch
