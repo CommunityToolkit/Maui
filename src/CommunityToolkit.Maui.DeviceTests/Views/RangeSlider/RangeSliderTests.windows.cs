@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
-using Microsoft.Maui.Platform;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Windows.System;
@@ -39,15 +38,15 @@ public partial class RangeSliderTests
 			// Assert
 			foreach (var slider in new[] { lowerSlider, upperSlider })
 			{
-				Assert.NotNull(slider.GetDescendantByName<WRectangle>("HorizontalTrackRect"));
-				Assert.NotNull(slider.GetDescendantByName<WRectangle>("HorizontalDecreaseRect"));
-				var thumb = Assert.IsType<WThumb>(slider.GetDescendantByName<WThumb>("HorizontalThumb"), false);
-				AotSafeAssert.Equal(true, WControl.GetIsTemplateFocusTarget(thumb));
+				Assert.NotNull(FindPart<WRectangle>(slider, "HorizontalTrackRect"));
+				Assert.NotNull(FindPart<WRectangle>(slider, "HorizontalDecreaseRect"));
+				var thumb = Assert.IsType<WThumb>(FindPart<WThumb>(slider, "HorizontalThumb"), false);
+				Assert.True(WControl.GetIsTemplateFocusTarget(thumb));
 			}
 
-			AotSafeAssert.Equal(0d, lowerSlider.GetDescendantByName<WRectangle>("HorizontalTrackRect")!.Opacity);
-			AotSafeAssert.Equal(0d, lowerSlider.GetDescendantByName<WRectangle>("HorizontalDecreaseRect")!.Opacity);
-			var track = upperSlider.GetDescendantByName<WRectangle>("HorizontalTrackRect")!;
+			AotSafeAssert.Equal(0d, FindPart<WRectangle>(lowerSlider, "HorizontalTrackRect")!.Opacity);
+			AotSafeAssert.Equal(0d, FindPart<WRectangle>(lowerSlider, "HorizontalDecreaseRect")!.Opacity);
+			var track = FindPart<WRectangle>(upperSlider, "HorizontalTrackRect")!;
 			var nativeHeight = track.ActualHeight;
 
 			// Act
@@ -125,7 +124,7 @@ public partial class RangeSliderTests
 			var isFocused = view.Focus();
 
 			// Assert
-			AotSafeAssert.Equal(true, isFocused);
+			Assert.True(isFocused);
 			await AssertEventually(() => IsFocused(GetSlider(handler, true)), message: "The lower thumb does not have the focus.");
 		});
 	}
@@ -313,7 +312,7 @@ public partial class RangeSliderTests
 			_ => throw new ArgumentOutOfRangeException(nameof(key))
 		};
 
-		AotSafeAssert.Equal(true, TryPressKeyOn(handler.PlatformView, isLowerThumb, virtualKey));
+		Assert.True(TryPressKeyOn(handler.PlatformView, isLowerThumb, virtualKey));
 	}
 
 	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb)
@@ -334,6 +333,26 @@ public partial class RangeSliderTests
 
 	static WSlider GetSlider(RangeSliderHandler handler, bool isLowerThumb) => Assert.IsAssignableFrom<WSlider>(handler.PlatformView.Children[isLowerThumb ? 0 : 1]);
 
+	// Null when the template has no part with that name
+	static T? FindPart<T>(Microsoft.UI.Xaml.DependencyObject parent, string name) where T : WFrameworkElement
+	{
+		for (var index = 0; index < WVisualTreeHelper.GetChildrenCount(parent); index++)
+		{
+			var child = WVisualTreeHelper.GetChild(parent, index);
+			if (child is T part && part.Name == name)
+			{
+				return part;
+			}
+
+			if (FindPart<T>(child, name) is T nestedPart)
+			{
+				return nestedPart;
+			}
+		}
+
+		return null;
+	}
+
 	static IRangeValueProvider GetRangeValue(WSlider slider) =>
 		Assert.IsAssignableFrom<IRangeValueProvider>(FrameworkElementAutomationPeer.CreatePeerForElement(slider).GetPattern(PatternInterface.RangeValue));
 
@@ -341,14 +360,14 @@ public partial class RangeSliderTests
 
 	static double GetX(RangeSliderHandler handler, double position)
 	{
-		var thumbWidth = GetSlider(handler, true).GetDescendantByName<WThumb>("HorizontalThumb")!.ActualWidth;
+		var thumbWidth = FindPart<WThumb>(GetSlider(handler, true), "HorizontalThumb")!.ActualWidth;
 
 		return (thumbWidth / 2) + (position * (handler.PlatformView.ActualWidth - thumbWidth));
 	}
 
 	static (string? Slider, string? Thumb) GetStates(WSlider slider)
 	{
-		return (GetState(slider), GetState(slider.GetDescendantByName<WThumb>("HorizontalThumb")!));
+		return (GetState(slider), GetState(FindPart<WThumb>(slider, "HorizontalThumb")!));
 
 		static string? GetState(WControl control) => WVisualStateManager.GetVisualStateGroups((WFrameworkElement)WVisualTreeHelper.GetChild(control, 0))
 			.FirstOrDefault(static group => group.Name is "CommonStates")?.CurrentState?.Name;

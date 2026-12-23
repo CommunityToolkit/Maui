@@ -3,13 +3,13 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Windows.UI.Core;
+using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WCornerRadius = Microsoft.UI.Xaml.CornerRadius;
 using WFlowDirection = Microsoft.UI.Xaml.FlowDirection;
 using WGrid = Microsoft.UI.Xaml.Controls.Grid;
@@ -138,7 +138,7 @@ public partial class MauiRangeSlider : WGrid
 		}
 	}
 
-	double ThumbWidth => lowerSlider.HorizontalThumb is { ActualWidth: > 0 } thumb ? thumb.ActualWidth : templateThumbWidth;
+	double ThumbWidth => lowerSlider.HorizontalThumb is WThumb { ActualWidth: > 0 } thumb ? thumb.ActualWidth : templateThumbWidth;
 
 	internal void SetRange(RangeSliderValues newValues)
 	{
@@ -202,8 +202,8 @@ public partial class MauiRangeSlider : WGrid
 
 		void SetSemantics(ThumbSlider slider, string name)
 		{
-			AutomationProperties.SetName(slider, name);
-			AutomationProperties.SetHelpText(slider, hint ?? string.Empty);
+			WAutomationProperties.SetName(slider, name);
+			WAutomationProperties.SetHelpText(slider, hint ?? string.Empty);
 		}
 	}
 
