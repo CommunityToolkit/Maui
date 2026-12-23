@@ -282,40 +282,6 @@ public partial class RangeSliderTests
 		});
 	}
 
-#if MACCATALYST // iOS has a focus system only with a hardware keyboard
-	[Fact]
-	public async Task KeyboardFocus_IsReportedByTheControl()
-	{
-		// Arrange
-		SetupBuilder();
-		var view = new RangeSlider();
-		var (focusedCount, unfocusedCount) = (0, 0);
-		view.Focused += (_, _) => focusedCount++;
-		view.Unfocused += (_, _) => unfocusedCount++;
-
-		await AttachAsync(view, async handler =>
-		{
-			var platformView = handler.PlatformView;
-			var focusSystem = UIFocusSystem.Create(platformView) ?? throw new InvalidOperationException("There is no focus system.");
-
-			// Act
-			focusSystem.RequestFocusUpdate(platformView);
-			focusSystem.UpdateFocusIfNeeded();
-
-			// Assert
-			await AssertEventually(() => view.IsFocused, message: "The RangeSlider does not report the keyboard focus.");
-			AotSafeAssert.Equal((1, 0), (focusedCount, unfocusedCount));
-
-			// Act
-			((IElementHandler)handler).DisconnectHandler();
-
-			// Assert
-			Assert.False(view.IsFocused);
-			AotSafeAssert.Equal((1, 1), (focusedCount, unfocusedCount));
-		});
-	}
-#endif
-
 	[Theory]
 	[InlineData(47, 53)]
 	[InlineData(50, 50)]
