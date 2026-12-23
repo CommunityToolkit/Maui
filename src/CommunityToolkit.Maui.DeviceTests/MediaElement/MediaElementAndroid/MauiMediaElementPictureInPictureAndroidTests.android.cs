@@ -8,7 +8,6 @@ using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
 using AndroidX.Lifecycle;
 using AndroidX.Media3.Common;
-using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
 using AndroidX.RecyclerView.Widget;
 using CommunityToolkit.Maui.Core;
@@ -145,9 +144,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			Assert.Equal(GetDecorView(hostActivity).Handle, ParentHandle(relativeLayout));
 			Assert.False(playerView.UseController);
 
-			// Act
+			// Arrange
 			player.PlayWhenReady = true;
+			await WaitUntilAndroidRecordedPictureInPictureAsync();
 
+			// Act
 			hostActivity.MoveTaskToBack(true);
 
 			// Assert
@@ -1877,6 +1878,16 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		await WaitUntilAsync(() => videoView.IsAttachedToWindow, "The list never showed the row of the video.");
 	}
 
+	// Android tells the activity that picture-in-picture started shortly before it records it for itself, and never reports the end of a window that
+	// closes in between. A user can't close the window that early.
+	static Task WaitUntilAndroidRecordedPictureInPictureAsync() => MauiTestInstrumentation.Current is null
+		? Task.CompletedTask
+		: Task.Run(() => AssertHelpers.AssertEventually(
+			() => AndroidRuntimePermissions.RunShellCommand("dumpsys activity activities").Contains("mLastReportedPictureInPictureMode=true", StringComparison.Ordinal),
+			videoWaitTimeout,
+			interval: 250,
+			message: "Android never recorded picture-in-picture."));
+
 	static Task PressHomeAsync() => Task.Run(() => AndroidRuntimePermissions.RunShellCommand("input keyevent KEYCODE_HOME"));
 
 	static bool IsStarted(AppCompatActivity activity) =>
@@ -1903,16 +1914,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity testActivity
 			? testActivity
 			: MauiPlatform.CurrentActivity as AppCompatActivity ?? throw new InvalidOperationException("The runner has no AndroidX activity.");
-
-	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
-	{
-		playerView = new PlayerView(activity)
-		{
-			Player = new ExoPlayerBuilder(activity).Build()
-		};
-
-		return new MauiMediaElement(activity, playerView);
-	}
 
 	static async Task ShowInActivityAsync(Activity activity, MauiMediaElement platformView)
 	{
