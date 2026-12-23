@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Android.App;
 using Android.Content;
@@ -239,6 +240,21 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		var collected = await AssertionExtensions.WaitForCollect(references.Select(reference => reference.Reference).ToArray());
 
 		Assert.True(collected, $"Still alive after the forced collections: {string.Join(", ", references.Where(reference => reference.Reference.IsAlive).Select(reference => reference.Name))}.");
+	}
+
+	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected
+	// about 1.9 s after their removal, whether or not they had been in full screen, and the shared collection loop gives up before that. The
+	// window listener was collected after about 150 ms. A listener the window still referenced would keep the view alive as long as the window.
+	protected static async Task AssertCollectedWithinAsync(TimeSpan timeout, params (string Name, WeakReference Reference)[] references)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		while (stopwatch.Elapsed < timeout && references.Any(reference => reference.Reference.IsAlive))
+		{
+			await AssertionExtensions.Collect();
+			await Task.Delay(100);
+		}
+
+		await AssertCollectedAsync(references);
 	}
 
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeout = waitTimeout) =>

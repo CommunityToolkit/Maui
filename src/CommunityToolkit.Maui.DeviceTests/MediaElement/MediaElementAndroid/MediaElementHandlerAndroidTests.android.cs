@@ -208,6 +208,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task MappersDoNothingAfterTheHandlerWasDisposed()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = new UriMediaSource());
 
@@ -224,6 +225,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 				[nameof(MediaElementHandler.MapStatusUpdated)] = () => MediaElementHandler.MapStatusUpdated(handler, mediaElement, null),
 				[nameof(MediaElementHandler.MapVolume)] = () => MediaElementHandler.MapVolume(handler, mediaElement),
 				[nameof(MediaElementHandler.MapShouldKeepScreenOn)] = () => MediaElementHandler.MapShouldKeepScreenOn(handler, mediaElement),
+				[nameof(MediaElementHandler.MapShouldAllowPictureInPicture)] = () => MediaElementHandler.MapShouldAllowPictureInPicture(handler, mediaElement),
 				[nameof(MediaElementHandler.MapShouldMute)] = () => MediaElementHandler.MapShouldMute(handler, mediaElement),
 				[nameof(MediaElementHandler.MapPlayRequested)] = () => MediaElementHandler.MapPlayRequested(handler, mediaElement, null),
 				[nameof(MediaElementHandler.MapPauseRequested)] = () => MediaElementHandler.MapPauseRequested(handler, mediaElement, null),
@@ -231,12 +233,14 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 				[nameof(MediaElementHandler.ShouldLoopPlayback)] = () => MediaElementHandler.ShouldLoopPlayback(handler, mediaElement),
 			};
 
+			// Act
 			var failures = mappers
 				.Select(mapper => (mapper.Key, Exception: Record.Exception(mapper.Value)))
 				.Where(result => result.Exception is not null)
 				.Select(result => $"{result.Key}: {result.Exception!.GetType().Name}")
 				.ToArray();
 
+			// Assert
 			Assert.Empty(failures);
 		});
 	}

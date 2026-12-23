@@ -469,6 +469,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
 	{
+		// Pausing a video that buffers leaves CurrentState at Buffering, and a paused video must not enter picture-in-picture by itself
+		if (MediaElement.Handler?.PlatformView is MauiMediaElement platformView)
+		{
+			platformView.RefreshPictureInPicture();
+		}
 	}
 
 	public void OnPlaybackSuppressionReasonChanged(int playbackSuppressionReason)
@@ -828,6 +833,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			previousSpeed = 0;
 			Player.Pause();
 		}
+	}
+
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPicture), with the video size and the playback state
 	}
 
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()

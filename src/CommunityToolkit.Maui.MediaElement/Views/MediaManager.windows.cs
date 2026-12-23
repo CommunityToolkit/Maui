@@ -55,9 +55,9 @@ partial class MediaManager : IDisposable
 	// MediaPlayer.Source stays null for File, Uri and Resource sources, so it cannot tell whether the player was given media
 	bool playerWasGivenMedia;
 
-	// Whether a Play() that came after the latest source update started still stands (a pause or a stop withdraws it). It is meant for the new
-	// source, but the player comes to rest when a source replaces its media, and forgets a Play() that came before that: the Play() is repeated
-	// once the new media has opened. UI thread only.
+	// Whether a Play() that came after the latest source update started still stands (a pause, a stop or the close of picture-in-picture withdraws
+	// it). It is meant for the new source, but the player comes to rest when a source replaces its media, and forgets a Play() that came before
+	// that: the Play() is repeated once the new media has opened. UI thread only.
 	bool isPlayRequested;
 
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
@@ -170,6 +170,10 @@ partial class MediaManager : IDisposable
 			displayActiveRequested = false;
 		}
 	}
+
+	// For the close of picture-in-picture, where the view pauses the native player itself. Not PlatformPause(): it ends the request to keep the
+	// screen on, which the play button of the controls does not make again
+	internal void WithdrawPlayRequest() => isPlayRequested = false;
 
 	protected virtual async partial Task PlatformSeek(TimeSpan position, CancellationToken token)
 	{
@@ -311,6 +315,11 @@ partial class MediaManager : IDisposable
 		{
 			MediaElement.Play();
 		}
+	}
+
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPictureButton), with the video size
 	}
 
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()

@@ -556,8 +556,10 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[InlineData(nameof(MediaElementHandler.MapSeekRequested))]
 	[InlineData(nameof(MediaElementHandler.MapStopRequested))]
 	[InlineData(nameof(MediaElementHandler.ShouldLoopPlayback))]
+	[InlineData(nameof(MediaElementHandler.MapShouldAllowPictureInPicture))]
 	public async Task MappersDoNothingAfterTheHandlerWasDisposed(string mapper)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var view = NewMediaElement();
@@ -570,8 +572,11 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 
 			// MapSeekRequested is async void: its exceptions would otherwise reach the UI thread.
 			using var capture = new WinMediaAsyncVoidCapture();
+
+			// Act
 			InvokeMapper(mapper, handler, view);
 
+			// Assert
 			Assert.Empty(capture.Exceptions);
 		});
 	}
@@ -618,6 +623,9 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 				break;
 			case nameof(MediaElementHandler.ShouldLoopPlayback):
 				MediaElementHandler.ShouldLoopPlayback(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldAllowPictureInPicture):
+				MediaElementHandler.MapShouldAllowPictureInPicture(handler, view);
 				break;
 			default:
 				throw new ArgumentOutOfRangeException(nameof(mapper), mapper, null);
@@ -877,6 +885,53 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			{
 				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
 				WinMediaReflection.GetField<WinPopup>(platformView, "popup").IsOpen = false;
+			}
+		}));
+	}
+
+	// As above, for the picture-in-picture button. Invoking a collapsed button works too, so the test first waits until a user could see it.
+	[Fact]
+	public async Task PictureInPictureButtonChangesFullScreenStateOfTheMediaElementBothWays()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var mediaElement = NewMediaElement(element => element.ShouldShowPlaybackControls = true);
+		var handler = await ConnectAsync(mediaElement);
+		var platformView = await InvokeOnMainThreadAsync(() => handler.MauiView);
+
+		await HostAsync(platformView, window => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			// Set after the handler connected, which sets the size of an element without a Source to 0
+			((IMediaElement)mediaElement).MediaWidth = 1280;
+			((IMediaElement)mediaElement).MediaHeight = 720;
+			var controls = Assert.IsType<CustomTransportControls>(handler.PlayerElement.TransportControls);
+			await AssertionExtensions.AssertEventually(
+				() => controls.PictureInPictureButton is { Name: "PictureInPictureButton", Visibility: Microsoft.UI.Xaml.Visibility.Visible },
+				5000, 50, "The picture-in-picture button of the template never showed.");
+			List<FullScreenStateChangedEventArgs> changes = [];
+			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			try
+			{
+				// Act
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, 5000, 50, "Pressing the button did not put the media element in picture-in-picture.");
+				Assert.Equal(MediaElementScreenState.Default, Assert.Single(changes).PreviousState);
+
+				// Act
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.Default, 5000, 50, "Pressing the button again did not end picture-in-picture.");
+				Assert.Equal(2, changes.Count);
+			}
+			finally
+			{
+				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+				WinMediaReflection.GetField<WinPopup>(platformView, "pictureInPicturePopup").IsOpen = false;
 			}
 		}));
 	}

@@ -15,7 +15,7 @@ using AView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// At the app root because the tests of Behaviors and of Extensions/KeyboardExtensions share them.
+// At the app root because the tests of Behaviors, Extensions/KeyboardExtensions and picture-in-picture share them.
 static class SoftKeyboardHelpers
 {
 	public const int Timeout = 5000;
@@ -45,9 +45,9 @@ static class SoftKeyboardHelpers
 		Skip.If(hasHardwareKeyboard && !showsImeWithHardwareKeyboard, "This Android device reports a hardware keyboard (AVD hw.keyboard=yes), so Android does not show the soft keyboard.");
 	}
 
-	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes), and Android
-	// shows no soft keyboard for a window without the focus.
-	public static async Task EnsureWindowHasFocusAsync(AView view)
+	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes). Android shows no
+	// soft keyboard without the focus, and a focus that comes late looks to picture-in-picture like the user's return.
+	public static async Task EnsureWindowHasFocusAsync(AView view, int timeout = Timeout)
 	{
 		if (await Wait(() => view.HasWindowFocus, windowFocusGracePeriod, pollInterval))
 		{
@@ -60,7 +60,7 @@ static class SoftKeyboardHelpers
 			RunnerActivity.SendBroadcast(new Intent(closeSystemDialogsAction));
 		}
 
-		Assert.True(await Wait(() => view.HasWindowFocus, Timeout, pollInterval), "Another window (for example a system crash dialog) keeps the window focus, so the soft keyboard can't show.");
+		Assert.True(await Wait(() => view.HasWindowFocus, timeout, pollInterval), "The window never got the focus: another window (for example a system crash dialog) may be in front.");
 	}
 
 	// The window insets (what the toolkit reads) and the visible display frame (what the tests measure) are updated at different moments,

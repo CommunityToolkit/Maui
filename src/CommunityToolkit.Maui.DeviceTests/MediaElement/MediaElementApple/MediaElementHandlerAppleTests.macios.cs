@@ -372,6 +372,29 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 	}
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ChangingShouldAllowPictureInPictureReachesThePlayerViewController(bool shouldAllowPictureInPicture)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAllowPictureInPicture = !shouldAllowPictureInPicture;
+
+		await HostAsync(mediaElement, handler =>
+		{
+			var controller = handler.Manager?.NativePlayerViewController ?? throw new InvalidOperationException("The handler has no AVPlayerViewController.");
+
+			// Act
+			mediaElement.ShouldAllowPictureInPicture = shouldAllowPictureInPicture;
+
+			// Assert
+			Assert.Equal(shouldAllowPictureInPicture, controller.AllowsPictureInPicturePlayback);
+			return Task.CompletedTask;
+		});
+	}
+
+	[Theory]
 	[InlineData(nameof(MediaElementHandler.MapAspect))]
 	[InlineData(nameof(MediaElementHandler.MapShouldShowPlaybackControls))]
 	[InlineData(nameof(MediaElementHandler.MapSource))]
@@ -379,12 +402,14 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 	[InlineData(nameof(MediaElementHandler.MapVolume))]
 	[InlineData(nameof(MediaElementHandler.MapShouldKeepScreenOn))]
 	[InlineData(nameof(MediaElementHandler.MapShouldMute))]
+	[InlineData(nameof(MediaElementHandler.MapShouldAllowPictureInPicture))]
 	[InlineData(nameof(MediaElementHandler.MapStatusUpdated))]
 	[InlineData(nameof(MediaElementHandler.MapPlayRequested))]
 	[InlineData(nameof(MediaElementHandler.MapPauseRequested))]
 	[InlineData(nameof(MediaElementHandler.MapStopRequested))]
 	public async Task MappingWithoutAMediaManagerDoesNothing(string mapMethod)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 
@@ -394,6 +419,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 			handler.Disconnect();
 			Assert.Null(handler.ManagerOrNull);
 
+			// Act
 			var exception = Record.Exception(() =>
 			{
 				switch (mapMethod)
@@ -405,6 +431,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 					case nameof(MediaElementHandler.MapVolume): MediaElementHandler.MapVolume(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapShouldKeepScreenOn): MediaElementHandler.MapShouldKeepScreenOn(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapShouldMute): MediaElementHandler.MapShouldMute(handler, mediaElement); break;
+					case nameof(MediaElementHandler.MapShouldAllowPictureInPicture): MediaElementHandler.MapShouldAllowPictureInPicture(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapStatusUpdated): MediaElementHandler.MapStatusUpdated(handler, mediaElement, null); break;
 					case nameof(MediaElementHandler.MapPlayRequested): MediaElementHandler.MapPlayRequested(handler, mediaElement, null); break;
 					case nameof(MediaElementHandler.MapPauseRequested): MediaElementHandler.MapPauseRequested(handler, mediaElement, null); break;
@@ -413,6 +440,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 				}
 			});
 
+			// Assert
 			Assert.Null(exception);
 			Assert.Null(handler.ManagerOrNull);
 		});
