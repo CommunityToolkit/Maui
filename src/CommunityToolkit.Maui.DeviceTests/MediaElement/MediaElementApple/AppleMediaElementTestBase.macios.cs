@@ -243,6 +243,18 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 
 	protected static double Seconds(CMTime time) => time.Seconds;
 
+	/// <summary>
+	/// Loads the artwork of a media element as Now Playing and the poster do; <see langword="null"/> when there is none to show. Call it on the
+	/// main thread.
+	/// </summary>
+	internal static UIImage? LoadArtworkImage(IMediaElement mediaElement)
+	{
+		using var player = new AVPlayer();
+		using var metadata = new Metadata(player, player.Play);
+
+		return metadata.ResolveArtwork(mediaElement) is ResolvedArtwork artwork ? metadata.LoadImage(artwork) : null;
+	}
+
 	protected sealed class MediaElementEvents
 	{
 		public MediaElementEvents(MediaElement mediaElement)

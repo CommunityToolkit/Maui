@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using Android.Media.Session;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
@@ -588,6 +589,7 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task PlayWhileTheSourceIsLoadingStartsPlaybackOnceItIsLoaded()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		var heldArtworkResponse = server.HoldResponses("/art.png");
@@ -601,15 +603,21 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
+			// Act
 			mediaElement.Play();
 
+			// Assert
 			Assert.Equal(0, recorder.EndedCount);
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
+			// Act
 			heldArtworkResponse.SetResult();
+
+			// Assert
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 			Assert.Equal(0, recorder.EndedCount);
 		});

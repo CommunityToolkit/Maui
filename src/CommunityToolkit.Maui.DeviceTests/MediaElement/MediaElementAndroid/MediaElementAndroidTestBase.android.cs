@@ -56,6 +56,10 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	// Only hosting or disconnecting an element can start the service and post again, so both reset this.
 	bool isTheNotificationRateSettled;
 
+	// The manager logs artwork that it cannot load as a warning, which is how the failure branch becomes observable
+	protected void SetupProbeBuilder(CapturingLoggerFactory loggerFactory) =>
+		SetupProbeBuilder(configureBuilder: builder => builder.Services.AddSingleton<ILoggerFactory>(loggerFactory));
+
 	protected void SetupProbeBuilder(bool isAndroidForegroundServiceEnabled = false, Action<MediaElementOptions>? configureMediaElementOptions = null, Action<MauiAppBuilder>? configureBuilder = null)
 	{
 		usesForegroundService = isAndroidForegroundServiceEnabled || configureMediaElementOptions is not null;
@@ -223,13 +227,42 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		return output.ToArray();
 	}
 
-	protected async Task<string> CopyAssetToCacheAsync(string asset)
+	protected async Task<string> CopyAssetToCacheAsync(string asset, string? fileNamePrefix = null) =>
+		await WriteToCacheAsync(await ReadAssetAsync(asset), Path.GetFileName(asset), fileNamePrefix);
+
+	protected async Task<string> WriteToCacheAsync(byte[] content, string fileName, string? fileNamePrefix = null)
 	{
-		var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}_{Path.GetFileName(asset)}");
-		await File.WriteAllBytesAsync(path, await ReadAssetAsync(asset));
+		var path = Path.Combine(FileSystem.CacheDirectory, $"{fileNamePrefix ?? Guid.NewGuid().ToString("N")}_{fileName}");
+		await File.WriteAllBytesAsync(path, content);
 		temporaryFiles.Add(path);
 		return path;
 	}
+
+	protected const string unableToLoadArtwork = "Unable to load the metadata artwork";
+
+	protected static string[] GetArtworkWarnings(CapturingLoggerFactory log) =>
+		[.. log.Entries.Where(entry => entry is { Level: LogLevel.Warning, Category: nameof(MediaManager) }).Select(entry => entry.Message)];
+
+	protected static string[] GetOpenFileTargets() =>
+		Directory.GetFiles("/proc/self/fd")
+			.Select(descriptor =>
+			{
+				try
+				{
+					return new FileInfo(descriptor).LinkTarget;
+				}
+				catch (IOException)
+				{
+					// The descriptor was closed while the directory was read.
+					return null;
+				}
+			})
+			.OfType<string>()
+			.ToArray();
+
+	protected static byte[] GetArtwork(MediaElement mediaElement) =>
+		GetPlayer(mediaElement).CurrentMediaItem!.MediaMetadata!.ArtworkData?.ToArray() ?? [];
+
 
 	/// <summary>
 	/// Names the survivors itself because AssertionExtensions.WaitForGC describes a survivor with its ToString(), which throws
@@ -530,6 +563,8 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 			}
 		}
 	}
+
+	public IReadOnlyList<string> Messages => [.. Entries.Select(entry => entry.Message)];
 
 	/// <summary>The exception of each entry of <see cref="Entries"/>, at the same index.</summary>
 	public IReadOnlyList<Exception?> Exceptions

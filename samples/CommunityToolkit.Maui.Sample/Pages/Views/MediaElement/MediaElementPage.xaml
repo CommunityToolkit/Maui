@@ -33,13 +33,13 @@
                 Grid.Row="0"
                 Padding="0,0,0,10"
                 TextColor="{StaticResource NormalLabelTextColor}"
-                Text="MediaElement plays video and audio, controlled by the buttons and switches below. For full screen or picture-in-picture, turn on Show playback controls and use the player's buttons; on Android and iOS, leaving the app while a video plays full screen also starts picture-in-picture. Turn off Allow picture-in-picture to hide the picture-in-picture button and stop the automatic start; the line under the playback state shows the last change." />
+                Text="MediaElement plays video and audio, controlled by the buttons and switches below; with Loop media on, Change Artwork swaps the image in the system media controls, and in the player for audio, while the media keeps playing. For full screen or picture-in-picture, turn on Show playback controls and use the player's buttons; on Android and iOS, leaving the app while a video plays full screen also starts picture-in-picture. Turn off Allow picture-in-picture to hide the picture-in-picture button and stop the automatic start; the line under the playback state shows the last change." />
             <toolkit:MediaElement
                 x:Name="MediaElement"
                 Grid.Row="1"
                 ShouldAutoPlay="True"
                 Source="{x:Static constants:StreamingUrls.BuckBunny}"
-                MetadataArtworkUrl="https://lh3.googleusercontent.com/pw/AP1GczNRrebWCJvfdIau1EbsyyYiwAfwHS0JXjbioXvHqEwYIIdCzuLodQCZmA57GADIo5iB3yMMx3t_vsefbfoHwSg0jfUjIXaI83xpiih6d-oT7qD_slR0VgNtfAwJhDBU09kS5V2T5ZML-WWZn8IrjD4J-g=w1792-h1024-s-no-gm"
+                MetadataArtworkSource="https://lh3.googleusercontent.com/pw/AP1GczNRrebWCJvfdIau1EbsyyYiwAfwHS0JXjbioXvHqEwYIIdCzuLodQCZmA57GADIo5iB3yMMx3t_vsefbfoHwSg0jfUjIXaI83xpiih6d-oT7qD_slR0VgNtfAwJhDBU09kS5V2T5ZML-WWZn8IrjD4J-g=w1792-h1024-s-no-gm"
                 MetadataTitle="Big Buck Bunny"
                 MetadataArtist="Blender Foundation"
                 MediaEnded="OnMediaEnded"
@@ -108,6 +108,7 @@
                 </Grid>
 
                 <Button Text="Change Aspect" Clicked="ChangeAspectClicked" />
+                <Button Text="Change Artwork" Clicked="ChangeArtworkClicked" />
             </VerticalStackLayout>
 
             <HorizontalStackLayout Grid.Row="8" Padding="0,10,0,10" Spacing="5">

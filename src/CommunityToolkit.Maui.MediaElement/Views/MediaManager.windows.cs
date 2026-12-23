@@ -36,7 +36,7 @@ partial class MediaManager : IDisposable
 		MediaElementState.Stopped,
 	];
 
-	// UpdateMetadata runs on the thread that raised MediaOpened and Dispose on the UI thread: the lock keeps a MediaOpened that is still being
+	// UpdateMetadataOfTheOpenedSource runs on the thread that raised MediaOpened and Dispose on the UI thread: the lock keeps a MediaOpened that is still being
 	// handled from using metadata while Dispose releases it, and from subscribing to the controls again once Dispose cleared them
 	readonly Lock metadataLock = new();
 	Metadata? metadata;
@@ -625,6 +625,8 @@ partial class MediaManager : IDisposable
 			headerHttpClient?.Dispose();
 			headerHttpClient = null;
 
+			CancelMetadataArtworkUpdate();
+
 			lock (metadataLock)
 			{
 				metadata?.Dispose();
@@ -848,48 +850,73 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	async ValueTask UpdateMetadata()
+	async ValueTask UpdateMetadataOfTheOpenedSource(int version)
+	{
+		// A MediaOpened handler can replace Source: the replacement is still opening, and its own MediaOpened updates its metadata. Marking it
+		// as opened here would let a change of the artwork read the artwork of media that is still loading.
+		if (!IsCurrentSourceUpdate(version))
+		{
+			return;
+		}
+
+		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork)
+		Volatile.Write(ref openedSourceUpdateVersion, version);
+		await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false);
+	}
+
+	async ValueTask UpdateMetadataOfTheOpenedMedia(int version, bool isArtworkChange)
 	{
 		if (Player is null)
 		{
 			return;
 		}
 
+		var token = ReplaceMetadataArtworkUpdate();
+		hasUnreadMetadataArtworkChange = false;
+		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(MediaElement);
+		if (artworkSource is null && !string.IsNullOrWhiteSpace(metadataArtworkUrl))
+		{
+			// The string is left out, because it can hold a secret
+#pragma warning disable CS0618 // MetadataArtworkUrl stays supported: it is used while MetadataArtworkSource is null
+			Logger.LogWarning("Unable to load the metadata artwork {ArtworkSource}: it is neither a URL nor a path", nameof(MediaElement.MetadataArtworkUrl));
+#pragma warning restore CS0618
+		}
+
+		// New media shows its title, its artist and the state of the controls at once, without the thumbnail of the previous media: its artwork can
+		// take long to load (a download, a slow stream), and it follows once loaded. A change of the artwork keeps the previous one until then.
+		if (!isArtworkChange && artworkSource is not null && !TryPublishMetadata(version, artworkSource: null, thumbnail: null, token))
+		{
+			return;
+		}
+
+		var artwork = artworkSource is null ? null : await LoadMetadataArtwork(artworkSource, token);
+		if (!TryPublishMetadata(version, artworkSource, artwork?.Thumbnail, token))
+		{
+			return;
+		}
+
+		// The poster of opening media starts empty (PlatformUpdateSource); a change of the artwork replaces the poster of the previous artwork
+		if (artwork is not null || isArtworkChange)
+		{
+			await SetPoster(artwork, version, token);
+		}
+	}
+
+	// Checked under the lock, right before the metadata is published: an older update that was current before it awaited must not overwrite what a
+	// newer update published meanwhile
+	bool TryPublishMetadata(int version, MediaSource? artworkSource, RandomAccessStreamReference? thumbnail, CancellationToken token)
+	{
 		lock (metadataLock)
 		{
 			// No controls: there was no platform view, or the manager was disposed while a MediaOpened was still being handled
-			if (systemMediaControls is null)
+			if (systemMediaControls is null || !IsCurrentMetadataUpdate(version, token))
 			{
-				return;
+				return false;
 			}
 
 			metadata ??= new(systemMediaControls, MediaElement, Dispatcher);
-			metadata.SetMetadata(MediaElement);
-		}
-
-		if (string.IsNullOrEmpty(MediaElement.MetadataArtworkUrl))
-		{
-			return;
-		}
-		// BitmapImage needs an absolute URI (a relative one cannot be converted to a Windows.Foundation.Uri)
-		if (!Uri.TryCreate(MediaElement.MetadataArtworkUrl, UriKind.Absolute, out var metadataArtworkUri))
-		{
-			Trace.TraceError($"{nameof(MediaElement)} unable to update artwork because {nameof(MediaElement.MetadataArtworkUrl)} is not a valid URI");
-			return;
-		}
-
-		if (Dispatcher.IsDispatchRequired)
-		{
-			await Dispatcher.DispatchAsync(() => UpdatePosterSource(Player, metadataArtworkUri));
-		}
-		else
-		{
-			UpdatePosterSource(Player, metadataArtworkUri);
-		}
-
-		static void UpdatePosterSource(in MediaPlayerElement player, in Uri metadataArtworkUri)
-		{
-			player.PosterSource = new BitmapImage(metadataArtworkUri);
+			metadata.SetMetadata(MediaElement, artworkSource, thumbnail);
+			return true;
 		}
 	}
 
@@ -910,9 +937,12 @@ partial class MediaManager : IDisposable
 			ApplyOpenedMedia();
 		}
 
+		// The version of the media that opened, read before its handlers run: they can replace Source
+		var version = Volatile.Read(ref sourceUpdateVersion);
+
 		MediaElement.MediaOpened();
 
-		await UpdateMetadata();
+		await UpdateMetadataOfTheOpenedSource(version);
 
 		void ApplyOpenedMedia()
 		{
