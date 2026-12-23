@@ -6,10 +6,12 @@ import io
 import json
 import re
 import zipfile
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from .errors import NotFoundError, WorkloadSetError
-from .version_numbers import channel_of, feature_band, major_minor, numeric_key, parse_utc, workload_set_version
+from .errors import NotFoundError, UnreadableSourceError, WorkloadSetError
+from .pinned_versions import LIBRARY_BUILD, SAMPLE_BUILD
+from .version_numbers import (
+    channel_of, feature_band, major_minor, numeric_key, parse_utc, parse_workload_set_band, workload_set_version)
 
 NUGET_PACKAGES = 'https://api.nuget.org/v3-flatcontainer'
 NUGET_REGISTRATION = 'https://api.nuget.org/v3/registration5-gz-semver2'
@@ -58,35 +60,40 @@ def latest_sdk_of_channel(releases_index: bytes, channel: str) -> str:
     raise WorkloadSetError('the .NET releases index has no channel %s' % channel)
 
 
-def newest_listed_ga(index_json: bytes, registration_pages: List[Dict[str, Any]]) -> Tuple[str, str]:
-    """Numeric maximum of the listed GA versions: the flat container's order is undocumented and includes unlisted versions."""
+def _read_index_versions(index_json: bytes) -> List[str]:
     index = parse_json_bytes(index_json, 'the package version index')
     versions = index.get('versions') if isinstance(index, dict) else None
     if not isinstance(versions, list):
         raise WorkloadSetError('the package version index has no "versions" list')
-    published_by_listed_version: Dict[str, str] = {}
+    return [version for version in versions if isinstance(version, str)]
+
+
+def _read_registration_entries(registration_pages: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    entries: Dict[str, Dict[str, Any]] = {}
     for page in registration_pages:
         for item in page.get('items') or []:
             entry = item.get('catalogEntry') if isinstance(item, dict) else None
-            if not isinstance(entry, dict) or entry.get('listed') is False:
-                continue
-            version = entry.get('version')
-            if isinstance(version, str):
-                published_by_listed_version[version.lower()] = entry.get('published') or ''
+            if isinstance(entry, dict) and isinstance(entry.get('version'), str):
+                entries[entry['version'].lower()] = entry
+    return entries
+
+
+def list_listed_ga_versions(index_json: bytes, registration_pages: List[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """Every listed GA version with its publish date, newest first; the flat container's order is undocumented and includes unlisted ones."""
+    entries = _read_registration_entries(registration_pages)
     candidates = []
-    for version in versions:
-        if not isinstance(version, str) or '-' in version:
-            continue
-        if version.lower() not in published_by_listed_version:
+    for version in _read_index_versions(index_json):
+        entry = entries.get(version.lower())
+        if '-' in version or entry is None or entry.get('listed') is False:
             continue
         try:
-            candidates.append((numeric_key(version), version))
+            candidates.append((numeric_key(version), version, entry.get('published') or ''))
         except ValueError:
             continue
     if not candidates:
         raise WorkloadSetError('no listed GA version found in the package version index')
-    _, newest = max(candidates)
-    return newest, published_by_listed_version[newest.lower()]
+    candidates.sort(reverse=True)
+    return [(version, published) for _, version, published in candidates]
 
 
 def read_registration(downloader: Any, package_id: str) -> List[Dict[str, Any]]:
@@ -146,23 +153,37 @@ def _set_package_id(band: str) -> str:
     return 'microsoft.net.workloads.%s' % band.lower()
 
 
-def _resolve_manifest(downloader: Any, set_json: Dict[str, Any], platform_key: str) -> Dict[str, str]:
+def _download_manifest_package(downloader: Any, manifest_packages: Dict[str, bytes], package_id: str, version: str) -> bytes:
+    url = '%s/%s/%s/%s.%s.nupkg' % (NUGET_PACKAGES, package_id, version.lower(), package_id, version.lower())
+    if url not in manifest_packages:
+        manifest_packages[url] = downloader.get(url)
+    return manifest_packages[url]
+
+
+def _resolve_manifest(downloader: Any, manifest_packages: Dict[str, bytes], set_json: Dict[str, Any], platform_key: str) -> Dict[str, str]:
     manifest_version, manifest_band = manifest_reference(set_json, platform_key)
     package_id = 'microsoft.net.sdk.%s.manifest-%s' % (platform_key.split('.')[-1].lower(), manifest_band.lower())
-    nupkg = downloader.get('%s/%s/%s/%s.%s.nupkg' % (
-        NUGET_PACKAGES, package_id, manifest_version.lower(), package_id, manifest_version.lower()))
+    nupkg = _download_manifest_package(downloader, manifest_packages, package_id, manifest_version)
     return {'manifest': manifest_version, 'band': manifest_band, 'xcode': read_recommended_xcode(nupkg, platform_key)}
 
 
-def resolve_band(downloader: Any, band: str) -> Dict[str, Any]:
-    package_id = _set_package_id(band)
-    index_url = '%s/%s/index.json' % (NUGET_PACKAGES, package_id)
+def _set_order_key(package_version: str) -> Tuple[Tuple[int, ...], int]:
+    """A preview sorts below the GA set of the same numbers."""
+    core = package_version.split('-', 1)[0]
+    return numeric_key(core), 0 if '-' in package_version else 1
+
+
+def _is_at_or_above(package_version: str, floor: Tuple[int, ...]) -> bool:
+    """A version that can't be converted counts as above, so reading it reports the problem instead of hiding the set."""
     try:
-        index_json = downloader.get(index_url)
-    except NotFoundError:
-        return {'status': 'missing', 'band': band}
-    registration = read_registration(downloader, package_id)
-    package_version, published = newest_listed_ga(index_json, registration)
+        return numeric_key(workload_set_version(package_version)) >= floor
+    except ValueError:
+        return True
+
+
+def _read_set(downloader: Any, manifest_packages: Dict[str, bytes], band: str, package_version: str,
+              published: str, is_listed: bool) -> Dict[str, Any]:
+    package_id = _set_package_id(band)
     set_nupkg = downloader.get('%s/%s/%s/%s.%s.nupkg' % (
         NUGET_PACKAGES, package_id, package_version.lower(), package_id, package_version.lower()))
     set_json = read_workload_set(set_nupkg)
@@ -172,14 +193,84 @@ def resolve_band(downloader: Any, band: str) -> Dict[str, Any]:
     except ValueError as error:
         raise WorkloadSetError('the workload set package %s has an unreadable version or date: %s' % (package_version, error))
     return {
-        'status': 'ok',
-        'band': band,
-        'set_package_version': package_version,
         'set_version': set_version,
+        'set_package_version': package_version,
         'published': published_utc,
-        'ios': _resolve_manifest(downloader, set_json, IOS_KEY),
-        'maccatalyst': _resolve_manifest(downloader, set_json, MAC_CATALYST_KEY),
+        'listed': is_listed,
+        'status': 'ok',
+        'ios': _resolve_manifest(downloader, manifest_packages, set_json, IOS_KEY),
+        'maccatalyst': _resolve_manifest(downloader, manifest_packages, set_json, MAC_CATALYST_KEY),
     }
+
+
+def _describe_unreadable_set(package_version: str, published: str, is_listed: bool, error: Exception) -> Dict[str, Any]:
+    try:
+        set_version = workload_set_version(package_version)
+    except ValueError:
+        set_version = package_version
+    return {
+        'set_version': set_version, 'set_package_version': package_version, 'published': published, 'listed': is_listed,
+        'status': 'error', 'error': str(error), 'ios': None, 'maccatalyst': None,
+    }
+
+
+def _find_package_of_set_version(package_versions: Iterable[str], pinned_set_version: str) -> Optional[str]:
+    """Found by converting the package versions. Only GA sets are in a band's own package, so a preview pin finds nothing here."""
+    for package_version in package_versions:
+        try:
+            if workload_set_version(package_version) == pinned_set_version:
+                return package_version
+        except ValueError:
+            continue
+    return None
+
+
+def resolve_band(downloader: Any, band: str, library_pin_floor: Tuple[int, ...] = (),
+                 pinned_set_versions: Iterable[str] = (), manifest_packages: Optional[Dict[str, bytes]] = None) -> Dict[str, Any]:
+    """Reads every listed GA set at or above the floor, the pinned sets even when unlisted, and always the newest listed set."""
+    manifest_packages = {} if manifest_packages is None else manifest_packages
+    package_id = _set_package_id(band)
+    index_url = '%s/%s/index.json' % (NUGET_PACKAGES, package_id)
+    try:
+        index_json = downloader.get(index_url)
+    except NotFoundError:
+        return {'status': 'missing', 'band': band, 'sets': []}
+    registration = read_registration(downloader, package_id)
+    listed_ga = list_listed_ga_versions(index_json, registration)
+    newest_package_version = listed_ga[0][0]
+    entries = _read_registration_entries(registration)
+    published_by_package: Dict[str, str] = {}
+    for package_version, published in listed_ga:
+        if package_version == newest_package_version or _is_at_or_above(package_version, library_pin_floor):
+            published_by_package[package_version] = published
+    pinned_sets_without_package: List[str] = []
+    index_versions = _read_index_versions(index_json)
+    for pinned_set_version in pinned_set_versions:
+        package_version = _find_package_of_set_version(index_versions, pinned_set_version)
+        if package_version is None:
+            pinned_sets_without_package.append(pinned_set_version)
+        elif package_version not in published_by_package:
+            entry = entries.get(package_version.lower()) or {}
+            published_by_package[package_version] = entry.get('published') or ''
+    listed_versions = {version for version, _ in listed_ga}
+    sets: List[Dict[str, Any]] = []
+    for package_version in sorted(published_by_package, key=_set_order_key, reverse=True):
+        published = published_by_package[package_version]
+        try:
+            sets.append(_read_set(
+                downloader, manifest_packages, band, package_version, published, package_version in listed_versions))
+        except UnreadableSourceError as error:
+            if package_version == newest_package_version:
+                raise
+            sets.append(_describe_unreadable_set(
+                package_version, published, package_version in listed_versions, error))
+    for pinned_set_version in pinned_sets_without_package:
+        sets.append({
+            'set_version': pinned_set_version, 'set_package_version': '', 'published': '', 'listed': False, 'status': 'error',
+            'error': 'the pinned workload set %s has no package in %s' % (pinned_set_version, package_id),
+            'ios': None, 'maccatalyst': None})
+    newest = next(entry for entry in sets if entry['set_package_version'] == newest_package_version)
+    return dict(newest, band=band, sets=sets)
 
 
 def _band_of_net_version(version: str, what: str) -> str:
@@ -205,6 +296,20 @@ def _optional_env_value(pinned: Any, name: str) -> Optional[str]:
     return entry.value if entry is not None else None
 
 
+def _read_required_env_value(pinned: Any, name: str) -> str:
+    value = _optional_env_value(pinned, name)
+    if value is None:
+        raise WorkloadSetError('shared.env needs %s' % name)
+    return value
+
+
+def _parse_pinned_set_band(pinned_set_version: str) -> str:
+    try:
+        return parse_workload_set_band(pinned_set_version)
+    except ValueError as error:
+        raise WorkloadSetError(str(error))
+
+
 def read_required_xcode(downloader: Any, pinned: Any) -> Dict[str, Any]:
     toolkit_net_version = _optional_env_value(pinned, 'TOOLKIT_NET_VERSION')
     latest_net_version = _optional_env_value(pinned, 'LATEST_NET_VERSION')
@@ -218,9 +323,16 @@ def read_required_xcode(downloader: Any, pinned: Any) -> Dict[str, Any]:
         sample_band = _band_of_net_version(latest_sdk, 'latest-sdk')
     else:
         sample_band = _band_of_net_version(latest_net_version, 'LATEST_NET_VERSION')
+    library_pinned_set = _read_required_env_value(pinned, LIBRARY_BUILD.workload_set_key)
+    sample_pinned_set = _read_required_env_value(pinned, SAMPLE_BUILD.workload_set_key)
+    band_of_pinned_set = {version: _parse_pinned_set_band(version) for version in (library_pinned_set, sample_pinned_set)}
+    library_pin_floor = _set_order_key(library_pinned_set)[0]
+    manifest_packages: Dict[str, bytes] = {}
     bands: Dict[str, Any] = {}
     for band in _bands_from_to(library_pinned_band, sample_band):
-        result = resolve_band(downloader, band)
+        result = resolve_band(
+            downloader, band, library_pin_floor, [version for version, pin_band in band_of_pinned_set.items() if pin_band == band],
+            manifest_packages)
         if result['status'] == 'missing' and band == library_pinned_band:
             raise WorkloadSetError('there is no workload set package for the library band %s' % band)
         bands[band] = result

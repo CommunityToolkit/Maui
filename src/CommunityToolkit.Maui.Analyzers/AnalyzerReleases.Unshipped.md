@@ -2,6 +2,7 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|--------------------
+MCT005 | Usage | Warning | CancellationTokenPassedAsPopupResultAnalyzer
 
 ### Changed Rules
 

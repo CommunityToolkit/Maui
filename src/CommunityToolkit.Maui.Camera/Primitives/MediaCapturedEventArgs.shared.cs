@@ -20,5 +20,8 @@ public class MediaCapturedEventArgs : EventArgs
 	/// <summary>
 	/// Gets the <see cref="Stream"/> pointing to the newly captured media.
 	/// </summary>
+	/// <remarks>
+	/// Leave it open and copy what you need. Disposing it makes an awaited <c>CaptureImage</c> throw a <see cref="CameraException"/> and raises <c>MediaCaptureFailed</c>.
+	/// </remarks>
 	public Stream Media { get; }
 }

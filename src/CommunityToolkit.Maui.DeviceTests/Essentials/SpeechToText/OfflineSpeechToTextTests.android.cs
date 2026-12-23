@@ -345,7 +345,7 @@ public sealed partial class OfflineSpeechToTextTests
 	// (ERROR_SERVER_DISCONNECTED) right after GetStartableOptionsAsync.
 	static (string[] Installed, string[] Supported)? onDeviceLanguages;
 
-	static async Task<(string[] Installed, string[] Supported)> GetOnDeviceLanguagesAsync()
+	internal static async Task<(string[] Installed, string[] Supported)> GetOnDeviceLanguagesAsync()
 	{
 		// A CI emulator image may have a service that never answers, so that every question waits 30 s.
 		DeviceTestCapabilities.SkipIfDeclaredMissing(DeviceTestCapabilities.OnDeviceSpeech);

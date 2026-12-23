@@ -197,8 +197,8 @@ public class MediaManagerLifecycleAndroidTests : MediaElementAndroidTestBase
 
 			mediaElement.Source = new UriMediaSource();
 
-			// MediaOpened is raised synchronously by the source mapping when media is (re)loaded.
-			Assert.Equal(1, recorder.OpenedCount);
+			// MediaOpened is raised when the player is ready with the media of a source, and a source without data hands it none.
+			Assert.False(await AssertHelpers.Wait(() => recorder.OpenedCount > 1, timeout: 1000), $"MediaOpened was raised {recorder.OpenedCount} time(s).");
 		});
 	}
 
@@ -216,8 +216,9 @@ public class MediaManagerLifecycleAndroidTests : MediaElementAndroidTestBase
 		}
 	}
 
-	static object? GetPrivateField(object instance, string name) =>
-		instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance);
+	// Asked of MediaManager itself: a subclass does not report the private fields of its base class
+	static object? GetPrivateField(MediaManager manager, string name) =>
+		typeof(MediaManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
 
 	sealed class ContextWithoutResources(Context baseContext) : ContextWrapper(baseContext)
 	{

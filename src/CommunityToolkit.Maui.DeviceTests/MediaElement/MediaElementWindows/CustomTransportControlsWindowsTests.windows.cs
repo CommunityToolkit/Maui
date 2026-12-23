@@ -156,7 +156,7 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
-	public async Task FullScreenButtonClickTogglesTheIconBetweenTheTwoGlyphs()
+	public async Task UpdateFullScreenButtonIconShowsBackToWindowOnlyWhileTheElementIsShownFullScreen()
 	{
 		SetupWindowsBuilder();
 
@@ -164,23 +164,25 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 		{
 			var controls = new CustomTransportControls();
 
-			WinMediaReflection.Invoke(controls, "FullScreenButton_Click", null, null);
+			controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
 			var backToWindow = Assert.IsType<Microsoft.UI.Xaml.Controls.SymbolIcon>(controls.FullScreenButton.Icon);
 			Assert.Equal(Microsoft.UI.Xaml.Controls.Symbol.BackToWindow, backToWindow.Symbol);
 
-			WinMediaReflection.Invoke(controls, "FullScreenButton_Click", null, null);
+			// The icon follows the state it is given: the same state twice keeps it
+			controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			Assert.IsType<Microsoft.UI.Xaml.Controls.SymbolIcon>(controls.FullScreenButton.Icon);
+
+			controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
 			var fullWindow = Assert.IsType<Microsoft.UI.Xaml.Controls.FontIcon>(controls.FullScreenButton.Icon);
 			Assert.Equal("\uE740", fullWindow.Glyph);
-
-			WinMediaReflection.Invoke(controls, "FullScreenButton_Click", null, null);
-			Assert.IsType<Microsoft.UI.Xaml.Controls.SymbolIcon>(controls.FullScreenButton.Icon);
 		});
 	}
 
-	// Nothing subscribes to OnTemplateLoaded here: the null-conditional invocation in OnApplyTemplate must let the method go on to subscribe
-	// the click handler, which the icon toggle proves.
+	// Nothing subscribes to OnTemplateLoaded here, so nothing knows whether an element is shown full screen: a click leaves the template's icon.
+	// MauiMediaElement sets the icon where the element enters or leaves full screen.
+	// Catches: the controls flipping the icon on every click themselves, which can contradict what the click did.
 	[Fact]
-	public async Task ClickingTheTemplateButtonTogglesTheIcon()
+	public async Task ClickingTheTemplateButtonLeavesItsIconToTheMediaElement()
 	{
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
@@ -189,14 +191,93 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 		await HostAsync(fixture.Element, async _ =>
 		{
 			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var templateIcon = fixture.Controls.FullScreenButton.Icon;
+			Assert.True(templateIcon is Microsoft.UI.Xaml.Controls.FontIcon { Glyph: "\uE740" }, "The template's FullWindowButton does not show the full-window glyph.");
+			var clickCount = 0;
+			fixture.Controls.FullScreenButton.Click += (_, _) => clickCount++;
 
 			WinMediaAutomation.Invoke(fixture.Controls.FullScreenButton);
-			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.SymbolIcon { Symbol: Microsoft.UI.Xaml.Controls.Symbol.BackToWindow }, 5000, 50,
-				"Clicking the FullWindowButton did not switch its icon to BackToWindow.");
+			await AssertionExtensions.AssertEventually(() => clickCount == 1, 5000, 50, "Invoking the FullWindowButton did not click it.");
 
-			WinMediaAutomation.Invoke(fixture.Controls.FullScreenButton);
-			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Glyph: "\uE740" }, 5000, 50,
-				"The second click did not switch the icon back to the full-window glyph.");
+			Assert.Same(templateIcon, fixture.Controls.FullScreenButton.Icon);
 		});
+	}
+
+	// WinUI 3 compiles out its own naming of this button (DISABLE_FULL_WINDOW), so without the toolkit's name Narrator reads only "app bar button"
+	// and hovering shows no tooltip (#3499).
+	// Catches also: OnApplyTemplate calling UpdateFullScreenButtonIcon, which would replace the template's own icon.
+	[Fact]
+	public async Task ToolkitTemplateNamesTheFullWindowButtonForEnteringFullScreenAndKeepsItsIcon()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateControlsAsync(LoadToolkitStyle);
+
+		await HostAsync(fixture.Element, async _ =>
+		{
+			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var button = fixture.Controls.FullScreenButton;
+			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
+
+			Assert.True(button.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Name: "FullWindowSymbol", Glyph: "\uE740" }, "The template's own icon was replaced.");
+			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetName(button));
+			Assert.Equal(enterFullScreenText, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetToolTipText(button));
+		});
+	}
+
+	[Fact]
+	public async Task UpdateFullScreenButtonIconNamesTheButtonForWhatItOffers()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateControlsAsync(LoadToolkitStyle);
+
+		await HostAsync(fixture.Element, async _ =>
+		{
+			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var button = fixture.Controls.FullScreenButton;
+			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
+			var exitFullScreenText = CustomTransportControls.LoadExitFullScreenText();
+			Assert.NotEqual(enterFullScreenText, exitFullScreenText);
+
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			AssertTheButtonIsDescribedAs(exitFullScreenText);
+
+			// The name follows the state it is given: the same state twice keeps it
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			AssertTheButtonIsDescribedAs(exitFullScreenText);
+
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
+			AssertTheButtonIsDescribedAs(enterFullScreenText);
+
+			void AssertTheButtonIsDescribedAs(string description)
+			{
+				Assert.Equal(description, WinMediaAutomation.GetName(button));
+				Assert.Equal(description, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+				Assert.Equal(description, WinMediaAutomation.GetToolTipText(button));
+			}
+		});
+	}
+
+	// WinUI's own translations, from the Microsoft.ui.xaml.dll.mui files of the Windows App SDK. Running in both the packaged and the unpackaged app
+	// shows that both ship the files, and a Windows App SDK update that renumbers the strings fails here.
+	[Theory]
+	[InlineData("en-US", "Full Screen", "Exit Full Screen")]
+	[InlineData("tr-TR", "Tam Ekran", "Tam Ekrandan Çık")]
+	[InlineData("de-DE", "Vollbild", "Vollbildmodus beenden")]
+	public void FullScreenButtonTextsAreWinUIsTranslations(string languageName, string expectedEnterFullScreenText, string expectedExitFullScreenText)
+	{
+		Assert.Equal(expectedEnterFullScreenText, WinMediaUILanguages.LoadInLanguage(languageName, CustomTransportControls.LoadEnterFullScreenText));
+		Assert.Equal(expectedExitFullScreenText, WinMediaUILanguages.LoadInLanguage(languageName, CustomTransportControls.LoadExitFullScreenText));
+	}
+
+	[Fact]
+	public void LoadStringOrDefaultReturnsTheDefaultTextWhenTheModuleOrTheStringIsMissing()
+	{
+		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("CommunityToolkit.Maui.NotLoaded.dll", 5275, "Default"));
+
+		// WinUI's string table has no string with this id
+		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("Microsoft.ui.xaml.dll", ushort.MaxValue, "Default"));
 	}
 }

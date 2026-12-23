@@ -1,4 +1,6 @@
 using CommunityToolkit.Maui.SourceGenerators.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 
 namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.BindablePropertyAttributeSourceGeneratorTests;
@@ -39,7 +41,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
 			}
 			""";
@@ -81,7 +83,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public new static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public new static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public new partial string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
 			}
 			""";
@@ -123,7 +125,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial string? Text { get => (string? )GetValue(TextProperty); set => SetValue(TextProperty, value); }
 			}
 			""";
@@ -168,13 +170,13 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
 
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Number"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty NumberProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Number", typeof(int), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty NumberProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Number", typeof(int), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial int Number { get => (int)GetValue(NumberProperty); set => SetValue(NumberProperty, value); }
 			}
 			""";
@@ -228,12 +230,17 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Value"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty ValueProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Value", typeof(int), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)1, ValidateValue, OnPropertyChanged, OnPropertyChanging, CoerceValue, CreateDefaultValue);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty ValueProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Value", typeof(int), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)1, ValidateValue, OnPropertyChanged, OnPropertyChanging, CoerceValue, CreateDefaultValue);
 			    public partial int Value { get => false ? field : (int)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
 			}
 			""";
 
-		await VerifySourceGeneratorAsync(source, expectedGenerated);
+		DiagnosticResult[] expectedDiagnostics =
+		[
+			new DiagnosticResult("MCTSG022", DiagnosticSeverity.Info).WithSpan(15, 24, 15, 29).WithArguments("Value", "CreateDefaultValue", "42", "initializer")
+		];
+
+		await VerifySourceGeneratorAsync(source, expectedDiagnostics, ($"{defaultTestNamespace}.{defaultTestClassName}.g.cs", expectedGenerated));
 	}
 
 	[Fact]
@@ -270,7 +277,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
 			}
 			""";
@@ -351,7 +358,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			      /// <summary>
 			      /// BindableProperty for the <see cref = "Text"/> property.
 			      /// </summary>
-			      public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(TestNamespace.TestView), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			      public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::TestNamespace.TestView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			      public partial string Text { get => (string)GetValue(TextProperty); internal set => SetValue(TextProperty, value); }
 			  }
 			  """;
@@ -390,7 +397,10 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			  namespace {{defaultTestNamespace}};
 			  public partial class {{defaultTestClassName}}
 			  {
-			      static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(TestNamespace.TestView), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			      /// <summary>
+			      /// Key that sets the read-only <see cref = "Text"/> property, for example SetValue(textPropertyKey, value).
+			      /// </summary>
+			      static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			      /// <summary>
 			      /// BindableProperty for the <see cref = "Text"/> property.
 			      /// </summary>
@@ -436,7 +446,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			      /// <summary>
 			      /// BindableProperty for the <see cref = "Text"/> property.
 			      /// </summary>
-			      public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(TestNamespace.TestView), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			      public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::TestNamespace.TestView), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			      public partial string Text { get => (string)GetValue(TextProperty); protected internal set => SetValue(TextProperty, value); }
 			  }
 			  """;
@@ -475,7 +485,10 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			  namespace {{defaultTestNamespace}};
 			  public partial class {{defaultTestClassName}}
 			  {
-			      static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(TestNamespace.TestView), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			      /// <summary>
+			      /// Key that sets the read-only <see cref = "Text"/> property, for example SetValue(textPropertyKey, value).
+			      /// </summary>
+			      static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			      /// <summary>
 			      /// BindableProperty for the <see cref = "Text"/> property.
 			      /// </summary>
@@ -518,7 +531,10 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			namespace {{defaultTestNamespace}};
 			public partial class {{defaultTestClassName}}
 			{
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(TestNamespace.TestView), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    /// <summary>
+			    /// Key that sets the read-only <see cref = "Text"/> property, for example SetValue(textPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(global::TestNamespace.TestView), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
@@ -561,7 +577,10 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			namespace {{defaultTestNamespace}};
 			public partial class {{defaultTestClassName}}
 			{
-			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    /// <summary>
+			    /// Key that sets the read-only <see cref = "Text"/> property, for example SetValue(textPropertyKey, value).
+			    /// </summary>
+			    static readonly global::Microsoft.Maui.Controls.BindablePropertyKey textPropertyKey = global::Microsoft.Maui.Controls.BindableProperty.CreateReadOnly("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, global::Microsoft.Maui.Controls.BindingMode.OneWayToSource, null, null, null, null, null);
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
@@ -612,25 +631,33 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), "Initial Value", (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), "Initial Value", (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial string Text { get => false ? field : (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
 
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "CustomDuration"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty CustomDurationProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("CustomDuration", typeof(System.TimeSpan), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, __{{defaultTestClassName}}BindablePropertyInitHelpers.CreateDefaultCustomDuration);
-			    public partial System.TimeSpan CustomDuration { get => __{{defaultTestClassName}}BindablePropertyInitHelpers.IsInitializingCustomDuration ? field : (System.TimeSpan)GetValue(CustomDurationProperty); set => SetValue(CustomDurationProperty, value); }
-			}
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty CustomDurationProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("CustomDuration", typeof(global::System.TimeSpan), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, __{{defaultTestClassName}}BindablePropertyInitHelpers.CreateDefaultCustomDuration);
+			    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+			    private bool __isInitializingCustomDuration;
+			    public partial global::System.TimeSpan CustomDuration { get => __isInitializingCustomDuration ? field : (global::System.TimeSpan)GetValue(CustomDurationProperty); set => SetValue(CustomDurationProperty, value); }
 
-			file static class __{{defaultTestClassName}}BindablePropertyInitHelpers
-			{
-			    public static volatile bool IsInitializingCustomDuration = false;
-			    public static object? CreateDefaultCustomDuration(global::Microsoft.Maui.Controls.BindableObject bindable)
+			    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+			    private static class __{{defaultTestClassName}}BindablePropertyInitHelpers
 			    {
-			        IsInitializingCustomDuration = true;
-			        var defaultValue = (({{defaultTestClassName}})bindable).CustomDuration;
-			        IsInitializingCustomDuration = false;
-			        return defaultValue;
+			        public static object? CreateDefaultCustomDuration(global::Microsoft.Maui.Controls.BindableObject bindable)
+			        {
+			            var host = (global::{{defaultTestNamespace}}.{{defaultTestClassName}})bindable;
+			            host.__isInitializingCustomDuration = true;
+			            try
+			            {
+			                return host.CustomDuration;
+			            }
+			            finally
+			            {
+			                host.__isInitializingCustomDuration = false;
+			            }
+			        }
 			    }
 			}
 			""";
@@ -672,7 +699,7 @@ public class BindablePropertyAttributeSourceGenerator_CommonUsageTests : BaseBin
 			    /// <summary>
 			    /// BindableProperty for the <see cref = "Text"/> property.
 			    /// </summary>
-			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof({{defaultTestNamespace}}.{{defaultTestClassName}}<T>), null, (Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
+			    public static readonly global::Microsoft.Maui.Controls.BindableProperty TextProperty = global::Microsoft.Maui.Controls.BindableProperty.Create("Text", typeof(string), typeof(global::{{defaultTestNamespace}}.{{defaultTestClassName}}<T>), null, (global::Microsoft.Maui.Controls.BindingMode)0, null, null, null, null, null);
 			    public partial string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
 			}
 			""";

@@ -2,13 +2,84 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 static class GeneratedTypeNames
 {
+	public static bool IsRecordWithNonPartialDeclaration(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken) =>
+		hostSymbol.IsRecord && HasNonPartialDeclarationOutward(hostSymbol, cancellationToken);
+
+	// A type from a referenced assembly has no declaration that a generated file could extend.
+	public static bool CanOtherCodeAddMembers(INamedTypeSymbol type, CancellationToken cancellationToken) =>
+		!type.DeclaringSyntaxReferences.IsEmpty && !HasNonPartialDeclarationOutward(type, cancellationToken);
+
+	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
+	static bool HasNonPartialDeclarationOutward(INamedTypeSymbol type, CancellationToken cancellationToken)
+	{
+		for (var current = type; current is not null; current = current.ContainingType)
+		{
+			foreach (var reference in current.DeclaringSyntaxReferences)
+			{
+				if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	public static string GetNameWithTypeParameters(INamedTypeSymbol type) =>
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";
+
+	// The generated file cannot name a file-local type, wherever it appears in a type's name.
+	public static INamedTypeSymbol? FindFileLocalType(ITypeSymbol? type)
+	{
+		switch (type)
+		{
+			case IArrayTypeSymbol arrayType:
+				return FindFileLocalType(arrayType.ElementType);
+			case IPointerTypeSymbol pointerType:
+				return FindFileLocalType(pointerType.PointedAtType);
+			case INamedTypeSymbol namedType:
+				for (var current = namedType; current is not null; current = current.ContainingType)
+				{
+					if (current.IsFileLocal)
+					{
+						return current;
+					}
+
+					var fileLocalTypeArgument = current.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);
+					if (fileLocalTypeArgument is not null)
+					{
+						return fileLocalTypeArgument;
+					}
+				}
+
+				return null;
+			default:
+				return null;
+		}
+	}
+
+	public static List<Location> GetDeclarationLocations(INamedTypeSymbol type) =>
+		[.. type.DeclaringSyntaxReferences.Select(static reference => Location.Create(reference.SyntaxTree, reference.Span))];
+
+	// A generic callback string such as "Changed<Secret>" is pasted into the generated file with its type arguments, so a file-local type argument breaks the build like a file-local containing type does.
+	public static INamedTypeSymbol? FindFileLocalTypeNamedByMethod(IMethodSymbol method) =>
+		FindFileLocalType(method.ContainingType) ?? method.TypeArguments.Select(FindFileLocalType).FirstOrDefault(static found => found is not null);
+
+	// ISymbol.Name never carries the '@' of a verbatim identifier, so a name that is a keyword must be re-escaped wherever it is written as code. Contextual keywords are escaped too because C# rejects file, required and scoped as type names unless they are written with '@'.
+	public static string EscapeIdentifier(string name) => SyntaxFacts.GetKeywordKind(name) is SyntaxKind.None && SyntaxFacts.GetContextualKeywordKind(name) is SyntaxKind.None ? name : $"@{name}";
+
+	public static string GetEscapedNameWithTypeParameters(INamedTypeSymbol type) =>
+		type.TypeParameters.IsEmpty ? EscapeIdentifier(type.Name) : $"{EscapeIdentifier(type.Name)}<{GetEscapedTypeParameterNames(type)}>";
+
+	public static string GetEscapedTypeParameterNames(INamedTypeSymbol type) =>
+		string.Join(", ", type.TypeParameters.Select(static typeParameter => EscapeIdentifier(typeParameter.Name)));
 
 	public static EquatableArray<string> GetContainingTypeKeywords(INamedTypeSymbol type)
 	{
@@ -69,7 +140,7 @@ static class GeneratedTypeNames
 		return hash.ToString("x8", CultureInfo.InvariantCulture);
 	}
 
-	static string GetKeyword(INamedTypeSymbol type) => type.TypeKind switch
+	public static string GetKeyword(INamedTypeSymbol type) => type.TypeKind switch
 	{
 		TypeKind.Struct => type.IsRecord ? "record struct" : "struct",
 		TypeKind.Interface => "interface",

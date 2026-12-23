@@ -42,7 +42,7 @@ public partial class SpeechToTextViewModel : BaseViewModel
 	[ObservableProperty]
 	public partial string? RecognitionText { get; set; } = "Welcome to .NET MAUI Community Toolkit!";
 
-	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartListenCommand))]
+	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StartListenCommand)), NotifyCanExecuteChangedFor(nameof(RecognizeFileCommand))]
 	public partial bool CanStartListenExecute { get; set; } = true;
 
 	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListenCommand)), NotifyCanExecuteChangedFor(nameof(StopListenWithCanceledTokenCommand))]
@@ -75,6 +75,10 @@ public partial class SpeechToTextViewModel : BaseViewModel
 		}
 	}
 
+	// Recognizing a file needs RECORD_AUDIO on Android and the speech recognition authorization on iOS and Mac Catalyst, which RequestPermissions requests; Windows needs none
+	internal static async Task<bool> RequestFileRecognitionPermissions(ISpeechToText speechToText, CancellationToken cancellationToken) =>
+		OperatingSystem.IsWindows() || await speechToText.RequestPermissions(cancellationToken);
+
 	// On iOS and Mac Catalyst, ISpeechToText.RequestPermissions requests the speech recognition permission; on Android and Windows it requests the microphone
 	// permission again. It is requested only once the microphone permission is granted, so Android does not show its microphone dialog a second time after a denial
 	static async Task<bool> ArePermissionsGranted(ISpeechToText speechToText)
@@ -87,6 +91,73 @@ public partial class SpeechToTextViewModel : BaseViewModel
 
 	// The culture of a text-to-speech locale: Android names its language and region in Language and Country ("en", "US"), iOS, Mac Catalyst and Windows in Language ("en-US")
 	static string GetCultureName(Locale locale) => string.IsNullOrEmpty(locale.Country) ? locale.Language : $"{locale.Language}-{locale.Country}";
+
+	// RecognizeAsync decodes audio files only, so the picker lists audio files. Recognition from a stream requires Android 13 (API 33) or later.
+	internal static FilePickerFileType AudioFileTypes { get; } = new(new Dictionary<DevicePlatform, IEnumerable<string>>
+	{
+		[DevicePlatform.Android] = ["audio/*"],
+		[DevicePlatform.iOS] = ["public.audio"],
+		[DevicePlatform.MacCatalyst] = ["public.audio"],
+		[DevicePlatform.WinUI] = [".wav", ".mp3", ".m4a", ".aac", ".flac"]
+	});
+
+	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
+	async Task RecognizeFile(CancellationToken cancellationToken)
+	{
+#if ANDROID
+		if (!OperatingSystem.IsAndroidVersionAtLeast(33))
+		{
+			RecognitionText = "Recognizing speech from a file requires Android 13 (API 33) or later";
+			return;
+		}
+#endif
+
+		CanStartListenExecute = false;
+
+		try
+		{
+			if (!await RequestFileRecognitionPermissions(speechToText, cancellationToken))
+			{
+				await Toast.Make("Permission not granted").Show(cancellationToken);
+				return;
+			}
+
+			var pickedFile = await FilePicker.PickAsync(new PickOptions { PickerTitle = "Pick an audio file", FileTypes = AudioFileTypes });
+			if (pickedFile is null)
+			{
+				return;
+			}
+
+			RecognitionText = $"Recognizing {pickedFile.FileName}...";
+
+			await using var audioStream = await pickedFile.OpenReadAsync();
+			var result = await speechToText.RecognizeAsync(audioStream, new SpeechToTextOptions
+			{
+				Culture = CultureInfo.GetCultureInfo(CurrentLocale is null ? defaultLanguage : GetCultureName(CurrentLocale)),
+				ShouldReportPartialResults = false
+			}, cancellationToken);
+
+			if (result.IsSuccessful)
+			{
+				RecognitionText = result.Text;
+			}
+			else
+			{
+				RecognitionText = $"{result.Exception.GetType().Name}: {result.Exception.Message}";
+				await Toast.Make(RecognitionText).Show(cancellationToken);
+			}
+		}
+		catch (Exception e) when (e is not OperationCanceledException)
+		{
+			// The permission request, the picker, opening the file and CultureInfo.GetCultureInfo can throw; RecognizeAsync reports its own failures in its result, except a busy instance and a cancellation
+			RecognitionText = e.Message;
+			await Toast.Make($"{e.GetType().Name}: {e.Message}").Show(cancellationToken);
+		}
+		finally
+		{
+			CanStartListenExecute = true;
+		}
+	}
 
 	[RelayCommand]
 	async Task SetLocales(CancellationToken token)

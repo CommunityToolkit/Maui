@@ -11,7 +11,8 @@
     * CsWinRT's generated files (obj/generated/WinRT.SourceGenerator/) are left out: no test targets them, and the generator lays them out
       differently in each Windows build.
     * Generated files (src/<Project>/obj/<Configuration>/<TargetFramework>/...) are merged across target frameworks under
-      src/<Project>/obj/generated/, without the checkout path that MAUI's binding source generator puts in its file names.
+      src/<Project>/obj/generated/. MAUI's binding source generator puts a hash in its file names that differs by checkout folder, so the
+      hash is left out.
     * Each source file becomes one class, named after its path, that lists each line once (the most hits, the best branch
       coverage). The tools name nested, generic and file-local classes differently, and ReportGenerator merges by class.
     A line then counts as covered when any test run covered it, and as coverable when any build of its file has it.
@@ -44,10 +45,10 @@
     The coverage (percent) from which summary.md flags yellow instead of red: Google's "acceptable". Defaults to 60.
 
 .PARAMETER Commendable
-    The coverage (percent) from which summary.md flags green instead of yellow: Google's "commendable". Defaults to 75.
+    The coverage (percent) from which summary.md flags blue instead of yellow: Google's "commendable". Defaults to 75.
 
 .PARAMETER Exemplary
-    The coverage (percent) from which summary.md flags blue instead of green: Google's "exemplary". Defaults to 90.
+    The coverage (percent) from which summary.md flags green instead of blue: Google's "exemplary". Defaults to 90.
 
 .EXAMPLE
     dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release --coverage --coverage-output-format cobertura --coverage-output "$PWD/artifacts/coverage/unit-tests.cobertura.xml"
@@ -78,9 +79,10 @@ $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 # too (~/src/CommunityToolkit.Maui/src/CommunityToolkit.Maui.Core/...).
 $repositoryPathPattern = [regex]'^(?:.*/)?(src/CommunityToolkit\.Maui[^/]*/.*)$'
 $generatedPathPattern = [regex]'^(src/[^/]+/obj)/[^/]+/net\d+\.\d+(?:-[a-z]+[\d.]*)?/(.*)$'
-# MAUI's binding source generator names its files after the source file's full path ('-Users-me-repo-src-CommunityToolkit.Maui-...',
-# 'D--a-Maui-Maui-src-CommunityToolkit.Maui-...'); greedy, because the checkout path can contain '-src-CommunityToolkit.Maui' too.
-$checkoutInFileNamePattern = [regex]'(^|/)[^/]*-src-(CommunityToolkit\.Maui)'
+# MAUI's binding source generator names a binding's file BindingSourceGen-<hash>-<line>-<column>.g.cs. The hash includes the source file's full
+# path, so with it the report would count the same binding once per checkout folder. Without it, two files of a project that have a binding at
+# the same line and column would share one name.
+$sourcePathHashInFileNamePattern = [regex]'(^|/)BindingSourceGen-[0-9a-f]+-(\d+-\d+\.g\.cs)$'
 # CsWinRT's generated interop code (Windows builds only): thousands of lines no test targets, and the generator lays its files out differently
 # in the packaged and the unpackaged build, so merging them line by line would add lines that exist in neither.
 $winRtGeneratedPathPattern = [regex]'^src/[^/]+/obj/generated/WinRT\.SourceGenerator/'
@@ -100,7 +102,7 @@ function ConvertTo-RepositoryPath {
         $path = $match.Groups[1].Value
         $generated = $generatedPathPattern.Match($path)
         if ($generated.Success) {
-            $path = "$($generated.Groups[1].Value)/generated/$($checkoutInFileNamePattern.Replace($generated.Groups[2].Value, '$1src-$2'))"
+            $path = "$($generated.Groups[1].Value)/generated/$($sourcePathHashInFileNamePattern.Replace($generated.Groups[2].Value, '$1BindingSourceGen-$2'))"
         }
 
         return $path
@@ -118,6 +120,7 @@ function ConvertTo-FileCobertura {
 
     $packages = [ordered]@{}
     $unmapped = New-Object System.Collections.Generic.HashSet[string]
+    $originalNames = @{}
     foreach ($package in $document.SelectNodes('/coverage/packages/package')) {
         $name = $package.GetAttribute('name')
         if (-not $packages.Contains($name)) {
@@ -136,6 +139,14 @@ function ConvertTo-FileCobertura {
                 continue
             }
 
+            # One input comes from one checkout folder, so two names for one file there are two bindings that the report counts as one.
+            # A pair that is never built together, such as an .android.cs and a .windows.cs binding, shares no input and still merges silently.
+            $originalName = ($class.GetAttribute('filename') -split '[\\/]')[-1]
+            if ($originalNames.ContainsKey($file) -and $originalNames[$file] -cne $originalName) {
+                Write-Warning "$($Path): $($originalNames[$file]) and $originalName are different bindings but count as one file, $file."
+            }
+
+            $originalNames[$file] = $originalName
             if (-not $files.ContainsKey($file)) {
                 $files[$file] = @{}
             }
@@ -187,8 +198,9 @@ function ConvertTo-FileCobertura {
             $writer.WriteAttributeString('name', $packageName)
             $writer.WriteStartElement('classes')
             foreach ($file in ($packages[$packageName].Keys | Sort-Object)) {
-                # ReportGenerator reads '/', '+' and '$' in class names as nesting.
-                $className = ($file -replace '^src/', '' -replace '\.cs$', '').Replace('/', '.').Replace('+', '.').Replace('$', '.')
+                # ReportGenerator reads '/', '+' and '$' in class names as nesting. It also adds the lines of a class 'X.Y' to a class 'X', so
+                # without the extension the lines of X.Y.cs would count twice next to X.cs.
+                $className = ($file -replace '^src/', '').Replace('/', '.').Replace('+', '.').Replace('$', '.')
                 $writer.WriteStartElement('class')
                 $writer.WriteAttributeString('name', $className)
                 $writer.WriteAttributeString('filename', $file)

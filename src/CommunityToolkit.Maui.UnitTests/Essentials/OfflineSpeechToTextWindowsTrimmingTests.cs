@@ -139,8 +139,9 @@ public partial class OfflineSpeechToTextWindowsTrimmingTests
 	static HashSet<string> GetTypeNamesKeptByTheEngineFactory()
 	{
 		var lines = File.ReadAllLines(windowsImplementationPath);
-		var factoryLine = Array.FindIndex(lines, line => line.TrimStart().StartsWith(engineFactorySignature, StringComparison.Ordinal));
-		Assert.True(factoryLine > 0, $"{windowsImplementationPath} has no '{engineFactorySignature}'");
+		// The factory is internal: the file recognition of SpeechToTextImplementation creates its engine with it too
+		var factoryLine = Array.FindIndex(lines, line => line.TrimStart().StartsWith("internal " + engineFactorySignature, StringComparison.Ordinal));
+		Assert.True(factoryLine > 0, $"{windowsImplementationPath} has no 'internal {engineFactorySignature}'");
 
 		var keptTypeNames = new HashSet<string>(StringComparer.Ordinal);
 		for (var line = factoryLine - 1; line >= 0; line--)

@@ -33,7 +33,7 @@ class ConstantTests(unittest.TestCase):
 
 class ItemMarkerTests(unittest.TestCase):
     def test_round_trip(self) -> None:
-        keys = ['ubuntu-label:ubuntu-26.04', 'source:pinned-versions', 'xcode-label:xcode-27:xcode-28', 'a+b_c']
+        keys = ['runner-label-deprecated:macos-15', 'source:pinned-versions', 'xcode-label:xcode-27:xcode-28', 'a+b_c']
         body = '\n'.join(markers.item_marker(key) + '\ntext' for key in keys)
         self.assertEqual(markers.read_item_keys(body), keys)
 
@@ -86,6 +86,14 @@ class ChangeListTests(unittest.TestCase):
         read_back = markers.read_change_list(markers.change_list_marker([change]))
         self.assertEqual(read_back, [{'family': 'android', 'kind': 'replace-api-level', 'file': 'f',
                                       'pin': 'android-leg:google_apis:37', 'old': 'a', 'new': 'b',
+                                      'inserted_lines': []}])
+
+    def test_a_leg_removal_round_trips_with_its_level_and_its_removed_marker(self) -> None:
+        change = SafeChange(family='android', kind='remove-android-leg', file='f', line=415, old='37.2', new='removed',
+                            inserted_lines=[], pin='android-leg:google_apis_ps16k:37', description='d', source='s')
+        read_back = markers.read_change_list(markers.change_list_marker([change]))
+        self.assertEqual(read_back, [{'family': 'android', 'kind': 'remove-android-leg', 'file': 'f',
+                                      'pin': 'android-leg:google_apis_ps16k:37', 'old': '37.2', 'new': 'removed',
                                       'inserted_lines': []}])
 
     def test_no_line_numbers_in_the_list(self) -> None:

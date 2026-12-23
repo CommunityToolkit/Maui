@@ -40,10 +40,8 @@ indent_size = 2
 # Organize usings
 dotnet_sort_system_directives_first = true
 
-# StyleCop.Analyzers: only the Element Positioning rules below are enabled, reported as warnings.
-# All other StyleCop rule categories are explicitly disabled.
+# StyleCop.Analyzers is not referenced yet, so these settings have no effect; they record the Element Positioning order for when it is added.
 # See the "Element Positioning" section of .github/instructions/codestyle.instructions.md
-# Violations don't fail the build; fix them via the IDE code fix (lightbulb) or ask GitHub Copilot to reorder the members.
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpecialRules.severity = none
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpacingRules.severity = none
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.ReadabilityRules.severity = none
@@ -74,8 +72,13 @@ csharp_style_namespace_declarations = file_scoped:error
 # CS4014: Because this call is not awaited, execution of the current method continues before the call is completed
 dotnet_diagnostic.CS4014.severity = error
 
-# CS2012: ValueTask instances returned from member invocations are intended to be directly awaited. Attempts to consume a ValueTask multiple times or to directly access one's result before it's known to be completed may result in an exception or corruption. Ignoring such a ValueTask is likely an indication of a functional bug and may degrade performance.
-dotnet_diagnostic.CS2012.severity = error
+# CA2012: ValueTask instances returned from member invocations are intended to be directly awaited. Attempts to consume a ValueTask multiple times or to directly access one's result before it's known to be completed may result in an exception or corruption. Ignoring such a ValueTask is likely an indication of a functional bug and may degrade performance.
+# Warning, not error, until the existing violations are fixed
+dotnet_diagnostic.CA2012.severity = warning
+
+# CA2008: Do not create tasks without passing a TaskScheduler
+# Warning, not error, until the existing violations are fixed
+dotnet_diagnostic.CA2008.severity = warning
 
 # CS1998 : This async method lacks 'await' operators and will run synchronously. Consider using the 'await' operator to await non-blocking API calls, or 'await Task.Run(...)' to do CPU-bound work on a background thread.
 dotnet_diagnostic.CS1998.severity = error
@@ -115,7 +118,7 @@ dotnet_diagnostic.IDE0303.severity = suggestion
 
 dotnet_diagnostic.IDE1006.severity = error
 
-## Public Fields are kept Pascal Case
+## Public and Internal Fields are kept Pascal Case
 dotnet_naming_symbols.public_symbols.applicable_kinds           = field
 dotnet_naming_symbols.public_symbols.applicable_accessibilities = public, internal
 
@@ -153,6 +156,8 @@ csharp_preferred_modifier_order = public,private,protected,internal,static,exter
 
 # CA1822: Member does not access instance data and can be marked as static
 dotnet_diagnostic.CA1822.severity = suggestion
+# Public and protected members stay instance members: making them static would break callers
+dotnet_code_quality.CA1822.api_surface = private, internal
 
 # CA1050: Declare types in namespaces
 dotnet_diagnostic.CA1050.severity = error

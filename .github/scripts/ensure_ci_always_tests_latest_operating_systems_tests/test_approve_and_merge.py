@@ -11,7 +11,7 @@ from ensure_ci_always_tests_latest_operating_systems.approve_and_merge import (
     REFUSAL_REASONS, approve_and_turn_on_auto_merge, check_before_approving, merge_now, turn_on_auto_merge)
 from ensure_ci_always_tests_latest_operating_systems.data_types import SafeChange
 from ensure_ci_always_tests_latest_operating_systems.errors import GitHubApiError
-from ensure_ci_always_tests_latest_operating_systems.line_editor import apply_changes
+from ensure_ci_always_tests_latest_operating_systems.line_editor import apply_changes, apply_changes_to_texts
 from ensure_ci_always_tests_latest_operating_systems.markers import COMMIT_TRAILER, PIN_FILES, WORKFLOW_FILE
 
 from .helpers import FakeGitHub, InOrder, fixture
@@ -32,11 +32,12 @@ SHA_PINNED_TEXT = {path: fixture('repo/' + os.path.basename(path)).decode('utf-8
 SHARED_ENV = '.github/workflows/shared.env'
 
 
-def xcode_change(base_text: str, new: str = '27.3') -> SafeChange:
+def workload_set_and_xcode_change(base_text: str, new: str = '11.0.100.1 with Xcode 27.3') -> SafeChange:
     line = next(number for number, text in enumerate(base_text.split('\n'), 1)
-                if text == 'CommunityToolkitLibrary_Xcode_Version=27.2')
-    return SafeChange(family='xcode', kind='set-xcode-version', file=SHARED_ENV, line=line, old='27.2', new=new,
-                      inserted_lines=[], pin='env:CommunityToolkitLibrary_Xcode_Version', description='', source='')
+                if text == 'CommunityToolkitLibrary_WorkloadSet_Version=11.0.100')
+    return SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=line,
+                      old='11.0.100 with Xcode 27.2', new=new, inserted_lines=[],
+                      pin='env:CommunityToolkitLibrary_WorkloadSet_Version', description='', source='')
 
 
 def encoded(text: str) -> Dict[str, str]:
@@ -56,9 +57,9 @@ def graphql_facts(merge_state: str = 'BLOCKED', enabled_at: Optional[str] = None
 class Scenario:
     """A pull request that passes every check; a test changes one thing and watches the refusal."""
 
-    def __init__(self, change_new: str = '27.3') -> None:
+    def __init__(self, change_new: str = '11.0.100.1 with Xcode 27.3') -> None:
         self.base_texts = dict(SHA_PINNED_TEXT)
-        self.change = xcode_change(self.base_texts[SHARED_ENV], change_new)
+        self.change = workload_set_and_xcode_change(self.base_texts[SHARED_ENV], change_new)
         self.plan = {'safe_changes': [self.change.to_json()]}
         self.head_texts = dict(self.base_texts)
         self.head_texts[SHARED_ENV] = apply_changes(self.base_texts[SHARED_ENV], [self.change])
@@ -108,6 +109,26 @@ class Scenario:
         client = self.github()
         return check_before_approving(client, self.plan, DECISION, 7, HEAD_SHA, 'created', BASE, BASE_SHA, BRANCH,
                                       sleep=lambda _: None), client
+
+
+DEVICE_TESTS = '.github/workflows/device-tests.yml'
+DOTNET_BUILD = '.github/workflows/dotnet-build.yml'
+
+
+def runner_move(file: str, line: int, job: str, old: str, new: str, family: str = 'runner-labels',
+                pin_prefix: str = 'runner-label:') -> SafeChange:
+    return SafeChange(family=family, kind='replace-runner-label', file=file, line=line, old=old, new=new, inserted_lines=[],
+                      pin='%s%s:%s' % (pin_prefix, file, job), description='', source='runner-images-readme')
+
+
+def scenario_with(changes: List[SafeChange], base_texts: Optional[Dict[str, str]] = None) -> Scenario:
+    scenario = Scenario()
+    scenario.base_texts = dict(base_texts or SHA_PINNED_TEXT)
+    scenario.plan = {'safe_changes': [change.to_json() for change in changes]}
+    scenario.head_texts = apply_changes_to_texts(scenario.base_texts, changes)
+    scenario.compare['files'] = [{'filename': path, 'status': 'modified'} for path in PIN_FILES
+                                 if scenario.head_texts[path] != scenario.base_texts[path]]
+    return scenario
 
 
 def write_names(client: FakeGitHub) -> List[str]:
@@ -395,6 +416,39 @@ class RefusalTests(unittest.TestCase):
         approval = self.assert_refused(scenario, 'validator')
         self.assertIn('exact-changes', approval['refusals'])
 
+    def test_the_three_runner_label_moves_are_approved(self) -> None:
+        moves = [runner_move(DEVICE_TESTS, line, job, 'ubuntu-24.04', 'ubuntu-26.04') for line, job in (
+            (73, 'device_tests_android'), (264, 'device_tests_android_app'), (379, 'device_tests_android_runtime'))]
+        approval, client = scenario_with(moves).run('created')
+        self.assertEqual(approval['refusals'], [])
+        self.assertEqual(write_names(client), ['TurnOnAutoMerge', 'POST %s/reviews' % PULL])
+
+    def test_refuses_validator_for_a_plan_with_an_apple_label_move_even_when_the_head_matches(self) -> None:
+        move = runner_move(DEVICE_TESTS, 551, 'device_tests_ios', 'xcode-27', 'xcode-28', 'xcode', 'apple-label:')
+        self.assert_refused(scenario_with([move]), 'validator')
+
+    def test_refuses_validator_for_a_pair_that_lowers_the_library_workload_set(self) -> None:
+        # Arrange
+        lowering = SafeChange(family='xcode', kind='set-workload-set-and-xcode', file=SHARED_ENV, line=22,
+                              old='11.0.100 with Xcode 27.2', new='11.0.099 with Xcode 27.3', inserted_lines=[],
+                              pin='env:CommunityToolkitLibrary_WorkloadSet_Version', description='', source='test')
+
+        # Act & Assert
+        self.assert_refused(scenario_with([lowering]), 'validator')
+
+    def test_refuses_validator_for_a_move_of_a_job_in_dotnet_build(self) -> None:
+        texts = dict(SHA_PINNED_TEXT)
+        texts[DOTNET_BUILD] = texts[DOTNET_BUILD] + '\n    sign:\n        runs-on: windows-2025\n'
+        line = len(texts[DOTNET_BUILD].split('\n')) - 1
+        move = runner_move(DOTNET_BUILD, line, 'sign', 'windows-2025', 'windows-2028')
+        self.assert_refused(scenario_with([move], texts), 'validator')
+
+    def test_refuses_exact_changes_for_a_head_that_moves_to_another_label_than_planned(self) -> None:
+        move = runner_move(DEVICE_TESTS, 73, 'device_tests_android', 'ubuntu-24.04', 'ubuntu-26.04')
+        scenario = scenario_with([move])
+        scenario.head_texts[DEVICE_TESTS] = scenario.head_texts[DEVICE_TESTS].replace('runs-on: ubuntu-26.04', 'runs-on: ubuntu-28.04', 1)
+        self.assert_refused(scenario, 'exact-changes')
+
     def test_refuses_levels_rise_for_a_replacement_that_does_not_rise(self) -> None:
         scenario = Scenario()
         scenario.plan['safe_changes'] = [SafeChange(
@@ -409,6 +463,55 @@ class RefusalTests(unittest.TestCase):
             new=None, inserted_lines=["                    -   api-level: '36.0'"], pin='android-leg:google_apis:36',
             description='', source='').to_json()]
         self.assert_refused(scenario, 'levels-rise')
+
+    def sixteen_kb_removal(self, level: str = '37.2', line: int = 415) -> SafeChange:
+        return SafeChange(family='android', kind='remove-android-leg', file=DEVICE_TESTS, line=line, old=level, new='removed',
+                          inserted_lines=[], pin='android-leg:google_apis_ps16k:37', description='', source='')
+
+    def four_kb_move(self) -> SafeChange:
+        return SafeChange(family='android', kind='replace-api-level', file=DEVICE_TESTS, line=411, old='37.0', new='37.2',
+                          inserted_lines=[], pin='android-leg:google_apis:37', description='', source='')
+
+    def test_approves_the_removal_of_a_sixteen_kb_leg_with_the_four_kb_leg_taking_its_level(self) -> None:
+        # Arrange
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+
+        # Act
+        result, _ = scenario.check()
+
+        # Assert
+        self.assertEqual(result.refusals, [])
+
+    def test_refuses_a_removal_of_a_sixteen_kb_leg_that_leaves_the_major_without_a_four_kb_leg_at_its_level(self) -> None:
+        self.assert_refused(scenario_with([self.sixteen_kb_removal()]), 'validator')
+
+    def test_refuses_a_removal_of_a_four_kb_leg(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        lines = SHA_PINNED_TEXT[DEVICE_TESTS].split('\n')
+        scenario.head_texts[DEVICE_TESTS] = '\n'.join(lines[:407] + lines[412:])
+        scenario.plan = {'safe_changes': [self.sixteen_kb_removal('37.0', 411).to_json()]}
+        scenario.compare['files'] = [{'filename': DEVICE_TESTS, 'status': 'modified'}]
+
+        approval, _ = scenario.run('created')
+
+        self.assertTrue({'exact-changes', 'validator', 'levels-rise'} <= set(approval['refusals']), approval['refusals'])
+
+    def test_refuses_a_removal_at_another_level_than_the_one_the_plan_states(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        scenario.plan = {'safe_changes': [self.four_kb_move().to_json(), self.sixteen_kb_removal('37.1').to_json()]}
+        self.assert_refused(scenario, 'exact-changes')
+        self.assert_refused(scenario, 'levels-rise')
+
+    def test_refuses_a_head_that_removes_more_lines_than_the_planned_leg(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        lines = scenario.head_texts[DEVICE_TESTS].split('\n')
+        scenario.head_texts[DEVICE_TESTS] = '\n'.join(lines[:412] + lines[413:])
+        self.assert_refused(scenario, 'exact-changes')
+
+    def test_refuses_a_head_that_removes_a_leg_the_plan_does_not_list(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        scenario.plan = {'safe_changes': [self.four_kb_move().to_json()]}
+        self.assert_refused(scenario, 'exact-changes')
 
     def test_refuses_threads_with_text_that_leads_with_what_to_do(self) -> None:
         scenario = Scenario()

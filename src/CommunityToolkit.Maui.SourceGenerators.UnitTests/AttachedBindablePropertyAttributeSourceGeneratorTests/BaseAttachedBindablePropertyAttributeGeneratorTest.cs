@@ -1,4 +1,6 @@
-﻿namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.AttachedBindablePropertyAttributeSourceGeneratorTests;
+﻿using Microsoft.CodeAnalysis.Testing;
+
+namespace CommunityToolkit.Maui.SourceGenerators.UnitTests.AttachedBindablePropertyAttributeSourceGeneratorTests;
 
 public abstract class BaseAttachedBindablePropertyAttributeSourceGeneratorTest : BaseTest
 {
@@ -15,4 +17,7 @@ public abstract class BaseAttachedBindablePropertyAttributeSourceGeneratorTest :
 
 		return VerifySourceGeneratorAsync<AttachedBindablePropertyAttributeSourceGenerator>(source, expectedGeneratedFilesList);
 	}
+
+	protected static Task VerifySourceGeneratorAsync(string source, IReadOnlyList<DiagnosticResult> expectedDiagnostics, params List<(string FileName, string GeneratedFile)> expectedGeneratedFilesList)
+		=> VerifySourceGeneratorAsync<AttachedBindablePropertyAttributeSourceGenerator>(source, expectedDiagnostics, expectedGeneratedFilesList);
 }

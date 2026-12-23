@@ -7,16 +7,22 @@ using PlatformView = UIKit.UIView;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// Mac Catalyst selects the text of a focused UITextField by itself, so for an Entry the tests send the EditingDidBegin event that the
+// Mac Catalyst selects the text of a focused UITextField by itself, so for an Entry and a SearchBar the tests send the EditingDidBegin event that the
 // behavior listens to, which tells the behavior's work from the platform's.
 public partial class SelectAllTextBehaviorTests
 {
+	public static TheoryData<InputKind> InputKinds => [InputKind.Entry, InputKind.Editor, InputKind.SearchBar];
+
 	static bool CanAssertPlatformViewIsCollected => true;
+
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
 
 	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
 	{
 		switch (platformView)
 		{
+			case UISearchBar searchBar:
+				return GetNativeSelection(searchBar.SearchTextField);
 			case UITextField { SelectedTextRange: UITextRange range } textField:
 				return ((int)textField.GetOffsetFromPosition(textField.BeginningOfDocument, range.Start), (int)textField.GetOffsetFromPosition(range.Start, range.End));
 			case UITextView textView:
@@ -30,6 +36,9 @@ public partial class SelectAllTextBehaviorTests
 	{
 		switch (platformView)
 		{
+			case UISearchBar searchBar:
+				CollapseNativeSelection(searchBar.SearchTextField);
+				break;
 			case UITextField textField:
 				textField.SelectedTextRange = textField.GetTextRange(textField.BeginningOfDocument, textField.BeginningOfDocument);
 				break;
@@ -39,19 +48,28 @@ public partial class SelectAllTextBehaviorTests
 		}
 	}
 
-	[Fact]
-	public async Task EntryTextIsSelectedWhenEditingDidBeginWhileTheBehaviorIsAttached()
+	static UITextField GetTextField(PlatformView platformView) => platformView switch
+	{
+		UITextField textField => textField,
+		UISearchBar searchBar => searchBar.SearchTextField,
+		_ => throw new InvalidOperationException($"Unexpected platform view {platformView.GetType()}")
+	};
+
+	[Theory]
+	[InlineData(InputKind.Entry)]
+	[InlineData(InputKind.SearchBar)]
+	public async Task TextIsSelectedWhenEditingDidBeginWhileTheBehaviorIsAttached(InputKind kind)
 	{
 		SetupBuilder();
 
 		var behavior = new CountingSelectAllTextBehavior();
-		var entry = new Entry { Text = text, WidthRequest = 200 };
-		entry.Behaviors.Add(behavior);
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
 
-		await AttachAndRun(entry, async handler =>
+		await AttachAndRun(input, async handler =>
 		{
-			await entry.OnLoadedAsync();
-			var textField = (UITextField)handler.PlatformView!;
+			await input.OnLoadedAsync();
+			var textField = GetTextField(handler.PlatformView!);
 
 			Assert.Equal(1, behavior.AttachedCount);
 			CollapseNativeSelection(textField);
@@ -63,24 +81,26 @@ public partial class SelectAllTextBehaviorTests
 		});
 	}
 
-	[Fact]
-	public async Task EntryTextIsNotSelectedWhenEditingDidBeginAfterTheBehaviorIsRemoved()
+	[Theory]
+	[InlineData(InputKind.Entry)]
+	[InlineData(InputKind.SearchBar)]
+	public async Task TextIsNotSelectedWhenEditingDidBeginAfterTheBehaviorIsRemoved(InputKind kind)
 	{
 		SetupBuilder();
 
 		var behavior = new CountingSelectAllTextBehavior();
-		var entry = new Entry { Text = text, WidthRequest = 200 };
-		entry.Behaviors.Add(behavior);
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
 
-		await AttachAndRun(entry, async handler =>
+		await AttachAndRun(input, async handler =>
 		{
-			await entry.OnLoadedAsync();
-			var textField = (UITextField)handler.PlatformView!;
+			await input.OnLoadedAsync();
+			var textField = GetTextField(handler.PlatformView!);
 			CollapseNativeSelection(textField);
 			textField.SendActionForControlEvents(UIControlEvent.EditingDidBegin);
 			await AssertAllTextIsSelectedAsync(handler);
 
-			entry.Behaviors.Remove(behavior);
+			input.Behaviors.Remove(behavior);
 
 			Assert.Equal(1, behavior.DetachedCount);
 			CollapseNativeSelection(textField);
@@ -89,22 +109,24 @@ public partial class SelectAllTextBehaviorTests
 		});
 	}
 
-	[Fact]
-	public async Task EntryTextIsSelectedWhenEditingDidBeginAfterTheBehaviorAttachedAgain()
+	[Theory]
+	[InlineData(InputKind.Entry)]
+	[InlineData(InputKind.SearchBar)]
+	public async Task TextIsSelectedWhenEditingDidBeginAfterTheBehaviorAttachedAgain(InputKind kind)
 	{
 		SetupBuilder();
 
 		var behavior = new CountingSelectAllTextBehavior();
-		var entry = new Entry { Text = text, WidthRequest = 200 };
-		entry.Behaviors.Add(behavior);
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
 
-		await AttachAndRun(entry, async handler =>
+		await AttachAndRun(input, async handler =>
 		{
-			await entry.OnLoadedAsync();
-			var textField = (UITextField)handler.PlatformView!;
+			await input.OnLoadedAsync();
+			var textField = GetTextField(handler.PlatformView!);
 
-			entry.Behaviors.Remove(behavior);
-			entry.Behaviors.Add(behavior);
+			input.Behaviors.Remove(behavior);
+			input.Behaviors.Add(behavior);
 
 			Assert.Equal(2, behavior.AttachedCount);
 			CollapseNativeSelection(textField);
@@ -117,6 +139,7 @@ public partial class SelectAllTextBehaviorTests
 	[Theory]
 	[InlineData(InputKind.Entry)]
 	[InlineData(InputKind.Editor)]
+	[InlineData(InputKind.SearchBar)]
 	public async Task PlatformViewIsCollectedAfterTheBehaviorIsRemovedFromAnInputThatIsStillReferenced(InputKind kind)
 	{
 		SetupBuilder();
@@ -178,27 +201,42 @@ public partial class SelectAllTextBehaviorTests
 		});
 	}
 
+	// The behavior is attached directly, not through Behaviors, so that a platform view the behavior does not support fails this test
+	// instead of ending the app from MAUI's Loaded callback.
 	[Fact]
-	public async Task SearchBarThrowsNotSupportedExceptionWhenTheBehaviorAttachesOrDetaches()
+	public async Task SearchBarTextIsSelectedWhenEditingDidBeginOnlyWhileTheBehaviorIsAttached()
 	{
 		SetupBuilder();
 
-		// A SearchBar is an InputView whose platform view is a UIView, so MAUI hands it to the behavior, which does not support it.
-		// MAUI would call the behavior from the Loaded event, where an exception ends the app, so the methods are called directly.
-		var searchBar = new SearchBar { Text = text };
-		var handler = (IPlatformViewHandler)await CreateHandlerAsync(searchBar);
+		var searchBar = new SearchBar { Text = text, WidthRequest = 200 };
 		var probe = new SelectAllTextBehaviorProbe();
 
-		await InvokeOnMainThreadAsync(() =>
+		await AttachAndRun(searchBar, async handler =>
 		{
+			await searchBar.OnLoadedAsync();
 			var platformView = handler.PlatformView!;
-			var expectedMessage = $"Control of type: {platformView.GetType().Name} is not supported by this effect.";
+			var textField = GetTextField(platformView);
 
-			var attachException = Assert.Throws<NotSupportedException>(() => probe.AttachTo(searchBar, platformView));
-			var detachException = Assert.Throws<NotSupportedException>(() => probe.DetachFrom(searchBar, platformView));
+			probe.AttachTo(searchBar, platformView);
 
-			Assert.Equal(expectedMessage, attachException.Message);
-			Assert.Equal(expectedMessage, detachException.Message);
+			try
+			{
+				CollapseNativeSelection(platformView);
+				Assert.False(IsAllTextSelected(platformView), DescribeNativeSelection(platformView));
+
+				textField.SendActionForControlEvents(UIControlEvent.EditingDidBegin);
+
+				await AssertAllTextIsSelectedAsync(handler);
+			}
+			finally
+			{
+				probe.DetachFrom(searchBar, platformView);
+			}
+
+			CollapseNativeSelection(platformView);
+			textField.SendActionForControlEvents(UIControlEvent.EditingDidBegin);
+
+			await AssertTextStaysUnselectedAsync(handler);
 		});
 	}
 

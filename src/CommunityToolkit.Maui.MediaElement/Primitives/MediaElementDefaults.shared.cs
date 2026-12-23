@@ -1,3 +1,5 @@
+using CommunityToolkit.Maui.Views;
+
 namespace CommunityToolkit.Maui.Core;
 
 static class MediaElementDefaults
@@ -18,6 +20,8 @@ static class MediaElementDefaults
 
 	public const bool ShouldShowPlaybackControls = false;
 
+	public const bool ShouldAllowPictureInPicture = true;
+
 	public const double Speed = 1.0;
 
 	public const double Volume = 1.0;
@@ -27,6 +31,8 @@ static class MediaElementDefaults
 	public const string MetadataArtist = "";
 
 	public const string MetadataArtworkUrl = "";
+
+	public const MediaSource? MetadataArtworkSource = null;
 
 	public const MediaElementState CurrentState = MediaElementState.None;
 

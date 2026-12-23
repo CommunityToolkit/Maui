@@ -8,24 +8,25 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from . import android_levels, bump_pull_request, markers, older_ios_legs, pull_request_text, runner_labels, xcode_changes
 from .change_validator import validate_changes
 from .data_types import (ChangeForAPerson, FamilyPlan, PinnedVersions, RunnerImageRow, SafeChange, SourceProblem,
                          ThingToCheck)
-from .errors import UnreadableSourceError
+from .errors import PinnedVersionsFormatError, UnreadableSourceError
 from .line_editor import apply_changes_to_texts, unified_diff
 from .markdown_text import markdown_code
-from .pinned_versions import read_pinned_versions
-from .required_checks import renamed_required_checks
+from .pinned_versions import BUILDS, find_job_block, read_pinned_versions, split_into_lines
+from .required_checks import is_value_standing_alone_in, renamed_required_checks
 
 ANDROID_FAMILY = android_levels.FAMILY
 XCODE_FAMILY = xcode_changes.FAMILY
-CHANGE_FAMILIES = (ANDROID_FAMILY, XCODE_FAMILY)
-INFORMATIONAL_FAMILIES = (runner_labels.RUNNER_LABELS_FAMILY, older_ios_legs.FAMILY)
+CHANGE_FAMILIES = (ANDROID_FAMILY, XCODE_FAMILY, runner_labels.RUNNER_LABELS_FAMILY)
+INFORMATIONAL_FAMILIES = (older_ios_legs.FAMILY,)
 
 PINNED_VERSIONS_PROBLEM_KEY = 'source:pinned-versions'
 BRANCH_RULES_PROBLEM_KEY = 'source:branch-rules'
@@ -157,7 +158,12 @@ def _add_once_by_key(existing: List[Any], additions: List[Any]) -> None:
 def _current_value_of(pinned: PinnedVersions, change: Mapping[str, Any]) -> Optional[str]:
     pin = str(change.get('pin') or '')
     if pin.startswith('env:'):
-        value = pinned.shared_env.get(pin[len('env:'):])
+        key = pin[len('env:'):]
+        build = next((build for build in BUILDS if build.workload_set_key == key), None)
+        if build is not None:
+            # Not format_workload_set_with_xcode: that raises on a preview pin, and this only compares text.
+            return '%s with Xcode %s' % (pinned.shared_env[build.workload_set_key].value, pinned.shared_env[build.xcode_key].value)
+        value = pinned.shared_env.get(key)
         return value.value if value is not None else None
     android_pin = bump_pull_request.parse_android_pin(pin)
     if android_pin is not None:
@@ -167,6 +173,11 @@ def _current_value_of(pinned: PinnedVersions, change: Mapping[str, Any]) -> Opti
                 return leg.level.text
     if pin.startswith('apple-label:'):
         return pinned.apple_label.label
+    runner_label_place = runner_labels.parse_runner_label_pin(pin)
+    if runner_label_place is not None:
+        for occurrence in pinned.ubuntu_and_windows_label_occurrences:
+            if occurrence.is_movable and (occurrence.file, occurrence.job_id) == runner_label_place:
+                return occurrence.label
     return None
 
 
@@ -199,6 +210,7 @@ def _carry_forward(pinned: PinnedVersions, base_texts: Mapping[str, str], family
     carried: List[SafeChange] = []
     if not open_pull_request:
         return carried
+    rebuilt_entries: List[Tuple[Mapping[str, Any], SafeChange]] = []
     for entry in open_pull_request.get('change_list') or []:
         if entry.get('family') != family:
             continue
@@ -206,6 +218,11 @@ def _carry_forward(pinned: PinnedVersions, base_texts: Mapping[str, str], family
         if rebuilt is None:
             notes.append(_dropped_note(pinned, entry, None))
             continue
+        rebuilt_entries.append((entry, rebuilt))
+    # A 16 KB leg removal and the 4 KB leg's move onto its level are only valid together, so the whole set is tried first.
+    if rebuilt_entries and _validate_safe_changes(base_texts, [rebuilt for _, rebuilt in rebuilt_entries]) is None:
+        return [rebuilt for _, rebuilt in rebuilt_entries]
+    for entry, rebuilt in rebuilt_entries:
         problem = _validate_safe_changes(base_texts, carried + [rebuilt])
         if problem is not None:
             notes.append(_dropped_note(pinned, entry, 'it no longer fits main (%s)' % problem))
@@ -223,12 +240,48 @@ def _dropped_note(pinned: PinnedVersions, entry: Mapping[str, Any], reason: Opti
     return 'Dropped %s %s from the open pull request: %s.' % (markdown_code(entry.get('pin')), change, reason)
 
 
-def _route_required_check_renames(safe_changes: List[SafeChange], required_checks: List[str]) -> Tuple[List[SafeChange], List[ChangeForAPerson]]:
+_JOB_NAME_LINE = re.compile(r' {8}name:(.*)', re.ASCII)
+_NAME_CONTINUATION_LINE = re.compile(r' {9,}.*|\s*', re.ASCII)
+
+
+def _does_the_moved_job_name_hold_its_old_label(change: SafeChange, base_texts: Mapping[str, str]) -> bool:
+    """A runs-on move renames a check only through the moved job's own name: other jobs' checks never change with it."""
+    job = runner_labels.parse_runner_label_pin(change.pin)
+    if job is None or change.file not in base_texts:
+        return True
+    file, job_id = job
+    lines = split_into_lines(base_texts[file])
+    try:
+        first, last = find_job_block(lines, job_id)
+    except PinnedVersionsFormatError:
+        return True
+    for number in range(first, last + 1):
+        match = _JOB_NAME_LINE.fullmatch(lines[number - 1])
+        if match is None:
+            continue
+        name_text = match.group(1)
+        for continuation in lines[number:last]:
+            if not _NAME_CONTINUATION_LINE.fullmatch(continuation):
+                break
+            name_text += '\n' + continuation
+        if is_value_standing_alone_in(name_text, change.old or ''):
+            return True
+    return False
+
+
+def _route_required_check_renames(safe_changes: List[SafeChange], required_checks: List[str],
+                                  base_texts: Mapping[str, str]) -> Tuple[List[SafeChange], List[ChangeForAPerson]]:
     """A change that renames a required check can't merge itself: the rule that requires the old name would wait forever."""
     staying: List[SafeChange] = []
     for_a_person: List[ChangeForAPerson] = []
     for change in safe_changes:
-        renames = renamed_required_checks(change, required_checks)
+        is_a_runner_label_move = change.kind == 'replace-runner-label'
+        if change.kind == 'remove-android-leg':
+            renames = []
+        elif is_a_runner_label_move and not _does_the_moved_job_name_hold_its_old_label(change, base_texts):
+            renames = []
+        else:
+            renames = renamed_required_checks(change, required_checks)
         if not renames:
             staying.append(change)
             continue
@@ -244,7 +297,18 @@ def _route_required_check_renames(safe_changes: List[SafeChange], required_check
             steps=_required_check_rename_steps(renames, patch_name),
             changes=[change],
             patch_file=_patch_file_of(key)))
+    for item in for_a_person:
+        item.changes.extend(_removals_that_belong_to(item.changes[0], staying))
+        staying = [change for change in staying if change not in item.changes]
     return staying, for_a_person
+
+
+def _removals_that_belong_to(change: SafeChange, staying: List[SafeChange]) -> List[SafeChange]:
+    """A 4 KB leg moves onto a 16 KB leg's level only together with that leg's removal, so a person gets both."""
+    if not android_levels.is_a_four_kb_change(change):
+        return []
+    return [other for other in staying
+            if other.kind == 'remove-android-leg' and android_levels.is_removal_enabled_by(other, change)]
 
 
 def _required_check_rename_steps(renames: List[Tuple[str, str]], patch_name: str) -> List[str]:
@@ -264,22 +328,47 @@ def _drop_rejected(safe_changes: List[SafeChange], rejected: List[Mapping[str, A
     if reopen_rejected or not rejected:
         return safe_changes
     rejected_by = {(item['pin'], item['new']): item['pull_request'] for item in rejected}
+    numbers: Dict[int, int] = {}
+    for index, change in enumerate(safe_changes):
+        number = rejected_by.get((change.pin, android_levels.rejection_value_of(change.kind, change.old, change.new)))
+        if number is not None:
+            numbers[index] = number
+    # A removal and the 4 KB change onto its level only work together, so a person's no to one is a no to both.
+    for index, change in enumerate(safe_changes):
+        for other_index, other in enumerate(safe_changes):
+            if index in numbers and other_index not in numbers and android_levels.is_removal_enabled_by(change, other):
+                numbers[other_index] = numbers[index]
+            if other_index in numbers and index not in numbers and android_levels.is_removal_enabled_by(change, other):
+                numbers[index] = numbers[other_index]
     staying: List[SafeChange] = []
-    for change in safe_changes:
-        number = rejected_by.get((change.pin, change.new))
-        if number is None:
+    for index, change in enumerate(safe_changes):
+        if index not in numbers:
             staying.append(change)
             continue
         notes.append('Left out %s: a person closed #%d without merging it. Run the workflow with `reopen-rejected` to '
-                     'bring it back.' % (markdown_code(change.description), number))
+                     'bring it back.' % (markdown_code(change.description), numbers[index]))
     return staying
 
 
-def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
-    if not safe_changes:
+def _compute_key_of_pin_values(pin_values: Iterable[Tuple[Any, Any]]) -> str:
+    lines = sorted('%s=%s' % pin_value for pin_value in pin_values)
+    if not lines:
         return ''
-    lines = sorted('%s=%s' % (change.pin, change.new) for change in safe_changes)
     return hashlib.sha256('\n'.join(lines).encode('utf-8')).hexdigest()[:CHANGE_LIST_KEY_LENGTH]
+
+
+def compute_change_list_key(safe_changes: List[SafeChange]) -> str:
+    return _compute_key_of_pin_values((change.pin, change.new) for change in safe_changes)
+
+
+def _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan: Plan, open_pull_request: Optional[Mapping[str, Any]]) -> None:
+    """The failed checks belong to the change the bot is replacing; if the new change fails too, the item comes back the next night."""
+    if not open_pull_request or plan.pull_request_action not in (OPEN_OR_UPDATE, CLOSE):
+        return
+    open_key = _compute_key_of_pin_values((entry.get('pin'), entry.get('new')) for entry in open_pull_request.get('change_list') or [])
+    if compute_change_list_key(plan.safe_changes) != open_key:
+        plan.things_to_check = [thing for thing in plan.things_to_check
+                                if not thing.key.startswith(bump_pull_request.CHECKS_FAILED_KEY_PREFIX)]
 
 
 def _validate_safe_changes(base_texts: Mapping[str, str], safe_changes: List[SafeChange]) -> Optional[str]:
@@ -346,7 +435,7 @@ def build_plan(latest_versions_dir: str, macos_runner_images_dir: str, repo_root
             safe_changes.extend(family_plans[family].safe_changes)
 
     required_checks = (branch_rules.get('required_checks') or []) if branch_rules.get('status') == 'ok' else []
-    safe_changes, renames_for_a_person = _route_required_check_renames(safe_changes, required_checks)
+    safe_changes, renames_for_a_person = _route_required_check_renames(safe_changes, required_checks, base_texts)
     _add_once_by_key(plan.changes_for_a_person, renames_for_a_person)
     safe_changes = _drop_rejected(safe_changes, bump_state.get('rejected') or [], reopen_rejected, plan.notes)
 
@@ -365,9 +454,14 @@ def build_plan(latest_versions_dir: str, macos_runner_images_dir: str, repo_root
 
     plan.open_pull_request = open_pull_request['number'] if open_pull_request else None
     plan.pull_request_action = _decide_action(plan, open_pull_request)
+    _drop_the_failed_checks_item_when_the_bot_replaces_the_change(plan, open_pull_request)
+    changes_that_fix_items = plan.safe_changes
     if plan.pull_request_action == LEAVE_ALONE and plan.safe_changes:
         _note_findings_not_pushed(plan)
+        changes_that_fix_items = _keep_changes_for_pins_the_open_pull_request_holds(
+            plan.safe_changes, open_pull_request, pinned)
         plan.safe_changes = []
+    plan.things_to_check = runner_labels.drop_items_that_the_planned_moves_fix(plan.things_to_check, changes_that_fix_items, pinned)
     return _finish(plan)
 
 
@@ -395,12 +489,12 @@ def _run_planners(plan: Plan, pinned: PinnedVersions, latest_versions_dir: str, 
     }
     if runner_images.get('status') == 'ok':
         rows = [RunnerImageRow.from_json(row) for row in runner_images.get('rows') or []]
-        family_plans[runner_labels.RUNNER_LABELS_FAMILY] = runner_labels.check_runner_labels(
+        family_plans[runner_labels.RUNNER_LABELS_FAMILY] = runner_labels.plan_runner_label_changes(
             pinned, rows, list(runner_images.get('duplicate_labels') or []))
     else:
         unreadable = FamilyPlan(family=runner_labels.RUNNER_LABELS_FAMILY)
         unreadable.source_problems.append(SourceProblem(
-            key=RUNNER_IMAGES_README_PROBLEM_KEY, source='runner-images-readme',
+            key=RUNNER_IMAGES_README_PROBLEM_KEY, source=runner_labels.RUNNER_IMAGES_README_SOURCE,
             message=str(runner_images.get('error') or 'the runner images README was not read'),
             family=runner_labels.RUNNER_LABELS_FAMILY))
         family_plans[runner_labels.RUNNER_LABELS_FAMILY] = unreadable
@@ -443,6 +537,14 @@ def _frozen_note(family: str, state: _FamilyState, open_pull_request: Optional[M
             family, state.reason, family)
     return 'The %s changes are on hold tonight (%s), and no pull request is open, so none were made.' % (
         family, state.reason)
+
+
+def _keep_changes_for_pins_the_open_pull_request_holds(changes: List[SafeChange], open_pull_request: Optional[Mapping[str, Any]],
+                                                       pinned: PinnedVersions) -> List[SafeChange]:
+    # A held move still fixes its item while it applies to main, even when tonight's target is newer.
+    held_pins = {entry.get('pin') for entry in (open_pull_request or {}).get('change_list') or []
+                 if bump_pull_request.rebuild_change(pinned, entry) is not None}
+    return [change for change in changes if change.pin in held_pins]
 
 
 def _note_findings_not_pushed(plan: Plan) -> None:

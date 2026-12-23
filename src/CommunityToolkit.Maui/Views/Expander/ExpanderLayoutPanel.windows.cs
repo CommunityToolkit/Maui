@@ -232,8 +232,7 @@ sealed partial class ExpanderLayoutPanel : LayoutPanel
 			: throw new ElementNotEnabledException();
 	}
 
-	// An Expander in a CollectionView resizes the item container that holds the position of the tap (ForceUpdateCellSize), so an activation
-	// without a pointer reports the center of the header as its position.
+	// The default HandleHeaderTapped finds the tapped item of a grid or horizontal list by this position, and v17.0.0 documents the header's center for an activation without a pointer
 	sealed class HeaderCenterTappedEventArgs(FrameworkElement header) : TappedEventArgs(null)
 	{
 		public static TappedEventArgs Create(Expander expander) => expander.Header?.Handler?.PlatformView is FrameworkElement headerView
