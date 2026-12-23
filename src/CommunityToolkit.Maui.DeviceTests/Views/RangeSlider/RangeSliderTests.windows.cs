@@ -12,9 +12,9 @@ using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
 using WFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WRectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
 using WSlider = Microsoft.UI.Xaml.Controls.Slider;
 using WThumb = Microsoft.UI.Xaml.Controls.Primitives.Thumb;
-using WRectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
 using WVisualStateManager = Microsoft.UI.Xaml.VisualStateManager;
 using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
