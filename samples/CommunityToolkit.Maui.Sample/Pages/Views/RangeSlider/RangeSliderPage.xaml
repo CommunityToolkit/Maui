@@ -40,8 +40,8 @@
                     Grid.Column="1"
                     HorizontalOptions="Fill"
                     LowerValue="{Binding SimpleLowerValue, Mode=TwoWay}"
-                    MaximumValue="200"
-                    MinimumValue="100"
+                    Maximum="200"
+                    Minimum="100"
                     UpperValue="{Binding SimpleUpperValue, Mode=TwoWay}"
                     WidthRequest="-1" />
                 <Label
@@ -60,8 +60,8 @@
                     <mct:RangeSlider
                         HorizontalOptions="Fill"
                         LowerValue="{Binding LowerValueWithStep, Mode=TwoWay}"
-                        MaximumValue="200"
-                        MinimumValue="100"
+                        Maximum="200"
+                        Minimum="100"
                         StepSize="5"
                         UpperValue="{Binding UpperValueWithStep, Mode=TwoWay}"
                         WidthRequest="-1" />
@@ -82,8 +82,8 @@
                     <mct:RangeSlider
                         HorizontalOptions="Fill"
                         LowerValue="{Binding LowerValueDescending, Mode=TwoWay}"
-                        MaximumValue="100"
-                        MinimumValue="200"
+                        Maximum="100"
+                        Minimum="200"
                         UpperValue="{Binding UpperValueDescending, Mode=TwoWay}"
                         WidthRequest="-1" />
                 </Border>
@@ -103,8 +103,8 @@
                     <mct:RangeSlider
                         HorizontalOptions="Fill"
                         LowerValue="{Binding LowerValueDescendingWithStep, Mode=TwoWay}"
-                        MaximumValue="100"
-                        MinimumValue="200"
+                        Maximum="100"
+                        Minimum="200"
                         StepSize="5"
                         UpperValue="{Binding UpperValueDescendingWithStep, Mode=TwoWay}"
                         WidthRequest="-1" />
@@ -124,16 +124,16 @@
                 <Border Grid.Column="1" HorizontalOptions="Fill">
                     <mct:RangeSlider
                         HorizontalOptions="Fill"
-                        InnerTrackColor="Orange"
-                        InnerTrackCornerRadius="5"
-                        InnerTrackSize="10"
+                        SelectedTrackColor="Orange"
+                        SelectedTrackCornerRadius="5"
+                        SelectedTrackThickness="10"
                         LowerThumbColor="Red"
                         LowerValue="{Binding LowerValueWithCustomStyle, Mode=TwoWay}"
-                        MaximumValue="200"
-                        MinimumValue="100"
-                        OuterTrackColor="DarkGray"
-                        OuterTrackCornerRadius="7"
-                        OuterTrackSize="14"
+                        Maximum="200"
+                        Minimum="100"
+                        TrackColor="DarkGray"
+                        TrackCornerRadius="7"
+                        TrackThickness="14"
                         UpperThumbColor="Green"
                         UpperValue="{Binding UpperValueWithCustomStyle, Mode=TwoWay}"
                         WidthRequest="-1" />
