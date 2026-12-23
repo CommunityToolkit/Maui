@@ -27,7 +27,8 @@ public class MediaElementOptions
 	/// </summary>
 	internal static AndroidViewType DefaultAndroidViewType { get; private set; } = DoesRemovingASurfaceViewCrash ? AndroidViewType.TextureView : AndroidViewType.SurfaceView;
 
-	// Android 8.0 through 10 can crash natively when a SurfaceView is removed while a render thread updates its position; AOSP 005c63e8c6e6 fixed it in Android 11
+	// Android 8.0 through 10 can crash natively when a SurfaceView is removed while a render thread updates its position; AOSP 005c63e8c6e6 fixed it in Android 11.
+	// CameraManager also covers Android 11 and 12, where a smaller gap remained (AOSP 2cafd8b44d0b): 60,000 removals of a MediaElement there caused no crash (#3591)
 	static bool DoesRemovingASurfaceViewCrash => OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(30);
 
 	/// <summary>

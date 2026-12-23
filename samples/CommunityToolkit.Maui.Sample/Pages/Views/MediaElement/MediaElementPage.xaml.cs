@@ -458,7 +458,6 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		{
 			WidthRequest = 600,
 			HeightRequest = 400,
-			AndroidViewType = AndroidViewType.SurfaceView,
 			Source = source,
 			MetadataArtworkSource = MediaSource.FromUri(botImageUrl),
 			ShouldAutoPlay = true,

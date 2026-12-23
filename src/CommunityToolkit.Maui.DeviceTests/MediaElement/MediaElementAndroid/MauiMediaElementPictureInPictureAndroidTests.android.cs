@@ -8,7 +8,6 @@ using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
 using AndroidX.Lifecycle;
 using AndroidX.Media3.Common;
-using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
 using AndroidX.RecyclerView.Widget;
 using CommunityToolkit.Maui.Core;
@@ -1903,16 +1902,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity testActivity
 			? testActivity
 			: MauiPlatform.CurrentActivity as AppCompatActivity ?? throw new InvalidOperationException("The runner has no AndroidX activity.");
-
-	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
-	{
-		playerView = new PlayerView(activity)
-		{
-			Player = new ExoPlayerBuilder(activity).Build()
-		};
-
-		return new MauiMediaElement(activity, playerView);
-	}
 
 	static async Task ShowInActivityAsync(Activity activity, MauiMediaElement platformView)
 	{

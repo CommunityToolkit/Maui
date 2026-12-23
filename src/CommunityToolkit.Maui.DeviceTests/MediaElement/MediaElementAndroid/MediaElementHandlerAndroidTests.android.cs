@@ -60,7 +60,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		var mediaElement = await CreateMediaElementAsync();
 
 		// Assert
-		await HostAsync(mediaElement, _ =>
+		await WithHandlerAsync(mediaElement, _ =>
 		{
 			Assert.Equal(expectedViewType, mediaElement.AndroidViewType);
 			AssertShowsTheVideoIn(expectedViewType, GetPlayerView(mediaElement));
@@ -77,7 +77,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		var mediaElement = await CreateMediaElementAsync(() => new MediaElement { AndroidViewType = AndroidViewType.SurfaceView, WidthRequest = 200, HeightRequest = 100 });
 
 		// Assert
-		await HostAsync(mediaElement, _ =>
+		await WithHandlerAsync(mediaElement, _ =>
 		{
 			var playerView = GetPlayerView(mediaElement);
 
@@ -121,7 +121,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		var mediaElement = await CreateMediaElementAsync();
 
 		// Assert
-		await HostAsync(mediaElement, _ =>
+		await WithHandlerAsync(mediaElement, _ =>
 		{
 			Assert.Equal(configuredViewType, mediaElement.AndroidViewType);
 			AssertShowsTheVideoIn(configuredViewType, GetPlayerView(mediaElement));
