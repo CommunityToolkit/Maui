@@ -170,20 +170,22 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		}
 	}
 
-	// The small window of a finished activity fades out after OnDestroy. When the next test starts picture-in-picture by then, the window manager of
-	// Android 9 and 10 throws and stays broken until the device restarts, for every later test:
-	// https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r47/services/core/java/com/android/server/wm/RootActivityContainer.java#996
-	static async Task WaitUntilAndroidRemovedTheSmallWindowAsync(int timeout)
+	// The small window of a finished activity fades out after OnDestroy. A start before it's gone makes Android 9 and 10 throw, and breaks their window
+	// manager until the device restarts: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r47/services/core/java/com/android/server/wm/RootActivityContainer.java#996
+	static Task WaitUntilAndroidRemovedTheSmallWindowAsync(int timeout)
 	{
 		if (!OperatingSystem.IsAndroidVersionAtLeast(28) || OperatingSystem.IsAndroidVersionAtLeast(30))
 		{
-			return;
+			return Task.CompletedTask;
 		}
 
-		await AssertHelpers.AssertEventually(
-			() => !AndroidRuntimePermissions.RunShellCommand("dumpsys window displays").Contains("pinnedStack=", StringComparison.Ordinal),
-			timeout,
-			message: "Android never removed the small window.");
+		// The visual runner has no shell that could tell when the window is gone
+		return MauiTestInstrumentation.Current is null
+			? Task.Delay(1000)
+			: Task.Run(() => AssertHelpers.AssertEventually(
+				() => !AndroidRuntimePermissions.RunShellCommand("dumpsys window displays").Contains("pinnedStack=", StringComparison.Ordinal),
+				timeout,
+				message: "Android never removed the small window."));
 	}
 
 	public override void SetPictureInPictureParams(PictureInPictureParams @params)
