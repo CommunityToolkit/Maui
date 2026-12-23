@@ -52,6 +52,7 @@
     <None Include="ReadMe.txt" pack="true" PackagePath="." />
     <InternalsVisibleTo Include="CommunityToolkit.Maui" />
     <InternalsVisibleTo Include="CommunityToolkit.Maui.UnitTests" />
+    <InternalsVisibleTo Include="CommunityToolkit.Maui.DeviceTests" />
   </ItemGroup>
 
   <ItemGroup>
