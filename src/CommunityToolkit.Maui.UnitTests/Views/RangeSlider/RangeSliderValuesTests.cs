@@ -284,6 +284,7 @@ public class RangeSliderValuesTests : BaseTest
 	[InlineData(1000, 1d, 50)]
 	[InlineData(200, null, 10)]
 	[InlineData(4, 1d, 1)]
+	[InlineData(48, 1d, 2)]
 	[InlineData(50, 1d, 3)]
 	public void LargeStep_FollowsTheTwentyStepRule(double maximum, double? stepSize, double expectedDistance)
 	{
