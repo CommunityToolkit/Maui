@@ -160,24 +160,47 @@ public class PopoverTryMethodsTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task TryCloseAsync_AlreadyClosing_ReturnsInvalidPopoverOperationException()
+	public async Task TryCloseAsync_WhileAndAfterAnotherCallCloses_ReturnsTheResultOfTheFirstCall()
 	{
 		// Arrange
 		var presenter = new FakePopoverPresenter { HideCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
-		var popover = CreatePopover(presenter);
+		var popover = CreatePopover<string>(presenter);
 		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
-		var firstCloseTask = popover.TryCloseAsync(TestContext.Current.CancellationToken);
+		var firstCloseTask = popover.TryCloseAsync("First", TestContext.Current.CancellationToken);
 
 		// Act
-		var secondCloseResult = await popover.TryCloseAsync(TestContext.Current.CancellationToken);
+		var secondCloseTask = popover.TryCloseAsync("Second", TestContext.Current.CancellationToken);
+		presenter.HideCompletionSource.SetResult();
+		var firstCloseResult = await firstCloseTask;
+		var secondCloseResult = await secondCloseTask;
+		var thirdCloseResult = await popover.TryCloseAsync("Third", TestContext.Current.CancellationToken);
 
 		// Assert
-		var exception = Assert.IsType<InvalidPopoverOperationException>(secondCloseResult.Value);
-		exception.Message.Should().Be("The popover is already closing.");
+		var showResult = await showTask;
+		showResult.Result.Should().Be("First");
+		Assert.Same(showResult, firstCloseResult.Value);
+		Assert.Same(showResult, secondCloseResult.Value);
+		Assert.Same(showResult, thirdCloseResult.Value);
+	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task TryCloseAsync_WhileThePopoverClosesBecauseOfItsAnchor_ReturnsThatResult()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter { HideCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+		var popover = CreatePopover<string>(presenter);
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		presenter.ReportAnchorUnavailable();
+
+		// Act
+		var closeTask = popover.TryCloseAsync("Result", TestContext.Current.CancellationToken);
 		presenter.HideCompletionSource.SetResult();
-		await firstCloseTask;
-		await showTask;
+		var closeResult = await closeTask;
+
+		// Assert
+		var showResult = await showTask;
+		showResult.CloseReason.Should().Be(PopoverCloseReason.AnchorUnavailable);
+		Assert.Same(showResult, closeResult.Value);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]

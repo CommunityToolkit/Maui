@@ -792,6 +792,9 @@ public partial class PopoverTests
 		Assert.True(bodyBounds.Bottom <= usableBounds.Bottom + 1, $"The popover {bodyBounds} goes below the usable area {usableBounds}.");
 	});
 
+	static void StartNativeDismissal(PopoverPresenter presenter) =>
+		(presenter.ViewController ?? throw new InvalidOperationException("The native popover is not shown.")).DismissViewController(true, null);
+
 	[Fact]
 	public Task DismissingThePopoverNativelyCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{
