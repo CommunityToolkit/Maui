@@ -1,23 +1,452 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core.Handlers;
+using CommunityToolkit.Maui.Core.Views;
+using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Windows.System;
+using Xunit;
+using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
+using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
+using WControl = Microsoft.UI.Xaml.Controls.Control;
+using WFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
+using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
+using WSlider = Microsoft.UI.Xaml.Controls.Slider;
+using WThumb = Microsoft.UI.Xaml.Controls.Primitives.Thumb;
+using WRectangle = Microsoft.UI.Xaml.Shapes.Rectangle;
+using WVisualStateManager = Microsoft.UI.Xaml.VisualStateManager;
+using WVisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class RangeSliderTests
 {
-	// The Windows view is still bare: its implementation replaces these
-	private static partial (double Lower, double Upper) GetThumbPositions(RangeSliderHandler handler) => throw new NotImplementedException();
+	[Fact]
+	public async Task TemplatePartsAreFound()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100 };
 
-	private static partial void Press(RangeSliderHandler handler, double position) => throw new NotImplementedException();
+		await AttachAsync(view, async handler =>
+		{
+			var lowerSlider = GetSlider(handler, true);
+			var upperSlider = GetSlider(handler, false);
 
-	private static partial void DragTo(RangeSliderHandler handler, double position) => throw new NotImplementedException();
+			// Assert
+			foreach (var slider in new[] { lowerSlider, upperSlider })
+			{
+				Assert.NotNull(slider.GetDescendantByName<WRectangle>("HorizontalTrackRect"));
+				Assert.NotNull(slider.GetDescendantByName<WRectangle>("HorizontalDecreaseRect"));
+				var thumb = Assert.IsType<WThumb>(slider.GetDescendantByName<WThumb>("HorizontalThumb"), false);
+				AotSafeAssert.Equal(true, WControl.GetIsTemplateFocusTarget(thumb));
+			}
 
-	private static partial void Release(RangeSliderHandler handler) => throw new NotImplementedException();
+			AotSafeAssert.Equal(0d, lowerSlider.GetDescendantByName<WRectangle>("HorizontalTrackRect")!.Opacity);
+			AotSafeAssert.Equal(0d, lowerSlider.GetDescendantByName<WRectangle>("HorizontalDecreaseRect")!.Opacity);
+			var track = upperSlider.GetDescendantByName<WRectangle>("HorizontalTrackRect")!;
+			var nativeHeight = track.ActualHeight;
 
-	private static partial void PressKey(RangeSliderHandler handler, bool isLowerThumb, TestKey key) => throw new NotImplementedException();
+			// Act
+			view.TrackThickness = 14;
 
-	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb) => throw new NotImplementedException();
+			// Assert
+			await AssertEventually(() => track.ActualHeight == 14, message: "The track did not get the requested thickness.");
 
-	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) => throw new NotImplementedException();
+			// Act
+			view.TrackThickness = null;
 
-	private static partial View CreatePlatformSlider(double maximum, double value) => throw new NotImplementedException();
+			// Assert
+			await AssertEventually(() => track.ActualHeight == nativeHeight, message: "The track did not get its native thickness back.");
+		});
+	}
+
+	[Fact]
+	public async Task WholeControlTakesThePointer()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+
+		await AttachAsync(view, handler =>
+		{
+			// Assert
+			Assert.NotNull(handler.PlatformView.Background);
+
+			// Act
+			view.BackgroundColor = Colors.Red;
+			view.BackgroundColor = null;
+
+			// Assert
+			Assert.NotNull(handler.PlatformView.Background);
+		});
+	}
+
+	[Fact]
+	public async Task NarratorSetValue_LandsOnAStep()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, StepSize = 10, LowerValue = 20, UpperValue = 80 };
+
+		await AttachAsync(view, handler =>
+		{
+			var lowerSlider = GetSlider(handler, true);
+
+			// Act
+			GetRangeValue(lowerSlider).SetValue(37);
+
+			// Assert
+			AotSafeAssert.Equal((40d, 80d), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal(40d, lowerSlider.Value);
+
+			// Act
+			GetRangeValue(lowerSlider).SetValue(42);
+
+			// Assert
+			AotSafeAssert.Equal(40d, view.LowerValue);
+			AotSafeAssert.Equal(40d, lowerSlider.Value);
+		});
+	}
+
+	[Fact]
+	public async Task FocusMovesToTheLowerThumb()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+
+		await AttachAsync(view, async handler =>
+		{
+			// Act
+			var isFocused = view.Focus();
+
+			// Assert
+			AotSafeAssert.Equal(true, isFocused);
+			await AssertEventually(() => IsFocused(GetSlider(handler, true)), message: "The lower thumb does not have the focus.");
+		});
+	}
+
+	[Fact]
+	public async Task PressedThumb_LooksLikeAPressedSlider()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, handler =>
+		{
+			var platformView = handler.PlatformView;
+
+			// Act
+			PressPointer(platformView, GetX(handler, 0.75));
+
+			// Assert
+			AotSafeAssert.Equal(("Pressed", "Pressed"), GetStates(GetSlider(handler, false)));
+
+			// Act
+			CompletePointerDrag(platformView);
+
+			// Assert
+			AotSafeAssert.Equal(("Normal", "Normal"), GetStates(GetSlider(handler, false)));
+
+			// Arrange
+			view.LowerValue = 50;
+			view.UpperValue = 50;
+
+			// Act
+			MovePointer(platformView, GetX(handler, 0.5));
+
+			// Assert
+			AotSafeAssert.Equal(("PointerOver", "PointerOver"), GetStates(GetSlider(handler, true)));
+
+			// Act
+			PressPointer(platformView, GetX(handler, 0.5));
+			MovePointer(platformView, GetX(handler, 0.7));
+
+			// Assert
+			AotSafeAssert.Equal(("Pressed", "Pressed"), GetStates(GetSlider(handler, false)));
+			AotSafeAssert.Equal(("Normal", "Normal"), GetStates(GetSlider(handler, true)));
+
+			// Act
+			CompletePointerDrag(platformView);
+		});
+	}
+
+	[Theory]
+	[InlineData(FlowDirection.LeftToRight)]
+	[InlineData(FlowDirection.RightToLeft)]
+	public async Task DraggingWithTheMouse_StopsAtTheOtherThumb(FlowDirection flowDirection)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75, FlowDirection = flowDirection };
+		var events = CountDragEvents(view);
+
+		await AttachAsync(view, async handler =>
+		{
+			BringToFront(handler.PlatformView);
+			await MoveMouseAsync(handler, 0.25);
+
+			try
+			{
+				// Act
+				mouse_event(mouseLeftDown, 0, 0, 0, 0);
+				await AssertEventually(() => events.Started is 1, timeout: 5000, message: "The mouse did not start a drag.");
+				await DragMouseAsync(handler, 0.25, 0.9);
+
+				// Assert
+				await AssertEventually(() => view.LowerValue == 75, timeout: 5000, message: "The lower thumb did not follow the mouse to the upper one.");
+			}
+			finally
+			{
+				mouse_event(mouseLeftUp, 0, 0, 0, 0);
+				LeaveFront(handler.PlatformView);
+			}
+
+			await AssertEventually(() => events.Completed is 1, timeout: 5000, message: "Releasing the mouse did not complete the drag.");
+			AotSafeAssert.Equal((75d, 75d), (view.LowerValue, view.UpperValue));
+		});
+	}
+
+	[Fact]
+	public async Task LostPointerCapture_RestoresTheValues()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+		var events = CountDragEvents(view);
+
+		await AttachAsync(view, async handler =>
+		{
+			BringToFront(handler.PlatformView);
+			await MoveMouseAsync(handler, 0.25);
+
+			try
+			{
+				mouse_event(mouseLeftDown, 0, 0, 0, 0);
+				await AssertEventually(() => events.Started is 1, timeout: 5000, message: "The mouse did not start a drag.");
+				await DragMouseAsync(handler, 0.25, 0.5);
+				await AssertEventually(() => view.LowerValue > 45, timeout: 5000, message: "The lower thumb did not follow the mouse.");
+
+				// Act
+				handler.PlatformView.ReleasePointerCaptures();
+
+				// Assert
+				await AssertEventually(() => events.Completed is 1, timeout: 5000, message: "Losing the pointer did not end the drag.");
+				AotSafeAssert.Equal((25d, 75d), (view.LowerValue, view.UpperValue));
+			}
+			finally
+			{
+				mouse_event(mouseLeftUp, 0, 0, 0, 0);
+				LeaveFront(handler.PlatformView);
+			}
+		});
+	}
+
+	// Real key presses: the other tests call what the slider's key handler calls
+	[Fact]
+	public async Task Keyboard_MovesTheFocusedThumbAndTabsToTheOther()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, async handler =>
+		{
+			BringToFront(handler.PlatformView);
+
+			try
+			{
+				view.Focus();
+				await AssertEventually(() => IsFocused(GetSlider(handler, true)), message: "The lower thumb does not have the focus.");
+
+				// Act
+				PressRealKey(VirtualKey.Right);
+
+				// Assert
+				await AssertEventually(() => view.LowerValue == 26, timeout: 5000, message: "Right did not move the lower thumb one step.");
+
+				// Act
+				PressRealKey(VirtualKey.Tab);
+
+				// Assert
+				await AssertEventually(() => IsFocused(GetSlider(handler, false)), timeout: 5000, message: "Tab did not move to the upper thumb.");
+			}
+			finally
+			{
+				LeaveFront(handler.PlatformView);
+			}
+		});
+	}
+
+	private static partial (double Lower, double Upper) GetThumbPositions(RangeSliderHandler handler)
+	{
+		return (GetPosition(GetSlider(handler, true)), GetPosition(GetSlider(handler, false)));
+
+		static double GetPosition(WSlider slider) => (slider.Value - slider.Minimum) / (slider.Maximum - slider.Minimum);
+	}
+
+	private static partial void Press(RangeSliderHandler handler, double position) => PressPointer(handler.PlatformView, GetX(handler, position));
+
+	private static partial void DragTo(RangeSliderHandler handler, double position) => MovePointer(handler.PlatformView, GetX(handler, position));
+
+	private static partial void Release(RangeSliderHandler handler) => CompletePointerDrag(handler.PlatformView);
+
+	private static partial void PressKey(RangeSliderHandler handler, bool isLowerThumb, TestKey key)
+	{
+		var virtualKey = key switch
+		{
+			TestKey.Left => VirtualKey.Left,
+			TestKey.Right => VirtualKey.Right,
+			TestKey.Home => VirtualKey.Home,
+			TestKey.End => VirtualKey.End,
+			TestKey.Up => VirtualKey.Up,
+			TestKey.Down => VirtualKey.Down,
+			TestKey.PageUp => VirtualKey.PageUp,
+			TestKey.PageDown => VirtualKey.PageDown,
+			TestKey.Add => VirtualKey.Add,
+			TestKey.Subtract => VirtualKey.Subtract,
+			_ => throw new ArgumentOutOfRangeException(nameof(key))
+		};
+
+		AotSafeAssert.Equal(true, TryPressKeyOn(handler.PlatformView, isLowerThumb, virtualKey));
+	}
+
+	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb)
+	{
+		var slider = GetSlider(handler, isLowerThumb);
+		var peer = FrameworkElementAutomationPeer.CreatePeerForElement(slider);
+
+		return (peer.GetName(), GetRangeValue(slider).Value.ToString(CultureInfo.CurrentCulture), peer.GetHelpText());
+	}
+
+	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb)
+	{
+		var rangeValue = GetRangeValue(GetSlider(handler, isLowerThumb));
+		rangeValue.SetValue(rangeValue.Value + rangeValue.LargeChange);
+	}
+
+	private static partial View CreatePlatformSlider(double maximum, double value) => new Microsoft.Maui.Controls.Slider { Maximum = maximum, Value = value };
+
+	static WSlider GetSlider(RangeSliderHandler handler, bool isLowerThumb) => Assert.IsAssignableFrom<WSlider>(handler.PlatformView.Children[isLowerThumb ? 0 : 1]);
+
+	static IRangeValueProvider GetRangeValue(WSlider slider) =>
+		Assert.IsAssignableFrom<IRangeValueProvider>(FrameworkElementAutomationPeer.CreatePeerForElement(slider).GetPattern(PatternInterface.RangeValue));
+
+	static bool IsFocused(WSlider slider) => ReferenceEquals(WFocusManager.GetFocusedElement(slider.XamlRoot), slider);
+
+	static double GetX(RangeSliderHandler handler, double position)
+	{
+		var thumbWidth = GetSlider(handler, true).GetDescendantByName<WThumb>("HorizontalThumb")!.ActualWidth;
+
+		return (thumbWidth / 2) + (position * (handler.PlatformView.ActualWidth - thumbWidth));
+	}
+
+	static (string? Slider, string? Thumb) GetStates(WSlider slider)
+	{
+		return (GetState(slider), GetState(slider.GetDescendantByName<WThumb>("HorizontalThumb")!));
+
+		static string? GetState(WControl control) => WVisualStateManager.GetVisualStateGroups((WFrameworkElement)WVisualTreeHelper.GetChild(control, 0))
+			.FirstOrDefault(static group => group.Name is "CommonStates")?.CurrentState?.Name;
+	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Press")]
+	static extern void PressPointer(MauiRangeSlider platformView, double x);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "MoveTo")]
+	static extern void MovePointer(MauiRangeSlider platformView, double x);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "CompleteDrag")]
+	static extern void CompletePointerDrag(MauiRangeSlider platformView);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "TryPressKey")]
+	static extern bool TryPressKeyOn(MauiRangeSlider platformView, bool isLowerThumb, VirtualKey key);
+
+	const uint mouseMove = 0x0001;
+	const uint mouseLeftDown = 0x0002;
+	const uint mouseLeftUp = 0x0004;
+	const uint mouseAbsolute = 0x8000;
+	const uint keyIsExtended = 0x0001;
+	const uint keyIsReleased = 0x0002;
+	const uint keepSizeAndPosition = 0x0001 | 0x0002;
+	const nint topMost = -1;
+	const nint notTopMost = -2;
+
+	static nint GetWindowHandle(MauiRangeSlider platformView) =>
+		Microsoft.UI.Win32Interop.GetWindowFromWindowId(platformView.XamlRoot.ContentIslandEnvironment.AppWindowId);
+
+	// The mouse and the keyboard act on whatever is in front
+	static void BringToFront(MauiRangeSlider platformView)
+	{
+		var window = GetWindowHandle(platformView);
+		SetWindowPos(window, topMost, 0, 0, 0, 0, keepSizeAndPosition);
+		SetForegroundWindow(window);
+	}
+
+	static void LeaveFront(MauiRangeSlider platformView) => SetWindowPos(GetWindowHandle(platformView), notTopMost, 0, 0, 0, 0, keepSizeAndPosition);
+
+	static async Task MoveMouseAsync(RangeSliderHandler handler, double position)
+	{
+		var platformView = handler.PlatformView;
+		var point = platformView.TransformToVisual(null).TransformPoint(new(GetX(handler, position), platformView.ActualHeight / 2));
+		var scale = platformView.XamlRoot.RasterizationScale;
+		var screenPoint = new ScreenPoint();
+		ClientToScreen(GetWindowHandle(platformView), ref screenPoint);
+		var x = screenPoint.X + (int)Math.Round(point.X * scale);
+		var y = screenPoint.Y + (int)Math.Round(point.Y * scale);
+
+		// Absolute mouse input runs from 0 to 65535 across the primary screen. SetCursorPos moves nothing during a press.
+		var screenWidth = GetSystemMetrics(0);
+		var screenHeight = GetSystemMetrics(1);
+		mouse_event(mouseMove | mouseAbsolute, ((x * 65536) + screenWidth - 1) / screenWidth, ((y * 65536) + screenHeight - 1) / screenHeight, 0, 0);
+
+		// The time between two mouse events of a hand, so that Windows does not merge them
+		await Task.Delay(30);
+	}
+
+	static async Task DragMouseAsync(RangeSliderHandler handler, double fromPosition, double toPosition)
+	{
+		const int moves = 12;
+		for (var move = 1; move <= moves; move++)
+		{
+			await MoveMouseAsync(handler, fromPosition + ((toPosition - fromPosition) * move / moves));
+		}
+	}
+
+	static void PressRealKey(VirtualKey key)
+	{
+		// Without the flag, Windows may read an arrow as a key of the numeric keypad
+		var extended = key is VirtualKey.Right ? keyIsExtended : 0;
+		keybd_event((byte)key, 0, extended, 0);
+		keybd_event((byte)key, 0, extended | keyIsReleased, 0);
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	struct ScreenPoint
+	{
+		public int X;
+		public int Y;
+	}
+
+	[DllImport("user32.dll")]
+	static extern int ClientToScreen(nint window, ref ScreenPoint point);
+
+	[DllImport("user32.dll")]
+	static extern int SetForegroundWindow(nint window);
+
+	[DllImport("user32.dll")]
+	static extern int SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+	[DllImport("user32.dll")]
+	static extern int GetSystemMetrics(int index);
+
+	[DllImport("user32.dll")]
+	static extern void mouse_event(uint flags, int x, int y, uint data, nint extraInfo);
+
+	[DllImport("user32.dll")]
+	static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, nint extraInfo);
 }
