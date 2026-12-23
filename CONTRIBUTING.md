@@ -129,12 +129,14 @@ if (sender is Button button)
 
 #### Breaking changes and release notes
 
-A PR that changes public API or behavior in a way that can break existing apps:
+A PR that breaks the public API (it removes, renames or changes a public member):
 
 * gets the `breaking change` label, and
-* has a "Breaking changes and release notes" section in its description that says what breaks, who is affected and how to migrate.
+* ships in a new major version of the library, which can come at any time of the year.
 
-Breaking changes ship in a new major version of the library, which can come at any time of the year.
+A PR that changes only behavior gets no label and doesn't need a major version.
+
+Both have a "Breaking changes and release notes" section in their description that says what changes, who is affected and how to migrate.
 
 #### Link every issue the PR fixes
 
