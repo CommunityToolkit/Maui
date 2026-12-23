@@ -99,6 +99,9 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	/// <summary>Whether a request to enter picture-in-picture is accepted without reaching Android, so that the test makes every call that Android would make next.</summary>
 	public bool ShouldOnlyAcceptPictureInPicture { get; set; }
 
+	/// <summary>Thrown by every request to enter picture-in-picture, which then doesn't reach Android.</summary>
+	public Java.Lang.RuntimeException? PictureInPictureRequestException { get; set; }
+
 	public int PictureInPictureRequestCount { get; private set; }
 
 	protected static async Task<TActivity> StartInOwnTaskAsync<TActivity>(AppCompatActivity runnerActivity, int timeout)
@@ -157,6 +160,7 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		try
 		{
 			await AssertHelpers.AssertEventually(() => DestroyedTask.IsCompleted, timeout, message: "Android never destroyed the picture-in-picture activity.");
+			await WaitUntilAndroidRemovedTheSmallWindowAsync(timeout);
 		}
 		finally
 		{
@@ -164,6 +168,22 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 			// again. Restored even after a failed wait, because the library code of later tests uses Platform.CurrentActivity.
 			CurrentActivityScope.Set(GetRunnerActivity());
 		}
+	}
+
+	// The small window of a finished activity fades out after OnDestroy. When the next test starts picture-in-picture by then, the window manager of
+	// Android 9 and 10 throws and stays broken until the device restarts, for every later test:
+	// https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r47/services/core/java/com/android/server/wm/RootActivityContainer.java#996
+	static async Task WaitUntilAndroidRemovedTheSmallWindowAsync(int timeout)
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28) || OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			return;
+		}
+
+		await AssertHelpers.AssertEventually(
+			() => !AndroidRuntimePermissions.RunShellCommand("dumpsys window displays").Contains("pinnedStack=", StringComparison.Ordinal),
+			timeout,
+			message: "Android never removed the small window.");
 	}
 
 	public override void SetPictureInPictureParams(PictureInPictureParams @params)
@@ -176,6 +196,11 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	{
 		PictureInPictureRequestCount++;
 		AppliedPictureInPictureParams.Add(@params);
+		if (PictureInPictureRequestException is Java.Lang.RuntimeException requestException)
+		{
+			throw requestException;
+		}
+
 		return ShouldOnlyAcceptPictureInPicture || base.EnterPictureInPictureMode(@params);
 	}
 

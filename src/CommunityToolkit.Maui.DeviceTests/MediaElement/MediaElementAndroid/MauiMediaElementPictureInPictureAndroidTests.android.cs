@@ -1573,6 +1573,52 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
+	// Android 9 and 10 throw this while the small window of an activity that finished still fades out. The activity throws it here, because the real
+	// one also breaks Android's window manager until the device restarts.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PictureInPictureStartWhileAnotherSmallWindowFadesOut_PutsTheVideoAndTheControlsBack(bool didStartFullScreen)
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var relativeLayout = GetLayout(platformView);
+			var decorView = GetDecorView(hostActivity);
+			if (didStartFullScreen)
+			{
+				GetFullscreenButton(playerView).PerformClick();
+			}
+
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			hostActivity.PictureInPictureRequestException = new Java.Lang.IllegalArgumentException("addStackReferenceIfNeeded: pinned stack already exist");
+
+			// Act
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.PictureInPictureRequestCount is 1, "The button never asked Android for picture-in-picture.", videoWaitTimeout);
+
+			// Assert
+			Assert.Equal(didStartFullScreen ? decorView.Handle : platformView.Handle, ParentHandle(relativeLayout));
+			Assert.Empty(changes);
+			Assert.True(playerView.UseController);
+
+			// Act
+			hostActivity.PictureInPictureRequestException = null;
+			GetPictureInPictureButton(playerView).PerformClick();
+
+			// Assert
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started after the failed start.", videoWaitTimeout);
+			Assert.Equal(MediaElementScreenState.PictureInPicture, Assert.Single(changes).NewState);
+		});
+	}
+
 	// The activity's coordinator lives as long as the activity: a view that is disposed during picture-in-picture, or right after its end, must not
 	// stay in it
 	[Theory]
