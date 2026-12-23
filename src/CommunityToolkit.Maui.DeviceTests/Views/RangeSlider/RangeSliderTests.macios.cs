@@ -15,7 +15,9 @@ public partial class RangeSliderTests
 
 	private static partial void PressKey(RangeSliderHandler handler, bool isLowerThumb, TestKey key) => throw new NotImplementedException();
 
-	private static partial (string Name, string Value) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb) => throw new NotImplementedException();
+	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb) => throw new NotImplementedException();
 
 	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) => throw new NotImplementedException();
+
+	private static partial View CreatePlatformSlider(double maximum, double value) => throw new NotImplementedException();
 }

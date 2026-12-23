@@ -4,6 +4,7 @@ using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 #if IOS || MACCATALYST
 using System.Runtime.ExceptionServices;
 using CommunityToolkit.Maui.DeviceTests.Runners;
+using CoreGraphics;
 using PlatformView = UIKit.UIView;
 #elif ANDROID
 using Microsoft.Maui.Platform;
@@ -23,17 +24,20 @@ static class VisualBehaviorHelpers
 	public static Task WaitForPixelsAsync(PlatformView platformView, IMauiContext mauiContext, Color expected, params Color[] unexpected) =>
 		AssertEventually(() => ShowsAsync(platformView, mauiContext, expected, unexpected), timeout: 3000, message: $"The rendered view does not show {expected}{(unexpected.Length is 0 ? string.Empty : $" without {string.Join(", ", unexpected)}")}.");
 
+	public static Task WaitForImageAsync(PlatformView platformView, IMauiContext mauiContext, Func<ViewImage, bool> isExpected, string message) =>
+		AssertEventually(async () => isExpected(await GetImageAsync(platformView, mauiContext)), timeout: 5000, message: message);
+
 #if ANDROID
 	// ToBitmap waits for a layout pass that never comes for a view that is already laid out: it always costs one second.
-	// The view is hosted in the window and laid out, so draw it directly, and scan all its pixels at once (a view can be
+	// The view is hosted in the window and laid out, so draw it directly, and read all its pixels at once (a view can be
 	// as large as the screen, and one JNI call per pixel takes seconds).
-	static Task<bool> ShowsAsync(PlatformView platformView, IMauiContext mauiContext, Color expected, Color[] unexpected)
+	public static Task<ViewImage> GetImageAsync(PlatformView platformView, IMauiContext mauiContext)
 	{
 		_ = mauiContext;
 
 		if (platformView.Width <= 0 || platformView.Height <= 0)
 		{
-			return Task.FromResult(false);
+			return Task.FromResult(new ViewImage(0, 0, [], 0));
 		}
 
 		using var bitmap = ABitmap.CreateBitmap(platformView.Width, platformView.Height, ABitmap.Config.Argb8888!)!;
@@ -45,20 +49,50 @@ static class VisualBehaviorHelpers
 		var pixels = new int[bitmap.Width * bitmap.Height];
 		bitmap.GetPixels(pixels, 0, bitmap.Width, 0, 0, bitmap.Width, bitmap.Height);
 
-		return Task.FromResult(Contains(pixels, expected) && unexpected.All(color => !Contains(pixels, color)));
+		return Task.FromResult(new ViewImage(bitmap.Width, bitmap.Height, pixels, platformView.Context.FromPixels(platformView.Height)));
 	}
 
-	// The same tolerance as the other pixel assertions.
-	static bool Contains(int[] pixels, Color color)
+	static async Task<bool> ShowsAsync(PlatformView platformView, IMauiContext mauiContext, Color expected, Color[] unexpected)
 	{
-		var expected = color.ToPlatform();
+		var image = await GetImageAsync(platformView, mauiContext);
 
-		return pixels.Any(pixel => Math.Abs(Android.Graphics.Color.GetAlphaComponent(pixel) - expected.A) <= 1
-			&& Math.Abs(Android.Graphics.Color.GetRedComponent(pixel) - expected.R) <= 1
-			&& Math.Abs(Android.Graphics.Color.GetGreenComponent(pixel) - expected.G) <= 1
-			&& Math.Abs(Android.Graphics.Color.GetBlueComponent(pixel) - expected.B) <= 1);
+		return image.Contains(expected) && unexpected.All(color => !image.Contains(color));
 	}
 #else
+#if IOS || MACCATALYST
+	public static async Task<ViewImage> GetImageAsync(PlatformView platformView, IMauiContext mauiContext)
+	{
+		using var bitmap = await platformView.ToBitmap(mauiContext);
+		if (bitmap.CGImage is not CGImage cgImage)
+		{
+			return new ViewImage(0, 0, [], 0);
+		}
+
+		var width = (int)cgImage.Width;
+		var height = (int)cgImage.Height;
+		var bytes = new byte[width * height * 4];
+		using var colorSpace = CGColorSpace.CreateDeviceRGB();
+		using var context = new CGBitmapContext(bytes, width, height, 8, width * 4, colorSpace, CGBitmapFlags.ByteOrder32Big | CGBitmapFlags.PremultipliedLast);
+		context.DrawImage(new CGRect(0, 0, width, height), cgImage);
+
+		var pixels = new int[width * height];
+		for (var i = 0; i < pixels.Length; i++)
+		{
+			pixels[i] = (bytes[i * 4 + 3] << 24) | (bytes[i * 4] << 16) | (bytes[i * 4 + 1] << 8) | bytes[i * 4 + 2];
+		}
+
+		return new ViewImage(width, height, pixels, platformView.Bounds.Height);
+	}
+#else
+	public static async Task<ViewImage> GetImageAsync(PlatformView platformView, IMauiContext mauiContext)
+	{
+		using var bitmap = await platformView.ToBitmap(mauiContext);
+		var pixels = bitmap.GetPixelColors().Select(static color => (color.A << 24) | (color.R << 16) | (color.G << 8) | color.B).ToArray();
+
+		return new ViewImage((int)bitmap.SizeInPixels.Width, (int)bitmap.SizeInPixels.Height, pixels, platformView.ActualHeight);
+	}
+#endif
+
 	static async Task<bool> ShowsAsync(PlatformView platformView, IMauiContext mauiContext, Color expected, Color[] unexpected)
 	{
 		try

@@ -1,8 +1,17 @@
 using System.Diagnostics;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Layouts;
 using Xunit;
+using Xunit.Sdk;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
+#if IOS || MACCATALYST
+using PlatformView = UIKit.UIView;
+#elif ANDROID
+using PlatformView = Android.Views.View;
+#elif WINDOWS
+using PlatformView = Microsoft.UI.Xaml.FrameworkElement;
+#endif
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -12,6 +21,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 {
 	const double positionTolerance = 0.005;
+
+	// About half a thumb of a slider that is 300 wide
+	const double thumbInset = 0.045;
 
 	[Fact]
 	public async Task RangeSliderResolvesItsToolkitHandler()
@@ -60,6 +72,18 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 			// Assert
 			AssertPositions(0.125, 0.45, GetThumbPositions(handler));
+
+			// Act
+			view.LowerValue = 50;
+
+			// Assert
+			AssertPositions(0.25, 0.45, GetThumbPositions(handler));
+
+			// Act
+			view.Minimum = 40;
+
+			// Assert
+			AssertPositions(0.0625, 0.3125, GetThumbPositions(handler));
 		});
 	}
 
@@ -170,6 +194,52 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task TappingTwoThumbsAtOnePlace_PicksNeither()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 50, UpperValue = 50 };
+		var events = CountDragEvents(view);
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			Drag(handler, 0.5, 0.5);
+
+			// Assert
+			Assert.Equal((50, 50), (view.LowerValue, view.UpperValue));
+			Assert.Equal((0, 0), (events.Started, events.Completed));
+		});
+	}
+
+	[Fact]
+	public async Task AppThatCorrectsAValue_MovesTheThumb()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+		view.LowerValueChanged += (_, e) => view.LowerValue = Math.Min(e.NewValue, view.UpperValue - 10);
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			Press(handler, 0.25);
+			DragTo(handler, 0.75);
+
+			// Assert
+			Assert.Equal(65, view.LowerValue);
+			AssertPositions(0.65, 0.75, GetThumbPositions(handler));
+
+			// Act
+			Release(handler);
+
+			// Assert
+			Assert.Equal(65, view.LowerValue);
+			AssertPositions(0.65, 0.75, GetThumbPositions(handler));
+		});
+	}
+
 	[Theory]
 	[InlineData(0, 0.5, 0, 50)]
 	[InlineData(100, 0.5, 50, 100)]
@@ -220,6 +290,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		SetupBuilder();
 		var view = new RangeSlider { Maximum = 100, StepSize = 10, LowerValue = 20, UpperValue = 50, FlowDirection = flowDirection };
 		var increaseKey = flowDirection is FlowDirection.RightToLeft ? TestKey.Left : TestKey.Right;
+		var events = CountDragEvents(view);
 
 		await AttachAsync(view, handler =>
 		{
@@ -241,6 +312,34 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 			// Assert
 			Assert.Equal((0, 70), (view.LowerValue, view.UpperValue));
+			Assert.Equal((0, 0), (events.Started, events.Completed));
+		});
+	}
+
+	[Theory]
+	[InlineData(TestKey.Add, 51)]
+	[InlineData(TestKey.Subtract, 49)]
+	[InlineData(TestKey.PageUp, 55)]
+	[InlineData(TestKey.PageDown, 45)]
+#if !ANDROID // Up and Down move the focus, as in every Android app
+	[InlineData(TestKey.Up, 51)]
+	[InlineData(TestKey.Down, 49)]
+#endif
+	public async Task Key_MovesTheThumbByItsStep(TestKey key, double expectedUpperValue)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, StepSize = 1, LowerValue = 20, UpperValue = 50 };
+		var events = CountDragEvents(view);
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			PressKey(handler, false, key);
+
+			// Assert
+			Assert.Equal((20, expectedUpperValue), (view.LowerValue, view.UpperValue));
+			Assert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -251,6 +350,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		SetupBuilder();
 		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 30, UpperThumbDescription = "Highest price" };
 		SemanticProperties.SetDescription(view, "Price");
+		SemanticProperties.SetHint(view, "Swipe up or down");
+		var events = CountDragEvents(view);
 
 		await AttachAsync(view, handler =>
 		{
@@ -260,13 +361,13 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			IncreaseWithScreenReader(handler, true);
 			IncreaseWithScreenReader(handler, true);
 			view.ClearValue(SemanticProperties.DescriptionProperty);
-			view.Handler?.UpdateValue(nameof(IView.Semantics));
 
 			// Assert
-			Assert.Equal(("Price, Range start", "25"), lowerText);
-			Assert.Equal(("Price, Highest price", "30"), upperText);
+			Assert.Equal(("Price, Range start", "25", "Swipe up or down"), lowerText);
+			Assert.Equal(("Price, Highest price", "30", "Swipe up or down"), upperText);
 			Assert.Equal(30, view.LowerValue);
 			Assert.Equal("Highest price", GetScreenReaderText(handler, false).Name);
+			Assert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -432,37 +533,49 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		await VisualBehaviorHelpers.WaitForGCAsync(viewReference, handlerReference, platformViewReference);
 	}
 
+	// Counts measure passes: MeasureInvalidated stays silent when a handler or a native view asks for one
 	[Fact]
 	public async Task ValueChanges_DoNotInvalidateTheParentLayout()
 	{
 		// Arrange
 		SetupBuilder();
 		var view = new RangeSlider { Maximum = 100 };
-		var layout = new Grid { WidthRequest = 300, Children = { view } };
-		var invalidationCount = 0;
+		var layout = new MeasureCountingGrid { WidthRequest = 300, Children = { view } };
 
 		await AttachAndRun(layout, async _ =>
 		{
 			await view.OnLoadedAsync();
-			layout.MeasureInvalidated += (_, _) => invalidationCount++;
+			var previousCount = -1;
+			await AssertEventually(() =>
+			{
+				var isStable = layout.MeasureCount == previousCount;
+				previousCount = layout.MeasureCount;
+				return isStable;
+			}, timeout: 5000, message: "The layout never stopped measuring.");
+			var stableCount = layout.MeasureCount;
 
 			// Act
 			view.LowerValue = 20;
 			view.UpperValue = 80;
 			Drag(Assert.IsType<RangeSliderHandler>(view.Handler), 0.9, 0.5);
-			await Task.Delay(100);
-		});
 
-		// Assert
-		Assert.Equal(0, invalidationCount);
+			// Assert
+			await VisualBehaviorHelpers.AssertStaysFalseAsync(() => layout.MeasureCount != stableCount, "A value change measured the parent layout.");
+
+			// Act
+			view.TrackThickness = 60;
+
+			// Assert
+			await AssertEventually(() => layout.MeasureCount > stableCount, message: "A thicker track did not measure the parent layout, so the count proves nothing.");
+		});
 	}
 
 	[Theory]
-	[InlineData(25, 75, FlowDirection.LeftToRight, true)]
-	[InlineData(20, 50, FlowDirection.RightToLeft, true)]
-	[InlineData(0, 0, FlowDirection.LeftToRight, false)]
-	[InlineData(100, 100, FlowDirection.LeftToRight, false)]
-	public async Task Pixels_ShowTheSelectedTrackBetweenTheThumbs(double lowerValue, double upperValue, FlowDirection flowDirection, bool isSelectedTrackVisible)
+	[InlineData(25d, 75d, FlowDirection.LeftToRight, new[] { 0.5 }, new[] { 0.1, 0.9 })]
+	[InlineData(20d, 50d, FlowDirection.RightToLeft, new[] { 0.65 }, new[] { 0.35 })]
+	[InlineData(0d, 0d, FlowDirection.LeftToRight, new double[0], new[] { 0.5 })]
+	[InlineData(100d, 100d, FlowDirection.LeftToRight, new double[0], new[] { 0.5 })]
+	public async Task Pixels_ShowTheSelectedTrackBetweenTheThumbs(double lowerValue, double upperValue, FlowDirection flowDirection, double[] selectedColumns, double[] otherColumns)
 	{
 		// Arrange
 		SetupBuilder();
@@ -479,7 +592,11 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		await AttachAsync(view, async handler =>
 		{
 			// Act & Assert
-			await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, isSelectedTrackVisible ? Colors.Red : Colors.Blue, isSelectedTrackVisible ? [] : [Colors.Red]);
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				image => selectedColumns.All(column => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(column)))
+					&& otherColumns.All(column => image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(column)))
+					&& (selectedColumns.Length > 0 || !image.Contains(Colors.Red)),
+				"The selected track is not between the thumbs.");
 		});
 	}
 
@@ -514,48 +631,242 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	}
 
 	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public async Task Pixels_ShowEachThumbInItsColor(bool isRightToLeft)
+	[InlineData(FlowDirection.LeftToRight)]
+	[InlineData(FlowDirection.RightToLeft)]
+	public async Task Pixels_ShowEachThumbInItsColor(FlowDirection flowDirection)
 	{
 		// Arrange
 		SetupBuilder();
-		var view = new RangeSlider
-		{
-			Maximum = 100,
-			LowerValue = 20,
-			UpperValue = 50,
-			FlowDirection = isRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-			LowerThumbColor = Colors.Red,
-			UpperThumbColor = Colors.Lime
-		};
+		var view = CreateRangeSliderWithColoredThumbs(20, 50);
+		view.FlowDirection = flowDirection;
+		var lowerThumbArea = GetThumbArea(0.2, flowDirection, 0.04);
+		var upperThumbArea = GetThumbArea(0.5, flowDirection, 0.04);
 
 		await AttachAsync(view, async handler =>
 		{
 			// Act & Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				image => image.Contains(Colors.Red, lowerThumbArea) && !image.Contains(Colors.Lime, lowerThumbArea)
+					&& image.Contains(Colors.Lime, upperThumbArea) && !image.Contains(Colors.Red, upperThumbArea),
+				"Each thumb does not show its own color.");
+		});
+	}
+
+	[Fact]
+	public async Task Pixels_ShowTheLowerThumbOnTop()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateRangeSliderWithColoredThumbs(49, 51);
+		var lowerThumbCenter = GetThumbArea(0.49, FlowDirection.LeftToRight, 0.01);
+
+		await AttachAsync(view, async handler =>
+		{
+			// Act & Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				image => image.Contains(Colors.Red, lowerThumbCenter) && !image.Contains(Colors.Lime, lowerThumbCenter) && image.Contains(Colors.Lime),
+				"The lower thumb is not on top of the upper one.");
+		});
+	}
+
+	[Fact]
+	public async Task Pixels_ShowDisabledThumbsInThePlatformsLook()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateRangeSliderWithColoredThumbs(20, 50);
+
+		await AttachAsync(view, async handler =>
+		{
 			await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Red);
-			await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Lime);
+
+			// Act
+			view.IsEnabled = false;
+
+			// Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => !image.Contains(Colors.Red) && !image.Contains(Colors.Lime),
+				"A disabled thumb still shows the app's color.");
 		});
 	}
 
 	[Theory]
-	[InlineData(14d, 10d, null!)]
-	[InlineData(8d, 16d, 0d)]
-	public async Task Pixels_ShowBothTrackThicknessesAndCorners(double trackThickness, double selectedTrackThickness, double? cornerRadius)
+	[InlineData(14d, 10d, null!, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
+	[InlineData(8d, 16d, 0d, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
+	[InlineData(14d, 10d, null!, 20d, 50d, FlowDirection.RightToLeft, 0.65)]
+	[InlineData(14d, 10d, null!, 0d, 100d, FlowDirection.LeftToRight, 0.5)]
+	public async Task Pixels_ShowBothTrackThicknessesAndCorners(double trackThickness, double selectedTrackThickness, double? cornerRadius, double lowerValue, double upperValue, FlowDirection flowDirection, double selectedColumn)
 	{
 		// Arrange
 		SetupBuilder();
 		var view = CreateColoredRangeSlider();
+		view.LowerValue = lowerValue;
+		view.UpperValue = upperValue;
+		view.FlowDirection = flowDirection;
 		view.TrackThickness = trackThickness;
 		view.SelectedTrackThickness = selectedTrackThickness;
 		view.TrackCornerRadius = cornerRadius;
 
+		// Thumbs at both ends leave no track beside the selected one
+		var isTrackVisible = lowerValue > 0;
+
 		await AttachAsync(view, async handler =>
 		{
 			// Act & Assert
-			await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Red);
-			await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Blue);
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				image => IsAbout(selectedTrackThickness, image.GetColumnHeight(selectedColumn, Colors.Red))
+					&& (!isTrackVisible || (IsAbout(trackThickness, image.GetColumnHeight(0.1, Colors.Blue))
+						// A straight end is as high as the track from its first column, a round one is clearly lower there
+						&& (cornerRadius is 0 ? IsAbout(trackThickness, image.GetEndHeight(Colors.Blue)) : image.GetEndHeight(Colors.Blue) < trackThickness - 3))),
+				"The tracks do not have the requested thicknesses and ends.");
 		});
+	}
+
+	[Fact]
+	public async Task Pixels_KeepTheTrackSizesWhenDisabled()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateColoredRangeSlider();
+		view.TrackThickness = 8;
+		view.SelectedTrackThickness = 16;
+		view.IsEnabled = false;
+
+		await AttachAsync(view, async handler =>
+		{
+			// Act & Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => IsAbout(8, image.GetColumnHeight(0.1)) && IsAbout(16, image.GetColumnHeight(0.5)),
+				"The disabled tracks do not have the requested thicknesses.");
+		});
+	}
+
+	[Fact]
+	public async Task Pixels_ResetColorsAndSizes_LookUntouched()
+	{
+		// Arrange
+		SetupBuilder();
+		var untouched = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+		var reset = CreateColoredRangeSlider();
+		reset.LowerThumbColor = Colors.Lime;
+		reset.UpperThumbColor = Colors.Yellow;
+		reset.TrackThickness = 14;
+		reset.SelectedTrackThickness = 10;
+		reset.TrackCornerRadius = 0;
+		reset.SelectedTrackCornerRadius = 0;
+		var layout = new VerticalStackLayout { WidthRequest = 300, Children = { untouched, reset } };
+
+		await AttachAndRun(layout, async _ =>
+		{
+			await reset.OnLoadedAsync();
+			var untouchedView = Assert.IsType<RangeSliderHandler>(untouched.Handler).PlatformView;
+			var resetView = Assert.IsType<RangeSliderHandler>(reset.Handler).PlatformView;
+			await VisualBehaviorHelpers.WaitForPixelsAsync(resetView, MauiContext, Colors.Lime);
+
+			// Act
+			reset.TrackColor = null;
+			reset.SelectedTrackColor = null;
+			reset.LowerThumbColor = null;
+			reset.UpperThumbColor = null;
+			reset.TrackThickness = null;
+			reset.SelectedTrackThickness = null;
+			reset.TrackCornerRadius = null;
+			reset.SelectedTrackCornerRadius = null;
+
+			// Assert
+			await AssertEventually(async () =>
+			{
+				try
+				{
+					var untouchedBitmap = await untouchedView.ToBitmap(MauiContext);
+					await untouchedBitmap.AssertEqualAsync(await resetView.ToBitmap(MauiContext));
+					return true;
+				}
+				catch (XunitException)
+				{
+					return false;
+				}
+			}, timeout: 5000, message: "The reset control does not look like an untouched one.");
+		});
+	}
+
+	[Theory]
+	[InlineData(AppTheme.Light)]
+	[InlineData(AppTheme.Dark)]
+	public async Task DefaultColors_AreTheNativeOnesInLightAndDark(AppTheme theme)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await RunInTheme(theme, async () =>
+		{
+			var view = new RangeSlider { Maximum = 100, UpperValue = 50 };
+			var platformSlider = CreatePlatformSlider(100, 50);
+			var layout = new VerticalStackLayout { WidthRequest = 300, Children = { view, platformSlider } };
+
+			await AttachAndRun(layout, async _ =>
+			{
+				await platformSlider.OnLoadedAsync();
+				var rangeSliderView = Assert.IsType<RangeSliderHandler>(view.Handler).PlatformView;
+				var sliderView = Assert.IsType<PlatformView>(platformSlider.Handler?.PlatformView, false);
+
+				// Act & Assert
+				await AssertEventually(async () =>
+				{
+					var image = await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext);
+					var expectedImage = await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext);
+
+					// The selected track, the thumb and the rest of the track
+					return new[] { 0.25, 0.5, 0.75 }.All(column => image.HasSameMiddlePixel(expectedImage, column))
+						&& !image.HasSameColor(0.25, 0.75);
+				}, timeout: 5000, message: $"The colors in the {theme} theme are not the platform slider's.");
+			});
+		});
+	}
+
+	// For a person to look at, next to the platform's own slider
+	[Theory]
+	[InlineData(AppTheme.Light)]
+	[InlineData(AppTheme.Dark)]
+	public async Task SavesAPicture(AppTheme theme)
+	{
+		// Arrange
+		SetupBuilder();
+		var path = Path.Combine(FileSystem.CacheDirectory, $"range-slider-{DeviceInfo.Platform}-{theme}.png");
+
+		await RunInTheme(theme, async () =>
+		{
+			var layout = new VerticalStackLayout
+			{
+				WidthRequest = 300,
+				Spacing = 10,
+				BackgroundColor = theme is AppTheme.Dark ? Colors.Black : Colors.White,
+				Children =
+				{
+					new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 },
+					new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75, IsEnabled = false },
+					new RangeSlider { Maximum = 100, LowerValue = 20, UpperValue = 50, FlowDirection = FlowDirection.RightToLeft },
+					new RangeSlider { Maximum = 100, LowerValue = 49, UpperValue = 51 },
+					CreatePlatformSlider(100, 50)
+				}
+			};
+
+			await AttachAndRun(layout, async _ =>
+			{
+				await ((View)layout.Children[^1]).OnLoadedAsync();
+
+				// Act
+				var screenshot = await layout.CaptureAsync();
+				Assert.NotNull(screenshot);
+				await using var file = File.Create(path);
+				await screenshot.CopyToAsync(file);
+
+				// Assert
+				Assert.True(file.Length > 0);
+			});
+		});
+
+		Trace.WriteLine($"RangeSlider picture: {path}");
 	}
 
 	[Fact]
@@ -563,28 +874,36 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	{
 		// Arrange
 		SetupBuilder();
-		var thick = new RangeSlider { TrackThickness = 60 };
+		var thick = CreateRangeSliderWithColoredThumbs(25, 75);
+		thick.TrackThickness = 60;
 		var requested = new RangeSlider { TrackThickness = 60, HeightRequest = 100 };
 		var layout = new VerticalStackLayout { WidthRequest = 300, Children = { thick, requested } };
 
-		// Act
-		await AttachAndRun(layout, async _ => await requested.OnLoadedAsync());
+		await AttachAndRun(layout, async _ =>
+		{
+			// Act
+			await requested.OnLoadedAsync();
 
-		// Assert
-		Assert.Equal(60, thick.Height, 1d);
-		Assert.Equal(100, requested.Height, 1d);
+			// Assert
+			Assert.Equal(60, thick.Height, 1d);
+			Assert.Equal(100, requested.Height, 1d);
+			await VisualBehaviorHelpers.WaitForImageAsync(Assert.IsType<RangeSliderHandler>(thick.Handler).PlatformView, MauiContext,
+				static image => Math.Abs(image.GetVerticalCenter(Colors.Red) - image.GetVerticalCenter(Colors.Lime)) <= 1,
+				"The thumbs are not on one line.");
+		});
 	}
 
-	[Fact]
-	public async Task RangeThatStaysReversed_TracesOnce()
+	[Theory]
+	[InlineData(100, 0)]
+	public async Task RangeThatStaysReversed_TracesOnce(double minimum, double maximum)
 	{
 		// Arrange
 		SetupBuilder();
 		using var traces = new TraceRecorder();
-		var view = new RangeSlider { Minimum = double.Parse("100", System.Globalization.CultureInfo.InvariantCulture), Maximum = 0 };
+		var view = new RangeSlider { Minimum = minimum, Maximum = maximum };
 
 		// Act
-		await AttachAsync(view, async _ => await Task.Delay(TimeSpan.FromSeconds(6)));
+		await AttachAsync(view, async _ => await AssertEventually(() => traces.Warnings.Count > 0, timeout: 15000, message: "The reversed range was not traced."));
 
 		// Assert
 		Assert.Single(traces.Warnings);
@@ -598,6 +917,43 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		TrackColor = Colors.Blue,
 		SelectedTrackColor = Colors.Red
 	};
+
+	static RangeSlider CreateRangeSliderWithColoredThumbs(double lowerValue, double upperValue) => new()
+	{
+		Maximum = 100,
+		LowerValue = lowerValue,
+		UpperValue = upperValue,
+		LowerThumbColor = Colors.Red,
+		UpperThumbColor = Colors.Lime
+	};
+
+	static RectF GetThumbArea(double position, FlowDirection flowDirection, double width)
+	{
+		var center = thumbInset + position * (1 - 2 * thumbInset);
+		if (flowDirection is FlowDirection.RightToLeft)
+		{
+			center = 1 - center;
+		}
+
+		return new((float)(center - width / 2), 0, (float)width, 1);
+	}
+
+	static RectF GetMiddleOfTrack(double column) => new((float)column - 0.01f, 0.48f, 0.02f, 0.04f);
+
+	static bool IsAbout(double expected, double actual) => Math.Abs(expected - actual) <= 1.5;
+
+	static async Task RunInTheme(AppTheme theme, Func<Task> runTest)
+	{
+		try
+		{
+			await InvokeOnMainThreadAsync(() => Application.Current!.UserAppTheme = theme);
+			await runTest();
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(() => Application.Current!.UserAppTheme = AppTheme.Unspecified);
+		}
+	}
 
 	static DragEventCounter CountDragEvents(RangeSlider view)
 	{
@@ -632,29 +988,56 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 	private static partial void PressKey(RangeSliderHandler handler, bool isLowerThumb, TestKey key);
 
-	private static partial (string Name, string Value) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb);
+	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb);
 
 	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb);
 
-	Task AttachAsync(RangeSlider view, Action<RangeSliderHandler> test) => AttachAsync(view, handler =>
+	// The platform's own slider, to compare colors with
+	private static partial View CreatePlatformSlider(double maximum, double value);
+
+	Task AttachAsync(RangeSlider view, Action<RangeSliderHandler> runTest) => AttachAsync(view, handler =>
 	{
-		test(handler);
+		runTest(handler);
 		return Task.CompletedTask;
 	});
 
-	Task AttachAsync(RangeSlider view, Func<RangeSliderHandler, Task> test) =>
+	Task AttachAsync(RangeSlider view, Func<RangeSliderHandler, Task> runTest) =>
 		AttachAndRun(new Grid { WidthRequest = 300, Children = { view } }, async _ =>
 		{
 			await view.OnLoadedAsync();
-			await test(Assert.IsType<RangeSliderHandler>(view.Handler));
+			await runTest(Assert.IsType<RangeSliderHandler>(view.Handler));
 		});
 
-	enum TestKey
+	public enum TestKey
 	{
 		Left = 0,
 		Right = 1,
 		Home = 2,
-		End = 3
+		End = 3,
+		Up = 4,
+		Down = 5,
+		PageUp = 6,
+		PageDown = 7,
+		Add = 8,
+		Subtract = 9
+	}
+
+	sealed class MeasureCountingGrid : Grid
+	{
+		public int MeasureCount { get; private set; }
+
+		protected override ILayoutManager CreateLayoutManager() => new CountingLayoutManager(this, new GridLayoutManager(this));
+
+		sealed class CountingLayoutManager(MeasureCountingGrid grid, ILayoutManager layoutManager) : ILayoutManager
+		{
+			public Size Measure(double widthConstraint, double heightConstraint)
+			{
+				grid.MeasureCount++;
+				return layoutManager.Measure(widthConstraint, heightConstraint);
+			}
+
+			public Size ArrangeChildren(Rect bounds) => layoutManager.ArrangeChildren(bounds);
+		}
 	}
 
 	sealed class DragEventCounter
