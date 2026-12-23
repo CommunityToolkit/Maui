@@ -571,11 +571,11 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	}
 
 	[Theory]
-	[InlineData(25d, 75d, FlowDirection.LeftToRight, new[] { 0.5 }, new[] { 0.1, 0.9 })]
-	[InlineData(20d, 50d, FlowDirection.RightToLeft, new[] { 0.65 }, new[] { 0.35 })]
-	[InlineData(0d, 0d, FlowDirection.LeftToRight, new double[0], new[] { 0.5 })]
-	[InlineData(100d, 100d, FlowDirection.LeftToRight, new double[0], new[] { 0.5 })]
-	public async Task Pixels_ShowTheSelectedRangeBetweenTheThumbs(double lowerValue, double upperValue, FlowDirection flowDirection, double[] selectedColumns, double[] otherColumns)
+	[InlineData(25d, 75d, FlowDirection.LeftToRight, 0.5, 0.1, 0.9)]
+	[InlineData(20d, 50d, FlowDirection.RightToLeft, 0.65, 0.35, 0.35)]
+	[InlineData(0d, 0d, FlowDirection.LeftToRight, null!, 0.5, 0.5)]
+	[InlineData(100d, 100d, FlowDirection.LeftToRight, null!, 0.5, 0.5)]
+	public async Task Pixels_ShowTheSelectedRangeBetweenTheThumbs(double lowerValue, double upperValue, FlowDirection flowDirection, double? selectedColumn, double firstOtherColumn, double secondOtherColumn)
 	{
 		// Arrange
 		SetupBuilder();
@@ -596,9 +596,9 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		{
 			// Act & Assert
 			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
-				image => selectedColumns.All(column => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(column)))
-					&& otherColumns.All(column => image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(column)))
-					&& (selectedColumns.Length > 0 || !image.Contains(Colors.Red, betweenTheEnds)),
+				image => (selectedColumn is double column ? image.ShowsOnly(Colors.Red, GetMiddleOfTrack(column)) : !image.Contains(Colors.Red, betweenTheEnds))
+					&& image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(firstOtherColumn))
+					&& image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(secondOtherColumn)),
 				"The selected range is not between the thumbs.");
 		});
 	}
@@ -719,7 +719,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			// Act & Assert
 			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
 				image => IsAbout(selectedRangeThickness, image.GetColumnHeight(selectedColumn, Colors.Red))
-					&& (!isTrackVisible || (IsAbout(trackThickness, image.GetColumnHeight(0.1, Colors.Blue))
+					&& (!isTrackVisible || (IsAbout(trackThickness, image.GetColumnHeight(0.15, Colors.Blue))
 						// A straight end is as high as the track from its first column, a round one is clearly lower there
 						&& (cornerRadius is 0 ? IsAbout(trackThickness, image.GetEndHeight(Colors.Blue)) : image.GetEndHeight(Colors.Blue) < trackThickness - 3))),
 				"The tracks do not have the requested thicknesses and ends.");
@@ -958,8 +958,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	static DragEventCounter CountDragEvents(RangeSlider view)
 	{
 		var counter = new DragEventCounter();
-		view.DragStarted += (_, _) => counter.Started++;
-		view.DragCompleted += (_, _) => counter.Completed++;
+		view.DragStarted += counter.CountStarted;
+		view.DragCompleted += counter.CountCompleted;
 
 		return counter;
 	}
@@ -1045,6 +1045,11 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		public int Started { get; set; }
 
 		public int Completed { get; set; }
+
+		// The control holds its subscribers weakly, so the counter that the test keeps has to be the subscriber
+		public void CountStarted(object? sender, EventArgs e) => Started++;
+
+		public void CountCompleted(object? sender, EventArgs e) => Completed++;
 	}
 
 	sealed class TraceRecorder : TraceListener
