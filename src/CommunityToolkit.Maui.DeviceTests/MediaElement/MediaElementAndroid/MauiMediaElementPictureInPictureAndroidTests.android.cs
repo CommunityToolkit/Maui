@@ -1211,8 +1211,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Android reports the automatic start only once the small window has settled: controls that hide no earlier show in it. The pause is what tells
-	// the app in time. Rarely, with Android's animations off, the app still gets the report before the pause, so that order isn't checked.
+	// Android reports the automatic start only once the small window has settled, so the controls must hide at the pause. Rarely, with Android's
+	// animations off, the app gets the report before the pause: the controls are then checked only at the pause.
 	[Fact]
 	public async Task HomeWhileTheControlsShowHidesThemWhenAndroidPausesTheActivity()
 	{
