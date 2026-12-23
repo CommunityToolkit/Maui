@@ -108,7 +108,7 @@ sealed record RangeSliderValues
 	{
 		var decimalCount = Math.Max(2, Math.Max(CountDecimals(StepSize ?? 0), CountDecimals(GetPercentOfRange(1))));
 
-		// Adding zero turns negative zero into zero, which a screen reader would read as "minus zero"
+		// A small negative value rounds to negative zero, which a screen reader reads as "minus zero". Adding zero makes it zero.
 		var spokenNumber = Math.Round(GetValue(thumb), decimalCount, MidpointRounding.AwayFromZero) + 0d;
 
 		return spokenNumber.ToString($"0.{new string('#', decimalCount)}", culture);

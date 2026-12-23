@@ -14,7 +14,8 @@ public class RangeSliderValuesTests : BaseTest
 		{ 0, 1020, 50, [.. Enumerable.Range(0, 21).Select(static index => index * 50d), 1020] },
 		{ 1, 10, 2, [1, 3, 5, 7, 9, 10] },
 		{ 0, 1, 0.1, [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] },
-		{ 0, 5, 10, [0, 5] }
+		{ 0, 5, 10, [0, 5] },
+		{ 0, 1, 0.3333333, [0, 0.3333333, 0.6666666, 1] }
 	};
 
 	[Theory]
@@ -159,6 +160,23 @@ public class RangeSliderValuesTests : BaseTest
 	{
 		// Arrange
 		var values = new RangeSliderValues(minimum, maximum, stepSize, lowerValue, upperValue);
+
+		// Act
+		var nextValue = values.GetNextValue((RangeSliderThumb)thumb, (RangeSliderMove)move);
+
+		// Assert
+		nextValue.Should().Be(expectedValue);
+	}
+
+	[Theory]
+	[InlineData((int)RangeSliderThumb.Lower, (int)RangeSliderMove.ToMinimum, 0)]
+	[InlineData((int)RangeSliderThumb.Lower, (int)RangeSliderMove.ToMaximum, 75)]
+	[InlineData((int)RangeSliderThumb.Upper, (int)RangeSliderMove.ToMinimum, 25)]
+	[InlineData((int)RangeSliderThumb.Upper, (int)RangeSliderMove.ToMaximum, 100)]
+	public void MoveToAnEndWithoutStepSize_StopsAtTheEndOrTheOtherThumb(int thumb, int move, double expectedValue)
+	{
+		// Arrange
+		var values = new RangeSliderValues(0, 100, null, 25, 75);
 
 		// Act
 		var nextValue = values.GetNextValue((RangeSliderThumb)thumb, (RangeSliderMove)move);
