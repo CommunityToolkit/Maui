@@ -48,6 +48,27 @@ public partial class PopupDismissedByNavigationTests
 			PopupDismissedByNavigationScenarios.CloseThatWaitedWhileAnotherPopupWasShownThrowsPopupBlockedException(shell, onTopOfAModalNavigationPage));
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CloseCalledAgainWhileAndAfterThePopupClosesCompletes(bool closeWithClosePopupAsync)
+	{
+		SetupBuilder();
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+
+		return RunInWindowAsync(shell, firstPage, hostShell: true, _ =>
+			PopupDismissedByNavigationScenarios.CloseCalledAgainWhileAndAfterThePopupClosesCompletes(shell, closeWithClosePopupAsync, isOpenedRaised: false));
+	}
+
+	[Fact]
+	public Task CloseCalledWhileShellNavigationRemovesThePopupCompletes()
+	{
+		SetupBuilder();
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+
+		return RunInWindowAsync(shell, firstPage, hostShell: true, _ => PopupDismissedByNavigationScenarios.CloseCalledWhileShellNavigationRemovesThePopupCompletes(shell, isOpenedRaised: false));
+	}
+
 	[Fact]
 	public Task ShowPopupAsyncCompletesWhenOtherCodePopsTheModalPage()
 	{

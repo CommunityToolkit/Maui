@@ -48,7 +48,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		Assert.Equal(1, closedCount);
 
 		// CloseAsync of a PopupPage that navigation already removed must not report the result a second time
-		await Assert.ThrowsAnyAsync<InvalidPopupOperationException>(() => popupPage.CloseAsync(new PopupResult(false), TestContext.Current.CancellationToken));
+		Assert.Same(result, await popupPage.CloseAsync(new PopupResult(false), TestContext.Current.CancellationToken));
 		Assert.Equal(1, closedCount);
 	}
 
@@ -310,7 +310,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 
 	// A CloseAsync that waited while navigation removed its PopupPage must not pop the page that is on top of the navigation stack by then
 	[Fact(Timeout = (int)TestDuration.Long)]
-	public async Task CloseAsync_ShouldThrowPopupNotFoundException_WhenNavigationRemovesThePopupPageWhileItWaitsForOtherNavigation()
+	public async Task CloseAsync_ShouldPopNothingAndReturnTheDismissedResult_WhenNavigationRemovesThePopupPageWhileItWaitsForOtherNavigation()
 	{
 		var navigation = SetRootPage(RootPageType.ContentPage);
 		var popup = new Popup();
@@ -322,7 +322,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		var otherPage = new ContentPage();
 
 		await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
-		Task closeTask;
+		Task<IPopupResult> closeTask;
 		try
 		{
 			closeTask = popupPage.CloseAsync(new PopupResult(false), CancellationToken.None);
@@ -334,9 +334,10 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 			navigationSemaphore.Release();
 		}
 
-		await Assert.ThrowsAsync<PopupNotFoundException>(() => closeTask);
+		var closeResult = await closeTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 		var result = await showPopupTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+		Assert.Same(result, closeResult);
 		Assert.True(result.WasDismissedByTappingOutsideOfPopup);
 		Assert.Equal(1, closedCount);
 		Assert.Same(otherPage, Assert.Single(navigation.ModalStack));
@@ -1204,20 +1205,26 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 	[Theory(Timeout = (int)TestDuration.Long)]
 	[InlineData(RootPageType.ContentPage)]
 	[InlineData(RootPageType.Shell)]
-	public async Task TryClosePopupAsync_ShouldReturnOnePopupResultAndOnePopupNotFoundException_WhenCalledTwiceConcurrently(RootPageType rootPageType)
+	public async Task TryClosePopupAsync_ShouldReturnTheSameResultFromBothCalls_WhenCalledTwiceConcurrently(RootPageType rootPageType)
 	{
+		// Arrange
 		var navigation = SetRootPage(rootPageType);
 		var showPopupTask = navigation.TryShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
 		await WaitForSinglePopupPageAsync(navigation);
+		var navigationSemaphore = GetNavigationSemaphore();
+		await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
+		var firstCloseTask = navigation.TryClosePopupAsync(TestContext.Current.CancellationToken);
+		var secondCloseTask = navigation.TryClosePopupAsync(TestContext.Current.CancellationToken);
 
-		var resultsOrExceptions = await Task.WhenAll(
-			navigation.TryClosePopupAsync(TestContext.Current.CancellationToken),
-			navigation.TryClosePopupAsync(TestContext.Current.CancellationToken)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+		// Act
+		navigationSemaphore.Release();
+		var resultsOrExceptions = await Task.WhenAll(firstCloseTask, secondCloseTask).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-		Assert.Single(resultsOrExceptions, static resultOrException => resultOrException.Value is IPopupResult);
-		Assert.Single(resultsOrExceptions, static resultOrException => resultOrException.Value is PopupNotFoundException);
+		// Assert
+		var result = (await showPopupTask).Value;
+		Assert.IsType<IPopupResult>(result, exactMatch: false);
+		Assert.All(resultsOrExceptions, resultOrException => Assert.Same(result, resultOrException.Value));
 		Assert.Empty(navigation.ModalStack);
-		Assert.IsType<IPopupResult>((await showPopupTask).Value, exactMatch: false);
 	}
 
 	// MAUI leaves a removed PopupPage connected on some paths, and destroying its window disposes the services that its handlers and the Popup's handlers use
