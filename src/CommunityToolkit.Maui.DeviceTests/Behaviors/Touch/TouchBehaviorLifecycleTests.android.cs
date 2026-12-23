@@ -4,6 +4,7 @@ using Android.Content;
 using Android.Runtime;
 using Android.Views.Accessibility;
 using CommunityToolkit.Maui.Behaviors;
+using Microsoft.Maui.Platform;
 using FrameLayout = Android.Widget.FrameLayout;
 using ViewGroup = Android.Views.ViewGroup;
 
@@ -156,6 +157,47 @@ public partial class TouchBehaviorLifecycleTests
 			Assert.Null(GetAccessibilityListener(behavior));
 
 			RemoveTheListenersOfTheJavaView(parent);
+		});
+	}
+
+	// The detach must undo the attach through the EditText it hooked: reading the EditText of a layout whose wrapper was disposed is a JNI call that throws.
+	[Fact]
+	public async Task DetachingFromAMaterial3TextFieldWhoseLayoutWrapperWasDisposedDoesNotThrow()
+	{
+		SetupBuilder();
+
+		var behavior = new DirectTouchBehavior();
+		var element = new Grid();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var context = MauiProgramDefaults.DefaultContext;
+			var parent = new FrameLayout(context);
+			var layout = new MauiMaterialTextInputLayout(context);
+			var editText = new MauiMaterialEditText(context) { Clickable = false, LongClickable = false };
+			layout.AddView(editText);
+			parent.AddView(layout);
+
+			try
+			{
+				behavior.AttachDirect(element, layout);
+				SetHoverSupported(behavior, true);
+				Assert.NotNull(GetAccessibilityListener(behavior));
+				layout.Dispose();
+
+				var exception = Record.Exception(() => behavior.DetachDirect(element, layout));
+
+				Assert.Null(exception);
+				Assert.False(GetHoverSupported(behavior), "The detach must reset the hover tracking even when the layout's wrapper is gone.");
+				Assert.Null(GetAccessibilityListener(behavior));
+				Assert.False(editText.Clickable);
+				Assert.False(editText.LongClickable);
+			}
+			finally
+			{
+				DisposeAttachedBehavior(behavior);
+				RemoveTheListenersOfTheJavaView(parent);
+			}
 		});
 	}
 

@@ -8,6 +8,7 @@ sealed class AppleLoopbackHttpServer : IDisposable
 {
 	readonly TcpListener listener = new(IPAddress.Loopback, 0);
 	readonly Dictionary<string, (byte[] Content, string ContentType)> resources = new(StringComparer.Ordinal);
+	readonly Dictionary<string, TaskCompletionSource> heldResponseSources = new(StringComparer.Ordinal);
 	readonly List<AppleHttpRequest> requests = [];
 	readonly CancellationTokenSource cancellation = new();
 	Task? acceptLoop;
@@ -42,8 +43,25 @@ sealed class AppleLoopbackHttpServer : IDisposable
 
 	public Uri GetUri(string path) => new($"http://127.0.0.1:{Port}{path}");
 
+	// Stands in for a slow server, without a delay that a test would have to guess
+	public TaskCompletionSource HoldResponses(string path)
+	{
+		lock (resources)
+		{
+			return heldResponseSources[path] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		}
+	}
+
 	public void Dispose()
 	{
+		lock (resources)
+		{
+			foreach (var heldResponseSource in heldResponseSources.Values)
+			{
+				heldResponseSource.TrySetResult();
+			}
+		}
+
 		cancellation.Cancel();
 		listener.Stop();
 		try
@@ -112,9 +130,16 @@ sealed class AppleLoopbackHttpServer : IDisposable
 
 				(byte[] Content, string ContentType) resource;
 				bool found;
+				TaskCompletionSource? heldResponseSource;
 				lock (resources)
 				{
 					found = resources.TryGetValue(request.Path, out resource);
+					heldResponseSources.TryGetValue(request.Path, out heldResponseSource);
+				}
+
+				if (heldResponseSource is not null)
+				{
+					await heldResponseSource.Task;
 				}
 
 				if (!found)

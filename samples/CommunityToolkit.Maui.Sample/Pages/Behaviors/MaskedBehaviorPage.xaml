@@ -75,6 +75,13 @@
                 </Entry.Behaviors>
             </Entry>
             <Label Padding="10,0,10,50" FontSize="8" Text="e.g. Phone Number '(XXX) XXX-XXXX'" />
+
+            <Entry Keyboard="Numeric">
+                <Entry.Behaviors>
+                    <mct:MaskedBehavior Mask="E 000° 00' 00&quot;" UnmaskedCharacter="0" />
+                </Entry.Behaviors>
+            </Entry>
+            <Label Padding="10,0,10,50" FontSize="8" Text="e.g. Longitude 'E 000° 00' 00&quot;' (UnmaskedCharacter '0'; the last digit adds the closing &quot;)" />
         </VerticalStackLayout>
     </ScrollView>
 </pages:BasePage>

@@ -83,11 +83,66 @@ And most important: **Please, help us to help you ❤️**
 
 We love your enthusiasm, but small changes and small PRs are easier to digest. We're all doing this in our spare time, it is easier to review a couple of small things and merge that and iterate from there than to have a PR with 100+ files changed that will sit there forever.
 
+#### PR titles say what the PR does
+
+The PR title becomes the squash-merge commit message and the PR's line in the release notes, so it must say what the PR actually changes. Start with a verb, for example `Find the Windows System Media Session Reliably in the Device Tests`. Describe the change, not the bug report: "Color conversion not behaving as expected" describes a symptom, while "Write Culture-Invariant Color Strings When No Culture Is Passed" describes the PR. When the scope of a PR changes, update its title and description with it.
+
+#### Focus on what real apps do
+
+Fix, test and review the flows that real app developers write and their users hit. Don't spin your wheels on far-fetched edge cases that no developer would run into in a real app, for example:
+
+* app code (an event handler, a property-changed handler, a custom controller's cancellation callback) that changes the same control again, or throws, while the control is still handling a change;
+* several handlers writing the same state, or values no app would use.
+
+Reviewers, people and AI alike, report such a case at most once, as a Low and optional finding, never as a blocker, and never ask for guards stacked on guards. Fix one only when the fix is small, safe and breaks no realistic flow. A bug reported from a real app is always realistic.
+
 #### Added features should have tests, a sample and documentation
 
 We like quality as much as the next person, so please provide tests.
 
+Every test method (unit and device) is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. A test with nothing to arrange still marks `// Act` and `// Assert`. When acting and asserting interleave, such as a sequence of taps that are each checked, use the labels per step: `// Act`, `// Assert`, `// Act`, `// Assert`. A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
+
 In addition, we would want a new feature or change to be as clear as possible for other developers. Please add a sample to the sample app as part of your PR and also provide a PR to our [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
+
+#### Documentation
+
+Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`.
+
+* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out.
+* Link the docs PR in the PR checklist of [the Pull Request template](.github/PULL_REQUEST_TEMPLATE.md).
+* When the API changes again, update the docs PR in the same round.
+* Never use the null-forgiving operator (`!`) in documentation, except to show what not to do. This covers every code sample we publish: docs pages, XML docs, the wiki, READMEs and release notes. Developers copy our samples, and the operator hides a warning instead of handling `null`. Use the element's name, a type pattern or a null check:
+
+```csharp
+// Don't
+((Button)sender!).IsEnabled = false;
+
+// Do - use the name of the element
+SaveButton.IsEnabled = false;
+
+// Do - use a type pattern
+if (sender is Button button)
+{
+    button.IsEnabled = false;
+}
+```
+
+#### Breaking changes and release notes
+
+A PR that changes public API or behavior in a way that can break existing apps:
+
+* gets the `breaking change` label, and
+* has a "Breaking changes and release notes" section in its description that says what breaks, who is affected and how to migrate.
+
+Breaking changes ship in a new major version of the library, which can come at any time of the year.
+
+#### Link every issue the PR fixes
+
+List each open issue that your PR fixes in the PR description, one `- Fixes #N` line per issue. GitHub then links the issue and closes it when the PR merges. A partial fix gets `Related to #N`, without a closing keyword. An issue in another repository is `Fixes <owner>/<repo>#N`.
+
+#### Sample pages
+
+Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list. See [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md).
 
 ## Where to make your changes?
 
@@ -153,6 +208,36 @@ The four NuGet packages must stay fully trim-safe and NativeAOT-safe. Every `IL2
 
 ## Contributing Code - Best Practices
 
+### Mark OS-version limits with [SupportedOSPlatform]
+
+When a feature needs a newer OS version than the library's minimum for that platform, mark its public API with `[SupportedOSPlatform("<platform><version>")]`. The platform compatibility analyzer (CA1416) then warns developers whose apps target older versions at build time, instead of failing at run time. For example, `RecognizeAsync` reads audio from a file on Android only from Android 13, so every public way to call it carries `[SupportedOSPlatform("android33.0")]`.
+
+* **Cover every way in:** interface members, static wrappers, implementation classes and extension methods, with the same version as the runtime check.
+* **Spell it in lowercase,** `<platform><version>` as in Microsoft's documentation (`android33.0`, `ios17.0`). The analyzer ignores case, so older capitalized spellings still work.
+* **On a shared declaration, put a single-platform attribute under that platform's `#if`:**
+
+  ```csharp
+  #if ANDROID
+  	[SupportedOSPlatform("android33.0")]
+  #endif
+  	Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default);
+  ```
+
+  A `[SupportedOSPlatform]` list makes the API unsupported on every platform it does not name, so an unconditional Android attribute would also warn iOS, Mac Catalyst and Windows callers. Don't copy the full platform list that `FileSaver` and `FolderPicker` use for a limit that applies to one platform.
+* **Keep the runtime check and the documented failure,** because callers can suppress the warning: `OperatingSystem.IsAndroidVersionAtLeast(33)` and the `FeatureNotSupportedException` that the API documents (`RecognizeAsync` returns it in a failed `SpeechToTextResult`).
+* **State the minimum in the XML docs.**
+* **Add no CA1416 warning and no suppression** in library or Sample code. Guard the call instead. The analyzer does not accept the early return `if (OperatingSystem.IsAndroid() && !OperatingSystem.IsAndroidVersionAtLeast(33)) return;`. Put the version check on its own under `#if ANDROID` instead:
+
+  ```csharp
+  #if ANDROID
+  	if (!OperatingSystem.IsAndroidVersionAtLeast(33))
+  	{
+  		return;
+  	}
+  #endif
+  ```
+* **Test both sides of the version** where an emulator or device exists.
+
 ### Code Formatting
 
 To format your code, run `eng/format.ps1`. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository:
@@ -205,6 +290,54 @@ var duration = playerItem.Duration;
   * If the method is not public, do not provide a default value for the `CancellationToken`
 * Use `CancellationToken.ThrowIfCancellationRequested()` to verify the `CancellationToken`
 
+### Await every Task and ValueTask
+
+Await every `Task` and `ValueTask`, so that no task can fault without anyone knowing. This applies to tests too: an unobserved fault hides a failing test.
+
+**Allowed:**
+
+* `await` the task where it starts, return it so the caller awaits it, or keep it in a local and await it later in the same method, for example with `Task.WhenAll`.
+* Rarely, keep it in a field and await it later, for example in the next call or in `DisposeAsync`. Await the old task before anything overwrites the field.
+* From code that can't await, such as a synchronous callback, call the internal `SafeFireAndForget` extension. It awaits the task and hands any fault to `onException`. Library code passes a handler that takes `Exception`, never the `SafeFireAndForget<TException>` overload: a fault that no handler takes crashes the app. `CommunityToolkit.Maui` and `CommunityToolkit.Maui.MediaElement` each have a copy; another project adds one when it needs it.
+* Skip the `await` only for a task that can't fault or be canceled: `Task.Delay` without a token or with `CancellationToken.None`, `Task.CompletedTask`, `Task.FromResult`, and a `TaskCompletionSource` task that our code completes only with `SetResult` or `TrySetResult`, for example `SpeechRecognizerLifetime.Released` in the Windows `SpeechToTextImplementation`. Every other task must be awaited, also when it loses a `Task.WhenAny`.
+* In a test that proves a method throws before it returns its task, discard the task inside `Assert.Throws`: `Assert.Throws<ArgumentNullException>(() => { _ = LoadAsync(null!); })`. xunit.v3 rejects the form without `_ =`, and `Assert.ThrowsAsync` can't tell a throw at the call from a faulted task. For a `ValueTask`, discard its `AsTask()`.
+
+**Never:**
+
+* Discard a task (`_ = Task.Run(...)`, `_ = LoadAsync()`) or start one that nothing keeps. CS4014 is an error, but a discard hides the task from it, and outside an `async` method it only checks calls to `async` methods of the same project.
+* Pass an `async` lambda where an `Action` is expected, as in `MainThread.BeginInvokeOnMainThread(async () => ...)`: it becomes `async void`. Await the awaitable version instead (`await MainThread.InvokeOnMainThreadAsync(async () => ...)`), or use `SafeFireAndForget`.
+* Use `ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)`: it swallows every fault, also when passed to `SafeFireAndForget`. The one valid use is on a `Task.Delay` with a token, where it replaces a `try`/`catch (OperationCanceledException)`, for example after you cancel a `Task.Delay` that lost a `Task.WhenAny`: `await Task.Delay(delay, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);`. Like `ConfigureAwait(false)`, it doesn't return to the captured context, so code that must stay on the UI thread adds `| ConfigureAwaitOptions.ContinueOnCapturedContext`. Any other use needs a comment that explains in full why every fault of that task is safe to ignore.
+
+**Two exceptions,** only where the code can't await and `SafeFireAndForget` doesn't fit. They are a code smell, so add a comment that says why. Each handles the fault the way a `catch` block would: log, report or rethrow it; ignoring one exception type you expect, such as `OperationCanceledException`, is fine. Reading `Exception` only to mark the fault observed (`_ = task.Exception;`) doesn't handle it.
+
+* After the task has completed, read its `Exception` and handle the fault. Checking `IsFaulted` alone leaves the fault unobserved.
+* A `ContinueWith` whose continuation reads the task's `Exception`, logs or reports it, and can't throw. The task that `ContinueWith` returns then can't fault, so it may be discarded (`_ = task.ContinueWith(...)`).
+
+**Traps:**
+
+* `Task.WhenAny` returns the first task to finish without observing it: await that task too.
+* Await a `ValueTask` exactly once; to use it twice, call `AsTask()` once and keep the `Task`. CA2012 warns about some misuse.
+* `Task.Run(() => speech.DisposeAsync())` returns a `Task<ValueTask>`, and awaiting it doesn't await the `ValueTask`. Write `Task.Run(async () => await speech.DisposeAsync())`.
+* Pass `TaskScheduler.Default` to `ContinueWith` and `Task.Factory.StartNew`, unless the work must run on another scheduler on purpose. Without one, they use the scheduler of whichever task is running at the call, which isn't always the thread pool. CA2008 warns when no scheduler is passed.
+
+e.g.
+
+```csharp
+// Don't - if DisposeAsync faults, nobody knows
+_ = Task.Run(() => speech.DisposeAsync());
+
+// Don't - this awaits the Task<ValueTask>, not the ValueTask, so its fault is lost
+await Task.Run(() => speech.DisposeAsync());
+
+// Do - start it now, await it later
+var disposeTask = Task.Run(async () => await speech.DisposeAsync());
+// ...
+await disposeTask;
+
+// Do - from a synchronous callback that can't await
+LoadImageAsync(source).SafeFireAndForget(static ex => Trace.WriteLine(ex));
+```
+
 ### Enums
 
 * Always use `Unknown` at index 0 for return types that may have a value that is not known
@@ -216,10 +349,13 @@ var duration = playerItem.Duration;
 
 Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
 
+* **A name explains itself.** A developer understands what it is or does from the name alone, without reading its code or XML docs. Reviewers flag a name that needs its code or docs to be understood.
 * **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
   * `GetOrCreate(view, property)`, not `For(view, property)`
   * `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   * A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+  * Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
+  * A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 * **Past tense is only for events.** A method that records that something happened still starts with a verb.
   * `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 * **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -236,12 +372,18 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   * `public bool DidAnimationComplete { get; private set; }`
   * `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   * A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
-* **Events are past-tense verbs** that describe what happened.
-  * `MediaFailed`, `MediaEnded`
+* **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
+  * `ExpandedChanging`, then `ExpandedChanged`
 * **Union types (C# 15) are named like any other type.**
   * Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   * When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
   * Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+* **In public API, read each new name the way an app developer sees it in IntelliSense.**
+  * Expose one fact, not two members whose values always go together or follow from each other: `ExpandedChangingEventArgs.State`, not `OldIsExpanded` and `NewIsExpanded`, which always hold opposite values.
+  * When a `bool` reads well for only one of its values, use an `enum` that names each case: `ExpanderState.Collapsing`, not `IsExpanding == false`.
+  * Members that belong together read the same way: `ExpandingLength` and `CollapsingLength`, not `ExpandingLength` and `CollapseLength`.
+* **A test method's name states the behavior it checks and the result it expects.**
+  * `ControllerThatThrows_EndsInTheNewStateAndReportsTheFault`, not `ControllerExceptionTest`
 
 ### Property Names
 
@@ -290,23 +432,48 @@ if (something is Bucket bucket)
 
 #### Property patterns (non-null checks)
 
-* Avoid the empty property pattern `is { }` (e.g. `x is { } value`) to check for a non-null value and bind it. It reads unclearly and is hard to interpret for a human reviewing the code.
-* Prefer a **type pattern** (`x is Type value`) instead: it both confirms the type and binds the value, and reads clearly.
+* Don't use the empty property pattern `is { }` (e.g. `x is { } value`, or `{ Parent: { } parent }` inside another pattern) to check for a non-null value. It doesn't read well.
+* Use a **type pattern** (`x is Type value`) instead, with the expression's exact type (for a nullable value type `Size?`, `is Size size`): it both confirms the type and binds the value, and reads clearly.
 * For a pure non-null check with no binding, use `is not null` (see [Null checking](#null-checking)).
 
 e.g.
 
 ```csharp
-// Avoid - the empty property pattern is not clear at a glance
+// Don't - the empty property pattern doesn't read well
 if (someColor is { } color && color != Colors.Transparent)
 {
 }
 
-// Prefer - a type pattern reads clearly and binds the value
+// Do - a type pattern reads clearly and binds the value
 if (someColor is Color color && color != Colors.Transparent)
 {
 }
 ```
+
+### Keep view hierarchies flat
+
+Every layout level costs a measure and an arrange pass each time the layout changes, on every platform, and lists pay it for every item. So:
+
+* Don't wrap a view in a `ContentView`, `Grid`, `Border` or `StackLayout` only to clip, animate, pad, color or position it. Set the property on the view itself, or on the layout that already holds it.
+* In a control, put its parts in its own single internal layout, as the Expander does with its Grid: header and content are direct children.
+* When a stock layout can't do it, subclass that layout or give it its own `ILayoutManager`, instead of adding a level.
+* Changing the depth of a shipped control is a behavior change: app code that walks `Parent` sees it. List it in the PR description.
+
+### Culture
+
+Always test Turkish (`tr-TR`), Azerbaijani (`az-Latn-AZ`) and a comma-decimal culture. Turkish case-maps `i`/`I` to `İ`/`ı`, so culture-default casing and comparison corrupt ASCII keywords, and its comma decimal turns `"3.5"` into 35.
+
+* Machine strings (keywords, enum names, binding paths, URLs, generated code, dictionary keys) use `Ordinal`/`OrdinalIgnoreCase`, `ToLowerInvariant`/`ToUpperInvariant`, `CultureInfo.InvariantCulture` and `FormattableString.Invariant`. Only user-visible text uses the current culture.
+* The source generators run in the developer's culture, so everything they emit must be invariant.
+* Every culture-taking API gets tr-TR test cases (xUnit `[InlineData("tr-TR")]`), both with a passed culture and with `CurrentCulture`/`CurrentUICulture` set and restored (`BaseTest` restores both cultures).
+* Before every push that touches strings, numbers or cultures, run the whole unit-test suite once more under Turkish: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release -- --culture tr-TR`, or on macOS and Linux `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release`.
+* See [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md).
+
+### Obsolete APIs
+
+* When you obsolete an API, name its replacement in the `[Obsolete]` message and say that it will be removed in the next .NET major release.
+* Remove `[Obsolete]` APIs only in the .NET major upgrade (for example the move to .NET 12), together with their tests, Sample usage and docs. Never in a minor or patch release.
+* List every removed API under "Breaking changes and release notes" in the PR description.
 
 ### File Scoped Namespaces
 
@@ -351,13 +518,17 @@ Follow the style used by the [.NET Foundation](https://github.com/dotnet/runtime
 
 * We do not use the `private` keyword as it is the default accessibility level in C#.
 * We will **not** use `_` or `s_` as a prefix for internal or private field names
-* We will use `camelCaseFieldName` for naming internal or private fields in both instance and static implementations
+* We will use `camelCaseFieldName` for private and protected fields, both instance and static, and `PascalCaseFieldName` for public and internal fields, constants included
 
 Read and follow our [Pull Request template](https://github.com/CommunityToolkit/Maui/blob/main/.github/PULL_REQUEST_TEMPLATE.md)
 
 ### Proposals
 
 To propose a change or new feature, review the guidance on [Submitting a New Feature](https://github.com/CommunityToolkit/Maui#submitting-a-new-feature).
+
+* A new feature or API change starts as a Discussion; once it's approved, open a Proposal issue with the [feature proposal issue form](.github/ISSUE_TEMPLATE/open-a-new-feature-proposal.yml) and fill in every field, in the form's order. Blank issues are disabled.
+* The form adds the `new` and `proposal` labels and puts the issue on the [CommunityToolkit project board](https://github.com/orgs/CommunityToolkit/projects/12). Keep both.
+* Open a PR only after the Proposal is championed and approved (README, Submitting a New Feature).
 
 #### Non-Starter Topics
 

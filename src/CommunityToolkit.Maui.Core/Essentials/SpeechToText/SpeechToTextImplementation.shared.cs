@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Microsoft.Maui.ApplicationModel;
 
 namespace CommunityToolkit.Maui.Media;
@@ -8,6 +9,7 @@ public sealed partial class SpeechToTextImplementation : ISpeechToText
 	readonly WeakEventManager recognitionResultUpdatedWeakEventManager = new();
 	readonly WeakEventManager recognitionResultCompletedWeakEventManager = new();
 	readonly WeakEventManager speechToTextStateChangedWeakEventManager = new();
+	readonly StreamRecognitionTracker streamRecognitionTracker = new();
 
 	/// <inheritdoc />
 	public event EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> RecognitionResultUpdated
@@ -35,6 +37,11 @@ public sealed partial class SpeechToTextImplementation : ISpeechToText
 	bool IsListeningSessionActive => false;
 #endif
 
+#if !WINDOWS
+	// Only Windows can start a session while CurrentState is Stopped and IsListeningSessionActive is false
+	bool HasUnfinishedListeningSession => false;
+#endif
+
 	/// <inheritdoc/>
 	public Task StartListenAsync(SpeechToTextOptions options, CancellationToken cancellationToken = default)
 	{
@@ -46,6 +53,11 @@ public sealed partial class SpeechToTextImplementation : ISpeechToText
 		async Task StartListenAsyncCore()
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+
+			if (streamRecognitionTracker.IsRecognizingStream)
+			{
+				throw new InvalidOperationException("Listening cannot start while a stream is being recognized");
+			}
 
 			// CurrentState is still Stopped while a session starts (Android: until speech begins; iOS and Mac Catalyst: while the recognition task is starting)
 			if (CurrentState is not SpeechToTextState.Stopped || IsListeningSessionActive)
@@ -69,6 +81,48 @@ public sealed partial class SpeechToTextImplementation : ISpeechToText
 
 	/// <inheritdoc/>
 	public Task StopListenAsync(CancellationToken cancellationToken = default) => InternalStopListeningAsync(cancellationToken);
+
+	/// <inheritdoc/>
+#if ANDROID
+	[SupportedOSPlatform("android33.0")]
+#endif
+	public Task<SpeechToTextResult> RecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken = default)
+	{
+		// Thrown by the call, not faulted into the returned Task: a usage error is not an outcome of the recognition
+		ArgumentNullException.ThrowIfNull(stream);
+		ArgumentNullException.ThrowIfNull(options);
+
+		return RecognizeAsyncCore();
+
+		async Task<SpeechToTextResult> RecognizeAsyncCore()
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			if (CurrentState is not SpeechToTextState.Stopped || IsListeningSessionActive || HasUnfinishedListeningSession)
+			{
+				throw new InvalidOperationException("A stream cannot be recognized while listening");
+			}
+
+			if (!streamRecognitionTracker.TryBegin())
+			{
+				throw new InvalidOperationException("Another stream is already being recognized");
+			}
+
+			try
+			{
+				return await InternalRecognizeAsync(stream, options, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (StreamRecognitionFailure.IsReturnedAsFailedResult(exception, cancellationToken))
+			{
+				// Callers check one place for every outcome of the recognition: the result (ISpeechToText.RecognizeAsync, <returns>)
+				return SpeechToTextResult.Failed(exception);
+			}
+			finally
+			{
+				streamRecognitionTracker.End();
+			}
+		}
+	}
 
 #if !MACCATALYST && !IOS
 	/// <inheritdoc/>

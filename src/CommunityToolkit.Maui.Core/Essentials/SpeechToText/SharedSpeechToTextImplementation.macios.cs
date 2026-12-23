@@ -118,6 +118,9 @@ public sealed partial class SpeechToTextImplementation
 		OnSpeechToTextStateChanged(state);
 	}
 
+	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
+		AppleFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: false, OnRecognitionResultUpdated, cancellationToken);
+
 	Task InternalStopListeningAsync(CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();

@@ -24,6 +24,8 @@ static class NativeAotReflectionRoots
 	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Media.OfflineSpeechToTextImplementation.SpeechRecognitionListener", "CommunityToolkit.Maui.Core")]
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicFields, "CommunityToolkit.Maui.Media.SpeechToTextImplementation.RecognitionPhase", "CommunityToolkit.Maui.Core")]
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicFields, "CommunityToolkit.Maui.Media.OfflineSpeechToTextImplementation.RecognitionPhase", "CommunityToolkit.Maui.Core")]
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields, "CommunityToolkit.Maui.Media.AndroidFileSpeechRecognition", "CommunityToolkit.Maui.Core")]
+	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Media.AndroidFileSpeechRecognition.FileRecognitionListener", "CommunityToolkit.Maui.Core")]
 	internal static void KeepTheReflectedTypes()
 	{
 	}

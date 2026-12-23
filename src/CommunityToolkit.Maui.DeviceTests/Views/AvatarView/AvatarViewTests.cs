@@ -885,7 +885,7 @@ public partial class AvatarViewTests : CommunityToolkitHandlerTestBase
 	// image (ImageSource, the size refresh). An avatar built on the test's thread was therefore written by two threads at once: in a full run
 	// of the app on Android API 36 the image's bindable-property bookkeeping (a HashSet) broke and the UI thread crashed the app
 	// (IndexOutOfRangeException in Element.OnBindablePropertySet). So every test creates and sets up its avatar on the UI thread.
-	Task<AvatarView> CreateAvatarViewAsync(double strokeThickness, Thickness padding, bool withImage, Action<AvatarView>? setUp = null) =>
+	static Task<AvatarView> CreateAvatarViewAsync(double strokeThickness, Thickness padding, bool withImage, Action<AvatarView>? setUp = null) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var avatar = CreateAvatarView(strokeThickness, padding, withImage);

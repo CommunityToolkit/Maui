@@ -227,7 +227,7 @@ public class CameraManagerAppleDeviceTests : CameraHandlerTestBase
 		});
 	}
 
-	async Task<CameraInfo> GetFirstCameraOrSkipAsync()
+	static async Task<CameraInfo> GetFirstCameraOrSkipAsync()
 	{
 		var cameras = await AppleCameraEnvironment.DiscoverCamerasAsync();
 		DeviceTestCapabilities.Require(DeviceTestCapabilities.Camera, cameras.Count > 0, $"Needs a camera ({AppleCameraEnvironment.DescribeCameraAccess()}).");

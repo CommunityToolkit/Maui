@@ -208,14 +208,16 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 	[InlineData("tr-TR", "RGBA(255,0,0,1,5)", 1f, 0f, 0f, 1f)]
 	[InlineData("de-DE", "RGBA(255,0,0,-0,5)", 1f, 0f, 0f, 0f)]
 	[InlineData("tr-TR", "RGBA(255,0,0,-0,5)", 1f, 0f, 0f, 0f)]
-	public void ColorToRgbaStringConverter_ConvertBack_CommaDecimalInput_ParsesAndClampsAlpha(string cultureName, string colorString, float red, float green, float blue, float alpha)
+	[InlineData("de-DE", "RGBA(255,0,0,1.25E-05)", 1f, 0f, 0f, 1.25e-5f)]
+	[InlineData("ar-SA", "RGBA(255,0,0,5E-05)", 1f, 0f, 0f, 5e-5f)]
+	public void ColorToRgbaStringConverter_ConvertBack_PassedCulture_ParsesAndClampsAlpha(string cultureName, string colorString, float red, float green, float blue, float alpha)
 	{
 		var result = new ColorToRgbaStringConverter().ConvertBackTo(colorString, new System.Globalization.CultureInfo(cultureName));
 
 		Assert.Equal(red, result.Red, 2);
 		Assert.Equal(green, result.Green, 2);
 		Assert.Equal(blue, result.Blue, 2);
-		Assert.Equal(alpha, result.Alpha, 2);
+		Assert.Equal(alpha, result.Alpha);
 	}
 
 	[Theory]
@@ -247,20 +249,61 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 	}
 
 	[Theory]
-	[InlineData("tr-TR")]
-	[InlineData("de-DE")]
-	[InlineData("en-US")]
-	public void ColorToRgbaStringConverter_NullCulture_RoundTripsWithCurrentCulture(string cultureName)
+	[InlineData("tr-TR", 0.5f, "RGBA(255,0,0,0.5)")]
+	[InlineData("de-DE", 0.5f, "RGBA(255,0,0,0.5)")]
+	[InlineData("en-US", 0.5f, "RGBA(255,0,0,0.5)")]
+	[InlineData("az-Latn-AZ", 0.5f, "RGBA(255,0,0,0.5)")]
+	[InlineData("sv-SE", 0.5f, "RGBA(255,0,0,0.5)")]
+	[InlineData("ar-SA", 0.5f, "RGBA(255,0,0,0.5)")]
+	[InlineData("en-US", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("en-US", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("de-DE", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("de-DE", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("tr-TR", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("tr-TR", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("az-Latn-AZ", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("az-Latn-AZ", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("sv-SE", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("sv-SE", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	[InlineData("ar-SA", 1.25e-5f, "RGBA(255,0,0,1.25E-05)")]
+	[InlineData("ar-SA", 5e-5f, "RGBA(255,0,0,5E-05)")]
+	public void ColorToRgbaStringConverter_NullCulture_WritesInvariantAndRoundTrips(string cultureName, float alpha, string expectedText)
 	{
-		Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo(cultureName);
+		var currentCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
+		System.Globalization.CultureInfo.CurrentCulture = currentCulture;
+		System.Globalization.CultureInfo.CurrentUICulture = currentCulture;
 		var converter = new ColorToRgbaStringConverter();
-		var color = new Color(1f, 0f, 0f, 0.5f);
+		var color = new Color(1f, 0f, 0f, alpha);
 
 		var colorString = converter.ConvertFrom(color, null);
 		var result = converter.ConvertBackTo(colorString, null);
 
+		Assert.Equal(expectedText, colorString);
 		AssertColorComparison(color, result);
-		Assert.Equal(color.Alpha, result.Alpha, 2);
+		Assert.Equal(alpha, result.Alpha);
+	}
+
+	[Theory]
+	[InlineData("de-DE", 0.5f)]
+	[InlineData("tr-TR", 0.5f)]
+	[InlineData("de-DE", 1.25e-5f)]
+	[InlineData("ar-SA", 1.25e-5f)]
+	[InlineData("sv-SE", 1.25e-5f)]
+	public void ColorToRgbaStringConverter_NullCulture_ConvertsBackWhatV17WroteInCurrentCulture(string cultureName, float alpha)
+	{
+		var currentCulture = System.Globalization.CultureInfo.GetCultureInfo(cultureName);
+		System.Globalization.CultureInfo.CurrentCulture = currentCulture;
+		System.Globalization.CultureInfo.CurrentUICulture = currentCulture;
+		var converter = new ColorToRgbaStringConverter();
+		var stringWrittenByV17 = $"RGBA(255,0,0,{alpha.ToString(currentCulture)})";
+
+		var resultConvertBackTo = converter.ConvertBackTo(stringWrittenByV17, null);
+		var resultConvertBack = ((ICommunityToolkitValueConverter)converter).ConvertBack(stringWrittenByV17, typeof(Color), null, null) as Color;
+
+		AssertColorComparison(new Color(1f, 0f, 0f), resultConvertBackTo);
+		Assert.Equal(alpha, resultConvertBackTo.Alpha);
+		AssertColorComparison(new Color(1f, 0f, 0f), resultConvertBack);
+		Assert.Equal(alpha, resultConvertBack?.Alpha ?? float.NaN);
 	}
 
 	static void AssertColorComparison(Color expectedResult, Color? result)
@@ -271,5 +314,37 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 		Assert.Equal(expectedResult.Red, result.Red, precision);
 		Assert.Equal(expectedResult.Green, result.Green, precision);
 		Assert.Equal(expectedResult.Blue, result.Blue, precision);
+	}
+
+	[CulturedTheory(cultures: ["en-US", "de-DE", "tr-TR", "ar-SA"])]
+	[MemberData(nameof(ValidInputData))]
+	public void ColorToRgbaStringConverter_ValidInput_NullCulture_IgnoresCurrentCulture(float red, float green, float blue, float alpha, string expectedResult)
+	{
+		var converter = new ColorToRgbaStringConverter();
+		var color = new Color(red, green, blue, alpha);
+
+		var resultConvert = ((ICommunityToolkitValueConverter)converter).Convert(color, typeof(string), null, null);
+
+		Assert.Equal(expectedResult, resultConvert);
+		Assert.Equal(expectedResult, converter.ConvertFrom(color));
+		Assert.Equal(expectedResult, converter.ConvertFrom(color, null));
+	}
+
+	[Theory]
+	[InlineData("en-US")]
+	[InlineData("tr-TR")]
+	[InlineData("de-DE")]
+	public void ColorToRgbaStringConverter_InvariantCulture_UsesDocumentedFormat(string currentCultureName)
+	{
+		var currentCulture = System.Globalization.CultureInfo.GetCultureInfo(currentCultureName);
+		System.Globalization.CultureInfo.CurrentCulture = currentCulture;
+		System.Globalization.CultureInfo.CurrentUICulture = currentCulture;
+		var converter = new ColorToRgbaStringConverter();
+		var color = Colors.Red.WithAlpha(0.5f);
+
+		var resultConvert = ((ICommunityToolkitValueConverter)converter).Convert(color, typeof(string), null, System.Globalization.CultureInfo.InvariantCulture);
+
+		Assert.Equal("RGBA(255,0,0,0.5)", resultConvert);
+		Assert.Equal("RGBA(255,0,0,0.5)", converter.ConvertFrom(color, System.Globalization.CultureInfo.InvariantCulture));
 	}
 }

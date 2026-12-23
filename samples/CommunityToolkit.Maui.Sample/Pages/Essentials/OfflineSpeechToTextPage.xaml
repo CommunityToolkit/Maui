@@ -40,6 +40,11 @@
                 HorizontalTextAlignment="Center"
                 MinimumHeightRequest="100" />
 
+            <Button
+                Text="Recognize an Audio File"
+                Command="{Binding RecognizeFileCommand}"
+                HorizontalOptions="Center" />
+
             <Border
                 StrokeThickness="2"
                 Stroke="#808080"

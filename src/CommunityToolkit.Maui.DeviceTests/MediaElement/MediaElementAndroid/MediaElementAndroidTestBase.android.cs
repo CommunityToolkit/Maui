@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Android.App;
 using Android.Content;
@@ -54,6 +55,10 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	bool usesForegroundService;
 	// Only hosting or disconnecting an element can start the service and post again, so both reset this.
 	bool isTheNotificationRateSettled;
+
+	// The manager logs artwork that it cannot load as a warning, which is how the failure branch becomes observable
+	protected void SetupProbeBuilder(CapturingLoggerFactory loggerFactory) =>
+		SetupProbeBuilder(configureBuilder: builder => builder.Services.AddSingleton<ILoggerFactory>(loggerFactory));
 
 	protected void SetupProbeBuilder(bool isAndroidForegroundServiceEnabled = false, Action<MediaElementOptions>? configureMediaElementOptions = null, Action<MauiAppBuilder>? configureBuilder = null)
 	{
@@ -124,7 +129,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		isTheNotificationRateSettled = true;
 	}
 
-	/// <summary>Creates the element on the UI thread: setting its Source off that thread would create its status timer there.</summary>
+	/// <summary>Creates the element on the UI thread, which its properties belong to.</summary>
 	protected static Task<MediaElement> CreateMediaElementAsync(Action<MediaElement>? configure = null) =>
 		CreateMediaElementAsync(() => new MediaElement { WidthRequest = 200, HeightRequest = 100 }, configure);
 
@@ -141,8 +146,8 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		InvokeOnMainThreadAsync(() => mediaElement.Handler?.DisconnectHandler());
 
 	/// <summary>
-	/// For an element that is used without HostAsync/WithHandlerAsync: setting a Source starts its 200 ms status timer, which would otherwise
-	/// tick for the rest of the run.
+	/// For an element that is used without HostAsync/WithHandlerAsync: its handler is disconnected and the element is disposed when the
+	/// test ends, also when the test fails.
 	/// </summary>
 	protected void DisposeWhenTheTestEnds(MediaElement mediaElement) => hostedElements.Add(mediaElement);
 
@@ -222,13 +227,42 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		return output.ToArray();
 	}
 
-	protected async Task<string> CopyAssetToCacheAsync(string asset)
+	protected async Task<string> CopyAssetToCacheAsync(string asset, string? fileNamePrefix = null) =>
+		await WriteToCacheAsync(await ReadAssetAsync(asset), Path.GetFileName(asset), fileNamePrefix);
+
+	protected async Task<string> WriteToCacheAsync(byte[] content, string fileName, string? fileNamePrefix = null)
 	{
-		var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}_{Path.GetFileName(asset)}");
-		await File.WriteAllBytesAsync(path, await ReadAssetAsync(asset));
+		var path = Path.Combine(FileSystem.CacheDirectory, $"{fileNamePrefix ?? Guid.NewGuid().ToString("N")}_{fileName}");
+		await File.WriteAllBytesAsync(path, content);
 		temporaryFiles.Add(path);
 		return path;
 	}
+
+	protected const string unableToLoadArtwork = "Unable to load the metadata artwork";
+
+	protected static string[] GetArtworkWarnings(CapturingLoggerFactory log) =>
+		[.. log.Entries.Where(entry => entry is { Level: LogLevel.Warning, Category: nameof(MediaManager) }).Select(entry => entry.Message)];
+
+	protected static string[] GetOpenFileTargets() =>
+		Directory.GetFiles("/proc/self/fd")
+			.Select(descriptor =>
+			{
+				try
+				{
+					return new FileInfo(descriptor).LinkTarget;
+				}
+				catch (IOException)
+				{
+					// The descriptor was closed while the directory was read.
+					return null;
+				}
+			})
+			.OfType<string>()
+			.ToArray();
+
+	protected static byte[] GetArtwork(MediaElement mediaElement) =>
+		GetPlayer(mediaElement).CurrentMediaItem!.MediaMetadata!.ArtworkData?.ToArray() ?? [];
+
 
 	/// <summary>
 	/// Names the survivors itself because AssertionExtensions.WaitForGC describes a survivor with its ToString(), which throws
@@ -239,6 +273,21 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		var collected = await AssertionExtensions.WaitForCollect(references.Select(reference => reference.Reference).ToArray());
 
 		Assert.True(collected, $"Still alive after the forced collections: {string.Join(", ", references.Where(reference => reference.Reference.IsAlive).Select(reference => reference.Name))}.");
+	}
+
+	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected
+	// about 1.9 s after their removal, whether or not they had been in full screen, and the shared collection loop gives up before that. The
+	// window listener was collected after about 150 ms. A listener the window still referenced would keep the view alive as long as the window.
+	protected static async Task AssertCollectedWithinAsync(TimeSpan timeout, params (string Name, WeakReference Reference)[] references)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		while (stopwatch.Elapsed < timeout && references.Any(reference => reference.Reference.IsAlive))
+		{
+			await AssertionExtensions.Collect();
+			await Task.Delay(100);
+		}
+
+		await AssertCollectedAsync(references);
 	}
 
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeout = waitTimeout) =>
@@ -260,6 +309,12 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	}
 
 	static string? GetNotificationExtra(Notification? notification, string key) => notification?.Extras?.GetCharSequence(key)?.ToString();
+
+	// IsPlaying, because media that ends reports its end position even when the position never followed the playback. The media has to loop, so that
+	// a stalled UI thread cannot let the short tone end before the wait is met.
+	protected static Task WaitUntilPlayingPositionPassesAsync(MediaElement mediaElement, TimeSpan position) =>
+		WaitUntilAsync(() => GetPlayer(mediaElement).IsPlaying && mediaElement.Position > position,
+			() => FormattableString.Invariant($"MediaElement.Position did not pass {position} while the media played: it is {mediaElement.Position} ({DescribePlayback(mediaElement)})."));
 
 	protected static Task WaitForStateAsync(MediaElement mediaElement, MediaElementState state, int timeout = waitTimeout) =>
 		WaitUntilAsync(() => mediaElement.CurrentState == state, $"The MediaElement never reached {state}.", timeout);
@@ -290,6 +345,24 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		}
 	}
 
+	// Player.STATE_IDLE, STATE_BUFFERING, STATE_READY and STATE_ENDED, as MediaManager names them
+	protected static string DescribePlaybackState(int playbackState)
+	{
+		const int idleState = 1;
+		const int bufferingState = 2;
+		const int readyState = 3;
+		const int endedState = 4;
+
+		return playbackState switch
+		{
+			idleState => "idle",
+			bufferingState => "buffering",
+			readyState => "ready",
+			endedState => "ended",
+			var other => other.ToString(System.Globalization.CultureInfo.InvariantCulture),
+		};
+	}
+
 	/// <summary>
 	/// The state of the player, for a failure message. MediaManager reports the duration only once the player is ready, and a source without
 	/// audio is ready only once the video decoder has produced a frame: a decoder that never does (the emulator's goldfish decoder on some
@@ -302,27 +375,14 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 			return "the element has no handler";
 		}
 
-		// Player.STATE_IDLE, STATE_BUFFERING, STATE_READY and STATE_ENDED, as MediaManager names them
-		const int idleState = 1;
-		const int bufferingState = 2;
-		const int readyState = 3;
-		const int endedState = 4;
-
 		try
 		{
 			var player = GetPlayer(mediaElement);
-			var playbackState = player.PlaybackState switch
-			{
-				idleState => "idle",
-				bufferingState => "buffering",
-				readyState => "ready",
-				endedState => "ended",
-				var other => other.ToString(System.Globalization.CultureInfo.InvariantCulture),
-			};
+			var playbackState = DescribePlaybackState(player.PlaybackState);
 			var description = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"player {playbackState}, position {player.CurrentPosition} ms, MediaElement {mediaElement.CurrentState}");
 
 			// The video renderer knows the format of its input once a decoder has been set up, and the size of its output from the first frame.
-			if (player.PlaybackState == bufferingState && player.VideoFormat is { } videoFormat && player.VideoSize is not { Width: > 0 })
+			if (player.PlaybackState == AndroidX.Media3.Common.BasePlayer.InterfaceConsts.StateBuffering && player.VideoFormat is AndroidX.Media3.Common.Format videoFormat && player.VideoSize is not { Width: > 0 })
 			{
 				return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{description}; the video decoder never produced a frame: its input is {videoFormat.SampleMimeType} {videoFormat.Width}x{videoFormat.Height} and its output has no size yet");
 			}
@@ -359,7 +419,6 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 					// Already released by the test itself.
 				}
 
-				// The status timer that setting a Source started would otherwise tick (and keep the element alive) for the rest of the run.
 				await InvokeOnMainThreadAsync(() => mediaElement.Dispose());
 			}
 
@@ -492,6 +551,7 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 {
 	readonly object gate = new();
 	readonly List<(LogLevel Level, string Category, string Message)> entries = [];
+	readonly List<Exception?> exceptions = [];
 
 	public IReadOnlyList<(LogLevel Level, string Category, string Message)> Entries
 	{
@@ -500,6 +560,20 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 			lock (gate)
 			{
 				return entries.ToArray();
+			}
+		}
+	}
+
+	public IReadOnlyList<string> Messages => [.. Entries.Select(entry => entry.Message)];
+
+	/// <summary>The exception of each entry of <see cref="Entries"/>, at the same index.</summary>
+	public IReadOnlyList<Exception?> Exceptions
+	{
+		get
+		{
+			lock (gate)
+			{
+				return exceptions.ToArray();
 			}
 		}
 	}
@@ -525,6 +599,7 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 			lock (factory.gate)
 			{
 				factory.entries.Add((logLevel, category, formatter(state, exception)));
+				factory.exceptions.Add(exception);
 			}
 		}
 	}

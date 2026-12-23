@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 using CommunityToolkit.Maui.Media;
 using Windows.Globalization;
 using Windows.Media.SpeechRecognition;
@@ -249,6 +250,75 @@ public sealed partial class SpeechToTextTests
 		Assert.Empty(events.Entries);
 
 		await speech.DisposeAsync();
+	}
+
+	// An idle recognizer reports the state Stopped, so the shared check lets a stream through while a start compiles its constraints and opens the
+	// session. The recognizer is stored before the first await, so the Windows check must refuse the stream from then on.
+	[Fact]
+	public async Task RecognizeAsyncFaultsWithInvalidOperationExceptionWhileTheStartCompilesTheConstraints()
+	{
+		using var probe = await CreateIdleRecognizerOrSkipAsync();
+		SetupBuilder();
+
+		await RunUntilTheStartStillCompilesAsync(async speech =>
+		{
+			using var stream = new MemoryStream([1, 2, 3]);
+
+			var (startTask, recognitionTask, wasRecognitionFaultedAtOnce) = await InvokeOnMainThreadAsync(async () =>
+			{
+				var pendingStartTask = speech.StartListenAsync(DefaultOptions);
+				AssertTheStartStillCompiles(pendingStartTask, "start");
+
+				var pendingRecognitionTask = speech.RecognizeAsync(stream, DefaultOptions);
+				var isFaultedAtOnce = pendingRecognitionTask.IsFaulted;
+
+				await speech.StopListenAsync();
+
+				return (pendingStartTask, pendingRecognitionTask, isFaultedAtOnce);
+			});
+
+			var startException = await Record.ExceptionAsync(() => startTask.WaitAsync(TimeSpan.FromSeconds(30)));
+			var recognitionException = await Record.ExceptionAsync(() => recognitionTask.WaitAsync(TimeSpan.FromSeconds(30)));
+
+			Assert.Null(startException);
+			Assert.IsType<InvalidOperationException>(recognitionException);
+			Assert.True(wasRecognitionFaultedAtOnce, "The refusal must come from the call, before any recognition work starts.");
+			Assert.Null(GetRecognizer(speech));
+
+			await speech.DisposeAsync();
+		});
+	}
+
+	// OnCompleted takes WinRT event arguments that have no public constructor, so the test sets the flag that OnCompleted sets and the write in
+	// OnCompleted itself is checked by reading the code. A session that ended by itself keeps its recognizer until the next start or stop.
+	[Fact]
+	public async Task RecognizeAsyncIsNotBlockedByASessionThatCompleted()
+	{
+		var speech = CreateSpeech();
+		SkipUnlessSystemSpeechHasAnEnglishRecognizer();
+		var recognizer = await CreateIdleRecognizerOrSkipAsync();
+		SpeechInternals.SetField(speech, "speechRecognizer", recognizer);
+		SpeechInternals.SetField(speech, "didListeningSessionComplete", true);
+		using var stream = new MemoryStream(Encoding.UTF8.GetBytes("This is text, not audio."));
+
+		var result = await speech.RecognizeAsync(stream, DefaultOptions);
+
+		Assert.False(result.IsSuccessful);
+		Assert.IsType<NotSupportedException>(result.Exception);
+
+		await speech.DisposeAsync();
+	}
+
+	static void SkipUnlessSystemSpeechHasAnEnglishRecognizer()
+	{
+		try
+		{
+			using var engine = new System.Speech.Recognition.SpeechRecognitionEngine(EnglishUnitedStates);
+		}
+		catch (Exception exception)
+		{
+			throw new SkipException($"Needs a System.Speech recognizer for en-US (a Windows desktop recognizer; the speech language packs in Settings are not used by System.Speech) ({exception.GetType().Name}: {exception.Message}).");
+		}
 	}
 
 	// StartListenAsync runs synchronously until Initialize waits for CompileConstraintsAsync, and the stop releases an idle recognizer without
