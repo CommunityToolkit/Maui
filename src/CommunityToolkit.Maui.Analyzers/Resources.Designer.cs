@@ -113,5 +113,32 @@ namespace CommunityToolkit.Maui.Analyzers {
                 return ResourceManager.GetString("CancellationTokenPassedAsPopupResultDescription", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to RangeSlider Minimum is greater than Maximum.
+        /// </summary>
+        internal static string RangeSliderMinimumAboveMaximumTitle {
+            get {
+                return ResourceManager.GetString("RangeSliderMinimumAboveMaximumTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to RangeSlider Minimum ({0}) is greater than Maximum ({1}), so the user can&apos;t move the thumbs. Swap the two values. To show the highest value on the left, also set FlowDirection to RightToLeft..
+        /// </summary>
+        internal static string RangeSliderMinimumAboveMaximumMessageFormat {
+            get {
+                return ResourceManager.GetString("RangeSliderMinimumAboveMaximumMessageFormat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to RangeSlider has no high-to-low ranges. While Minimum is greater than Maximum, the thumbs stay at the ends of the track and the user can&apos;t move them. Set Minimum to the lower number. To show the highest value on the left, set FlowDirection to RightToLeft..
+        /// </summary>
+        internal static string RangeSliderMinimumAboveMaximumDescription {
+            get {
+                return ResourceManager.GetString("RangeSliderMinimumAboveMaximumDescription", resourceCulture);
+            }
+        }
     }
 }

@@ -32,4 +32,21 @@ public static partial class CSharpAnalyzerVerifier<TAnalyzer>
 		test.ExpectedDiagnostics.AddRange(expected);
 		await test.RunAsync(TestContext.Current.CancellationToken);
 	}
+
+	/// <summary>Verifies a source file together with files that the build passes to analyzers, such as XAML.</summary>
+	public static async Task VerifyAnalyzerAsync(string source, Type[] assembliesUnderTest, IReadOnlyList<(string FileName, string Content)> additionalFiles, params IReadOnlyList<DiagnosticResult> expected)
+	{
+		var test = new Test(assembliesUnderTest)
+		{
+			TestCode = source,
+		};
+
+		foreach (var (fileName, content) in additionalFiles)
+		{
+			test.TestState.AdditionalFiles.Add((fileName, content));
+		}
+
+		test.ExpectedDiagnostics.AddRange(expected);
+		await test.RunAsync(TestContext.Current.CancellationToken);
+	}
 }
