@@ -958,8 +958,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	static DragEventCounter CountDragEvents(RangeSlider view)
 	{
 		var counter = new DragEventCounter();
-		view.DragStarted += counter.OnDragStarted;
-		view.DragCompleted += counter.OnDragCompleted;
+		view.DragStarted += (_, _) => counter.Started++;
+		view.DragCompleted += (_, _) => counter.Completed++;
 
 		return counter;
 	}
@@ -1040,16 +1040,11 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		}
 	}
 
-	// Its own methods handle the events: RangeSlider holds subscribers weakly, so nothing would keep a lambda's closure alive
 	sealed class DragEventCounter
 	{
-		public int Started { get; private set; }
+		public int Started { get; set; }
 
-		public int Completed { get; private set; }
-
-		public void OnDragStarted(object? sender, EventArgs e) => Started++;
-
-		public void OnDragCompleted(object? sender, EventArgs e) => Completed++;
+		public int Completed { get; set; }
 	}
 
 	sealed class TraceRecorder : TraceListener
