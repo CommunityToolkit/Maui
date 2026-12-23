@@ -123,8 +123,11 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 		await StaysTrueAsync(() => mediaElement.CurrentState is not MediaElementState.Paused, "The covered page paused the audio.");
 	});
 
-	[Fact]
-	public Task PushedShellPagePausesTheVideoAndLeavesFullScreen()
+	// .NET MAUI doesn't always raise NavigatedFrom when an app sets CurrentItem
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CoveringOrHidingAShellPagePausesTheVideoAndLeavesFullScreen(bool isCurrentItemSetByTheApp)
 	{
 		// Arrange
 		SetupMediaElementBuilder();
@@ -140,7 +143,14 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 				GetFullscreenButton(mediaElement).PerformClick();
 
 				// Act
-				await shell.Navigation.PushAsync(new ContentPage(), false);
+				if (isCurrentItemSetByTheApp)
+				{
+					shell.CurrentItem = shell.Items[1];
+				}
+				else
+				{
+					await shell.Navigation.PushAsync(new ContentPage(), false);
+				}
 
 				// Assert
 				await AssertEventuallyAsync(() => mediaElement is { CurrentState: MediaElementState.Paused, FullScreenState: MediaElementScreenState.Default }, "The video did not pause or leave full screen.");

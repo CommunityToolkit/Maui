@@ -21,13 +21,17 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	{
 		Push,
 		PushModal,
-		SwitchTab
+		SwitchTab,
+
+		// Unlike GoToAsync, .NET MAUI doesn't always raise NavigatedFrom for it
+		SetCurrentItem
 	}
 
 	[Theory]
 	[InlineData(Navigation.Push)]
 	[InlineData(Navigation.PushModal)]
 	[InlineData(Navigation.SwitchTab)]
+	[InlineData(Navigation.SetCurrentItem)]
 	public Task CoveringOrHidingThePagePausesTheVideoAndLeavesFullScreen(Navigation navigation) => RunWithPlayingVideoAsync(async (window, shell, mediaElement) =>
 	{
 		// Arrange
@@ -224,6 +228,12 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 
 	static async Task NavigateAsync(Shell shell, Navigation navigation)
 	{
+		if (navigation is Navigation.SetCurrentItem)
+		{
+			shell.CurrentItem = shell.Items[1];
+			return;
+		}
+
 		var page = new ContentPage { Content = new Label { Text = "Another page" } };
 
 		await (navigation switch
@@ -234,12 +244,21 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		});
 	}
 
-	static Task NavigateBackAsync(Shell shell, Navigation navigation) => navigation switch
+	static async Task NavigateBackAsync(Shell shell, Navigation navigation)
 	{
-		Navigation.Push => shell.Navigation.PopAsync(false),
-		Navigation.PushModal => shell.Navigation.PopModalAsync(false),
-		_ => shell.GoToAsync("//first", false)
-	};
+		if (navigation is Navigation.SetCurrentItem)
+		{
+			shell.CurrentItem = shell.Items[0];
+			return;
+		}
+
+		await (navigation switch
+		{
+			Navigation.Push => shell.Navigation.PopAsync(false),
+			Navigation.PushModal => shell.Navigation.PopModalAsync(false),
+			_ => shell.GoToAsync("//first", false)
+		});
+	}
 
 	static async Task PressFullScreenButtonAsync(MediaElement mediaElement)
 	{

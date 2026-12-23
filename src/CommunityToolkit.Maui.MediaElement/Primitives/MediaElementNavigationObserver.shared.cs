@@ -16,6 +16,7 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 	readonly List<Page> observedPages = [];
 	readonly HashSet<Page> coveredOrHiddenPages = [];
 
+	Shell? observedShell;
 	bool shouldPauseWhenVideoStarts;
 	bool isPopHandled;
 
@@ -55,6 +56,8 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 			ForgetNavigationWhenPageIsShown();
 		}
 
+		UpdateObservedShell();
+
 		// MAUI raises no NavigatedFrom on a covered page that is removed: Navigation.RemovePage, or a page between the top page and the root of PopToRootAsync
 		if (IsPagePopped)
 		{
@@ -83,6 +86,30 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		// Always dispatched: MAUI calls the OnAppearing() override of a page, where apps start media, before it raises Appearing. Windows also reports
 		// the size and the states of a video on a worker thread. The next state can replace this one before the dispatch runs.
 		mediaElement.Dispatcher.Dispatch(() => PauseVideoThatStarts(state));
+	}
+
+	static bool IsSelectedInShell(Page page)
+	{
+		Element element = page;
+		while (element is not Shell && element.Parent is Element parent)
+		{
+			var isSelected = (parent, element) switch
+			{
+				(ShellSection section, ShellContent content) => ReferenceEquals(section.CurrentItem, content),
+				(ShellItem item, ShellSection section) => ReferenceEquals(item.CurrentItem, section),
+				(Shell shell, ShellItem item) => ReferenceEquals(shell.CurrentItem, item),
+				_ => true
+			};
+
+			if (!isSelected)
+			{
+				return false;
+			}
+
+			element = parent;
+		}
+
+		return true;
 	}
 
 	static bool IsToolkitPopup(Page? page)
@@ -118,6 +145,48 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		return pages;
 	}
 
+	void UpdateObservedShell()
+	{
+		var containingPage = observedPages.FirstOrDefault();
+		Shell? shell = null;
+		containingPage?.TryFindParent(out shell);
+
+		if (ReferenceEquals(shell, observedShell))
+		{
+			return;
+		}
+
+		observedShell?.Navigated -= OnShellNavigated;
+		shell?.Navigated += OnShellNavigated;
+
+		// When an app sets CurrentItem, Shell can remove a page that it created from the app's services without raising NavigatedFrom on it
+		if (observedShell is not null && containingPage is { Parent: null, Window: null })
+		{
+			coveredOrHiddenPages.Add(containingPage);
+		}
+
+		observedShell = shell;
+	}
+
+	// MAUI raises NavigatedFrom on the hidden page when the user switches or the app calls GoToAsync, but not always when the app sets
+	// Shell.CurrentItem, and never when it sets the CurrentItem of a TabBar. A page pushed inside a tab doesn't even get Disappearing then.
+	void OnShellNavigated(object? sender, ShellNavigatedEventArgs e)
+	{
+		if (observedPages is not [Page containingPage, ..])
+		{
+			return;
+		}
+
+		if (ReferenceEquals(observedShell?.CurrentPage, containingPage))
+		{
+			OnPageShown(containingPage, e);
+		}
+		else if (!IsSelectedInShell(containingPage))
+		{
+			OnPageCoveredOrHidden(containingPage);
+		}
+	}
+
 	void OnPageNavigatedFrom(object? sender, NavigatedFromEventArgs e)
 	{
 		// Shell also raises NavigatedFrom on the page that stays on top when a page below it is inserted or removed
@@ -126,8 +195,16 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 			return;
 		}
 
-		coveredOrHiddenPages.Add(page);
-		ApplyNavigation();
+		OnPageCoveredOrHidden(page);
+	}
+
+	void OnPageCoveredOrHidden(Page page)
+	{
+		// Shell raises Navigated and then NavigatedFrom for the same switch
+		if (coveredOrHiddenPages.Add(page) || IsPagePopped)
+		{
+			ApplyNavigation();
+		}
 	}
 
 	void OnPageShown(object? sender, EventArgs e)

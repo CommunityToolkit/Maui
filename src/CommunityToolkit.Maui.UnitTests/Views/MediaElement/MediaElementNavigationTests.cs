@@ -8,6 +8,13 @@ namespace CommunityToolkit.Maui.UnitTests.Views;
 
 public class MediaElementNavigationTests : BaseViewTest
 {
+	public enum ShellLevel
+	{
+		Item,
+		Section,
+		Content
+	}
+
 	static Window AppWindow => Application.Current?.Windows[0] ?? throw new InvalidOperationException("Unable to locate Window");
 
 	[Theory]
@@ -132,6 +139,86 @@ public class MediaElementNavigationTests : BaseViewTest
 		Assert.NotSame(player.Page, shell.CurrentPage);
 		Assert.Equal(expectedPauseCount, player.PauseCount);
 		Assert.Equal(0, player.StopCount);
+	}
+
+	// MAUI doesn't always raise NavigatedFrom when an app sets CurrentItem
+	[Theory]
+	[InlineData(ShellLevel.Item, false)]
+	[InlineData(ShellLevel.Item, true)]
+	[InlineData(ShellLevel.Section, false)]
+	[InlineData(ShellLevel.Section, true)]
+	[InlineData(ShellLevel.Content, false)]
+	public async Task CurrentItemSetByTheApp_PausesVideoEachTimeItsPageIsHidden(ShellLevel level, bool isPagePushed)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		var shell = CreateShellWithEveryLevel(isPagePushed ? new ContentPage() : player.Page);
+		if (isPagePushed)
+		{
+			await shell.Navigation.PushAsync(player.Page, false);
+		}
+
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+
+		// Act
+		SetCurrentItem(shell, level, index: 1);
+
+		// Assert
+		Assert.NotSame(player.Page, shell.CurrentPage);
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(1, player.ReturnToPageCount);
+
+		// Act
+		SetCurrentItem(shell, level, index: 0);
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		Assert.Same(player.Page, shell.CurrentPage);
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.PlayCount);
+
+		// Act
+		SetCurrentItem(shell, level, index: 1);
+
+		// Assert
+		Assert.Equal(2, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Theory]
+	[InlineData(ShellLevel.Item)]
+	[InlineData(ShellLevel.Section)]
+	[InlineData(ShellLevel.Content)]
+	public void CurrentItemSetByTheApp_KeepsAudioPlaying(ShellLevel level)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		var shell = CreateShellWithEveryLevel(player.Page);
+
+		// Act
+		SetCurrentItem(shell, level, index: 1);
+
+		// Assert
+		Assert.NotSame(player.Page, shell.CurrentPage);
+		player.AssertUntouched();
+	}
+
+	[Fact]
+	public void CurrentItemSetByTheApp_WhenPausingIsOff_OnlyLeavesFullScreen()
+	{
+		// Arrange
+		new MediaElementOptions().SetShouldPauseOnNavigation(false);
+		var player = new PlayerProbe(hasVideo: true);
+		var shell = CreateShellWithEveryLevel(player.Page);
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+
+		// Act
+		SetCurrentItem(shell, ShellLevel.Section, index: 1);
+
+		// Assert
+		Assert.Equal(0, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+		Assert.Equal(1, player.ReturnToPageCount);
 	}
 
 	[Fact]
@@ -350,6 +437,45 @@ public class MediaElementNavigationTests : BaseViewTest
 
 		// Assert
 		Assert.Equal(1, player.StopCount);
+		Assert.Equal(0, player.PauseCount);
+	}
+
+	// A known limit, documented on SetShouldPauseOnNavigation: Shell takes a page that the service provider created out of the window when another
+	// flyout item is chosen, so it can't be told from a popped page
+	[Theory]
+	[InlineData(true, false, 1)]
+	[InlineData(true, true, 1)]
+	[InlineData(false, false, 0)]
+	[InlineData(false, true, 0)]
+	public async Task FlyoutItemSwitch_StopsAudioOnlyOfAPageCreatedByTheServiceProvider(bool isPageRegistered, bool isSetByTheApp, int expectedStopCount)
+	{
+		// Arrange
+		var services = new ServiceCollection();
+		if (isPageRegistered)
+		{
+			services.AddSingleton<RadioPage>();
+		}
+
+		var radioContent = new ShellContent { Route = "radio", ContentTemplate = new DataTemplate(typeof(RadioPage)) };
+		var otherItem = new FlyoutItem { Items = { new ShellContent { Route = "other", Content = new ContentPage() } } };
+		var shell = new Shell { Items = { new FlyoutItem { Items = { radioContent } }, otherItem } };
+		CreateViewHandler<MockPageHandler>(shell).SetMauiContext(new MauiContext(services.BuildServiceProvider()));
+		AppWindow.Page = shell;
+		var radioPage = Assert.IsType<RadioPage>(((IShellContentController)radioContent).GetOrCreateContent());
+		var player = new PlayerProbe(hasVideo: false, radioPage);
+
+		// Act
+		if (isSetByTheApp)
+		{
+			shell.CurrentItem = otherItem;
+		}
+		else
+		{
+			await ((IShellController)shell).OnFlyoutItemSelectedAsync(otherItem);
+		}
+
+		// Assert
+		Assert.Equal(expectedStopCount, player.StopCount);
 		Assert.Equal(0, player.PauseCount);
 	}
 
@@ -732,12 +858,14 @@ public class MediaElementNavigationTests : BaseViewTest
 		player.AssertUntouched();
 	}
 
-	[Fact]
-	public async Task MediaElementRemovedFromItsPage_IsNotKeptAliveByThePage()
+	[Theory]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task MediaElementRemovedFromItsPage_IsNotKeptAliveByThePage(RootPageType rootPageType)
 	{
 		// Arrange
 		var page = new ContentPage();
-		AppWindow.Page = CreateNavigationPage(page);
+		ShowAsRoot(page, rootPageType);
 		var mediaElementReference = AddAndRemoveMediaElement(page);
 
 		// Act
@@ -802,12 +930,52 @@ public class MediaElementNavigationTests : BaseViewTest
 		return shell;
 	}
 
+	static Shell CreateShellWithEveryLevel(ContentPage firstPage)
+	{
+		var firstTab = new Tab
+		{
+			Items =
+			{
+				new ShellContent { Route = "firstContent", Content = firstPage },
+				new ShellContent { Route = "otherContent", Content = new ContentPage() }
+			}
+		};
+		var otherTab = new Tab { Items = { new ShellContent { Route = "otherTab", Content = new ContentPage() } } };
+		var otherItem = new FlyoutItem { Items = { new ShellContent { Route = "otherItem", Content = new ContentPage() } } };
+
+		var shell = new Shell { Items = { new TabBar { Items = { firstTab, otherTab } }, otherItem } };
+		AppWindow.Page = shell;
+		return shell;
+	}
+
+	static void SetCurrentItem(Shell shell, ShellLevel level, int index)
+	{
+		var tabBar = shell.Items[0];
+
+		switch (level)
+		{
+			case ShellLevel.Item:
+				shell.CurrentItem = shell.Items[index];
+				break;
+
+			case ShellLevel.Section:
+				tabBar.CurrentItem = tabBar.Items[index];
+				break;
+
+			default:
+				tabBar.Items[0].CurrentItem = tabBar.Items[0].Items[index];
+				break;
+		}
+	}
+
 	static FlyoutPage CreateFlyoutPage(Page detail)
 	{
 		var flyoutPage = new FlyoutPage { Flyout = new ContentPage { Title = "Flyout" }, Detail = detail };
 		AppWindow.Page = flyoutPage;
 		return flyoutPage;
 	}
+
+	sealed class RadioPage : ContentPage;
 
 	sealed class PageThatStartsMediaWhenItAppears : ContentPage
 	{
