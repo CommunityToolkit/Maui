@@ -354,7 +354,7 @@ partial class CameraManager
 			resolutionFilter.TargetSize = targetSize;
 		}
 
-		previewResolutionFilter ??= new PreviewResolutionFilter(resolutionFilter, cameraView);
+		previewResolutionFilter ??= new PreviewResolutionFilter(resolutionFilter, cameraView, () => IsCapturePhotoSession);
 
 		resolutionSelector?.Dispose();
 		resolutionSelector = CreateResolutionSelector(resolutionFilter);
@@ -1752,8 +1752,8 @@ partial class CameraManager
 	}
 
 	// CameraX applies a resolution filter after its own aspect-ratio order: sorted by area alone, a 16:9 preview comes before a 4:3 one, and a 4:3 photo then
-	// contains sides that the preview never showed
-	sealed class PreviewResolutionFilter(ResolutionFilter photoResolutionFilter, ICameraView cameraView) : Object, IResolutionFilter
+	// contains sides that the preview never showed. Recordings are usually 16:9, so the preview of a video session keeps the order by area
+	sealed class PreviewResolutionFilter(ResolutionFilter photoResolutionFilter, ICameraView cameraView, Func<bool> isCapturePhotoSession) : Object, IResolutionFilter
 	{
 		// Cameras round their sizes: 1920 x 1088 counts as 16:9, and 4208 x 3120 as 4:3
 		const double aspectRatioTolerance = 0.02;
@@ -1762,7 +1762,7 @@ partial class CameraManager
 		{
 			var previewSizes = photoResolutionFilter.Filter(supportedSizes, rotationDegrees);
 
-			return TryGetPhotoAspectRatio(out var photoAspectRatio)
+			return isCapturePhotoSession() && TryGetPhotoAspectRatio(out var photoAspectRatio)
 				? [.. previewSizes.OrderByDescending(size => Math.Abs((double)size.Width / size.Height / photoAspectRatio - 1) <= aspectRatioTolerance)]
 				: previewSizes;
 		}

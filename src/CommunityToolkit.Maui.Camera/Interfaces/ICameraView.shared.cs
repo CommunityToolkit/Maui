@@ -19,7 +19,8 @@ public interface ICameraView : IView
 	/// that is the format that the photo session preset (AVCaptureSessionPresetPhoto) chose. Once a format has been applied, the camera keeps
 	/// the last applied format, and a camera selected later keeps its own current format.
 	/// On Android the photo and the preview each use a camera size that fits within this resolution, and the preview prefers the sizes with the photo's
-	/// aspect ratio, so that it shows the same part of the scene. When no size fits, for example with the default, CameraX picks both sizes.
+	/// aspect ratio, so that it shows the same part of the scene. While a video is recorded, the preview uses the largest size that the camera supports for it
+	/// within this resolution. When no size fits, for example with the default, CameraX picks both sizes.
 	/// </remarks>
 	Size ImageCaptureResolution { get; }
 

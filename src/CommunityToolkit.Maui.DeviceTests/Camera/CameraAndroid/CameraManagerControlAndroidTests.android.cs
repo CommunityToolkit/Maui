@@ -300,7 +300,7 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 			// Assert
 			Assert.InRange((double)previewWidth / previewHeight - (double)captureWidth / captureHeight, -0.03, 0.03);
 			return Task.CompletedTask;
-		}, view: new CameraView { SelectedCamera = camera, ImageCaptureResolution = largestPhotoSize });
+		}, createView: () => new CameraView { SelectedCamera = camera, ImageCaptureResolution = largestPhotoSize });
 	}
 
 	[Fact]

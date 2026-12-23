@@ -94,7 +94,9 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 			var location = new int[2];
 			previewView.GetLocationInWindow(location);
 			using var area = new Android.Graphics.Rect(location[0] - margin, location[1] - margin, location[0] + previewSize + margin, location[1] + previewSize + margin);
-			using var bitmap = await CopyWindowAreaAsync(area) ?? throw new InvalidOperationException("PixelCopy failed.");
+			Android.Graphics.Bitmap? copiedArea = null;
+			await AssertionExtensions.AssertEventuallyAsync(async () => (copiedArea = await CopyWindowAreaAsync(area)) is not null, 10000, 50, "Android never copied the window.");
+			using var bitmap = copiedArea ?? throw new InvalidOperationException("Android never copied the window.");
 			var middle = bitmap.Width / 2;
 			var last = bitmap.Width - 1;
 			foreach (var (side, x, y) in new[] { ("left", 0, middle), ("right", last, middle), ("top", middle, 0), ("bottom", middle, last) })
