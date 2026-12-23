@@ -242,6 +242,81 @@ public partial class RangeSliderTests
 	}
 
 	[Theory]
+	[InlineData((long)UIKeyModifierFlags.Command)]
+	[InlineData((long)UIKeyModifierFlags.Alternate)]
+	[InlineData((long)UIKeyModifierFlags.Control)]
+	public async Task KeyWithAModifier_IsLeftToTheApp(long modifiers)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			var isHandled = handler.PlatformView.TryHandleKey(UIKeyboardHidUsage.KeyboardRightArrow, string.Empty, (UIKeyModifierFlags)modifiers);
+
+			// Assert
+			Assert.False(isHandled);
+			AotSafeAssert.Equal((25d, 75d), (view.LowerValue, view.UpperValue));
+		});
+	}
+
+	[Fact]
+	public async Task AccessibilityFrames_AreAroundEachThumb()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			var lowerFrame = handler.PlatformView.GetSlider(RangeSliderThumb.Lower).AccessibilityFrame;
+			var upperFrame = handler.PlatformView.GetSlider(RangeSliderThumb.Upper).AccessibilityFrame;
+
+			// Assert
+			// The conversion to screen coordinates can lose a fraction of a point
+			Assert.True(lowerFrame.Width > 43.5 && upperFrame.Width > 43.5, "A thumb's frame is too small to touch.");
+			Assert.True(lowerFrame.Right < upperFrame.Left, "The frames of the two thumbs overlap.");
+		});
+	}
+
+#if MACCATALYST // iOS has a focus system only with a hardware keyboard
+	[Fact]
+	public async Task KeyboardFocus_IsReportedByTheControl()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+		var (focusedCount, unfocusedCount) = (0, 0);
+		view.Focused += (_, _) => focusedCount++;
+		view.Unfocused += (_, _) => unfocusedCount++;
+
+		await AttachAsync(view, async handler =>
+		{
+			var platformView = handler.PlatformView;
+			var focusSystem = UIFocusSystem.Create(platformView) ?? throw new InvalidOperationException("There is no focus system.");
+
+			// Act
+			focusSystem.RequestFocusUpdate(platformView);
+			focusSystem.UpdateFocusIfNeeded();
+
+			// Assert
+			await AssertEventually(() => view.IsFocused, message: "The RangeSlider does not report the keyboard focus.");
+			AotSafeAssert.Equal((1, 0), (focusedCount, unfocusedCount));
+
+			// Act
+			((IElementHandler)handler).DisconnectHandler();
+
+			// Assert
+			Assert.False(view.IsFocused);
+			AotSafeAssert.Equal((1, 1), (focusedCount, unfocusedCount));
+		});
+	}
+#endif
+
+	[Theory]
 	[InlineData(47, 53)]
 	[InlineData(50, 50)]
 	public async Task OverlappingDisabledThumbs_LookLikeOneDisabledThumb(double lowerValue, double upperValue)
@@ -302,7 +377,7 @@ public partial class RangeSliderTests
 	}
 
 	[Fact]
-	public async Task ThemeChange_KeepsTheNativeTrackColor()
+	public async Task ThemeChange_ShowsTheNativeColors()
 	{
 		// Arrange
 		SetupBuilder();
@@ -330,9 +405,12 @@ public partial class RangeSliderTests
 
 				// Assert
 				await AssertEventually(async () =>
-					(await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext))
-						.HasSameMiddlePixel(await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext), 0.75),
-					timeout: 5000, message: $"The track in the {style} style doesn't have the platform slider's color.");
+				{
+					var image = await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext);
+					var expectedImage = await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext);
+
+					return new[] { 0.25, 0.5, 0.75 }.All(column => image.HasSameMiddlePixel(expectedImage, column));
+				}, timeout: 5000, message: $"The colors in the {style} style are not the platform slider's.");
 
 				layout.Remove(platformSlider);
 			}
@@ -446,6 +524,9 @@ public partial class RangeSliderTests
 
 	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) =>
 		handler.PlatformView.GetSlider(isLowerThumb ? RangeSliderThumb.Lower : RangeSliderThumb.Upper).AccessibilityIncrement();
+
+	private static partial void DecreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) =>
+		handler.PlatformView.GetSlider(isLowerThumb ? RangeSliderThumb.Lower : RangeSliderThumb.Upper).AccessibilityDecrement();
 
 	private static partial View CreatePlatformSlider(double maximum, double value) => new Slider { Maximum = maximum, Value = value };
 

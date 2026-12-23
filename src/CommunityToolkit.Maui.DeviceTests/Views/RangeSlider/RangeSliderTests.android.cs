@@ -32,7 +32,7 @@ using View = Microsoft.Maui.Controls.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-public partial class RangeSliderTests : IAsyncLifetime
+public partial class RangeSliderTests
 {
 	const int captureTimeoutInMilliseconds = 10_000;
 
@@ -44,8 +44,10 @@ public partial class RangeSliderTests : IAsyncLifetime
 		base.ConfigureBuilder(mauiAppBuilder).ConfigureMauiHandlers(static handlers => handlers.AddHandler<PlatformSliderView, PlatformSliderHandler>());
 
 	// A test that uses RequestFocusFromTouch takes the window out of touch mode, where Material moves the focused thumb instead of the nearest one
-	async Task IAsyncLifetime.InitializeAsync()
+	protected override async ValueTask InitializeAsyncCore()
 	{
+		await base.InitializeAsyncCore();
+
 		var decorView = Platform.CurrentActivity?.Window?.DecorView;
 		if (MauiTestInstrumentation.Current is not MauiTestInstrumentation instrumentation || decorView is null || decorView.IsInTouchMode)
 		{
@@ -628,6 +630,9 @@ public partial class RangeSliderTests : IAsyncLifetime
 
 	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) =>
 		GetNodeProvider(handler.PlatformView).PerformAction(isLowerThumb ? 0 : 1, AAction.ScrollForward, null);
+
+	private static partial void DecreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) =>
+		GetNodeProvider(handler.PlatformView).PerformAction(isLowerThumb ? 0 : 1, AAction.ScrollBackward, null);
 
 	private static partial View CreatePlatformSlider(double maximum, double value) => new PlatformSliderView((float)(value / maximum));
 

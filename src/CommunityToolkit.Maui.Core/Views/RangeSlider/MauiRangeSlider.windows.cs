@@ -3,12 +3,15 @@ using Microsoft.Maui.Platform;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Windows.UI.Core;
+using WPoint = Windows.Foundation.Point;
+using WRect = Windows.Foundation.Rect;
 using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WCornerRadius = Microsoft.UI.Xaml.CornerRadius;
 using WFlowDirection = Microsoft.UI.Xaml.FlowDirection;
@@ -76,14 +79,14 @@ public partial class MauiRangeSlider : WGrid
 		SetUpSlider(lowerSlider, true);
 		SetUpSlider(upperSlider, false);
 
-		lowerSlider.OnTemplateApplied = () =>
+		lowerSlider.HandleTemplateApplied = () =>
 		{
 			lowerSlider.TrackRect?.Opacity = 0;
 			lowerSlider.DecreaseRect?.Opacity = 0;
 			MoveFocusRingToThumb(lowerSlider);
 			lowerSlider.HorizontalThumb?.SizeChanged += (_, _) => UpdateSelectedRangeStart();
 		};
-		upperSlider.OnTemplateApplied = () =>
+		upperSlider.HandleTemplateApplied = () =>
 		{
 			MoveFocusRingToThumb(upperSlider);
 			ApplyTrackShapes();
@@ -299,6 +302,9 @@ public partial class MauiRangeSlider : WGrid
 
 		return new WSize(width, size.Height);
 	}
+
+	/// <inheritdoc/>
+	protected override AutomationPeer OnCreateAutomationPeer() => new RangeSliderAutomationPeer(this);
 
 	// Without this, the focus ring surrounds both thumbs
 	static void MoveFocusRingToThumb(ThumbSlider slider)
@@ -553,6 +559,30 @@ public partial class MauiRangeSlider : WGrid
 		selectedRangeClip.Right = (float)ActualWidth;
 	}
 
+	// The sliders aren't hit testable, so touch exploration would find no thumb without this peer
+	sealed partial class RangeSliderAutomationPeer(MauiRangeSlider owner) : FrameworkElementAutomationPeer(owner)
+	{
+		protected override AutomationPeer GetPeerFromPointCore(WPoint point)
+		{
+			var rangeSlider = (MauiRangeSlider)Owner;
+			var lowerPeer = CreatePeerForElement(rangeSlider.lowerSlider);
+			var upperPeer = CreatePeerForElement(rangeSlider.upperSlider);
+
+			return GetDistance(lowerPeer) <= GetDistance(upperPeer) ? lowerPeer : upperPeer;
+
+			double GetDistance(AutomationPeer peer)
+			{
+				var rectangle = peer.GetBoundingRectangle();
+				return Math.Abs(point.X - (rectangle.X + (rectangle.Width / 2)));
+			}
+		}
+
+		// UI tests need it to find an AutomationId. Otherwise Narrator has only the two thumbs to stop at.
+		protected override bool IsControlElementCore() => !string.IsNullOrEmpty(WAutomationProperties.GetAutomationId(Owner));
+
+		protected override bool IsContentElementCore() => false;
+	}
+
 	sealed partial class ThumbSlider : WSlider
 	{
 		public WRectangle? TrackRect { get; private set; }
@@ -563,7 +593,7 @@ public partial class MauiRangeSlider : WGrid
 
 		public FrameworkElement? FocusBorder { get; private set; }
 
-		public Action? OnTemplateApplied { get; set; }
+		public Action? HandleTemplateApplied { get; set; }
 
 		public Func<VirtualKey, bool>? TryHandleKey { get; set; }
 
@@ -578,7 +608,7 @@ public partial class MauiRangeSlider : WGrid
 			HorizontalThumb = GetTemplateChild("HorizontalThumb") as WThumb;
 			FocusBorder = GetTemplateChild("FocusBorder") as FrameworkElement;
 
-			OnTemplateApplied?.Invoke();
+			HandleTemplateApplied?.Invoke();
 		}
 
 		protected override void OnKeyDown(KeyRoutedEventArgs e)
@@ -615,6 +645,16 @@ public partial class MauiRangeSlider : WGrid
 			HandleValueChange?.Invoke(newValue);
 		}
 
+		protected override AutomationPeer OnCreateAutomationPeer() => new ThumbSliderAutomationPeer(this);
+
 		static bool IsDown(VirtualKey key) => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+
+		// Both sliders cover the whole control, so their own rectangles would be the same
+		sealed partial class ThumbSliderAutomationPeer(ThumbSlider owner) : SliderAutomationPeer(owner)
+		{
+			protected override WRect GetBoundingRectangleCore() => Owner is ThumbSlider { HorizontalThumb: WThumb thumb }
+				? FrameworkElementAutomationPeer.CreatePeerForElement(thumb).GetBoundingRectangle()
+				: base.GetBoundingRectangleCore();
+		}
 	}
 }

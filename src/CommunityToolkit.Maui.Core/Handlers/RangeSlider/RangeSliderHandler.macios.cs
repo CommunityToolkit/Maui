@@ -27,6 +27,7 @@ public partial class RangeSliderHandler
 		if (((IElementHandler)this).VirtualView is IRangeSlider view)
 		{
 			UserInput.CompleteDrag(view);
+			view.IsFocused = false;
 		}
 
 		base.DisconnectHandler(platformView);
@@ -80,6 +81,7 @@ public partial class RangeSliderHandler
 			platformView.ThumbMoved += OnThumbMoved;
 			platformView.ThumbDragCompleted += OnThumbDragCompleted;
 			platformView.ThumbDragCanceled += OnThumbDragCanceled;
+			platformView.FocusChanged += OnFocusChanged;
 		}
 
 		public void Disconnect(MauiRangeSlider platformView)
@@ -88,6 +90,7 @@ public partial class RangeSliderHandler
 			platformView.ThumbMoved -= OnThumbMoved;
 			platformView.ThumbDragCompleted -= OnThumbDragCompleted;
 			platformView.ThumbDragCanceled -= OnThumbDragCanceled;
+			platformView.FocusChanged -= OnFocusChanged;
 			handlerReference = null;
 		}
 
@@ -122,6 +125,15 @@ public partial class RangeSliderHandler
 			{
 				handler.UserInput.CancelDrag(view);
 				handler.UpdateRange(view);
+			}
+		}
+
+		// .NET MAUI doesn't follow UIKit's focus for this view
+		void OnFocusChanged(object? sender, EventArgs e)
+		{
+			if (sender is MauiRangeSlider platformView && TryGetHandler(out _, out var view))
+			{
+				view.IsFocused = platformView.Focused;
 			}
 		}
 

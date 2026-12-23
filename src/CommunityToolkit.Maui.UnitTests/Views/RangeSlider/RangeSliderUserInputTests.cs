@@ -47,6 +47,8 @@ public class RangeSliderUserInputTests : BaseViewTest
 	[InlineData(25, 400, null, (int)RangeSliderThumb.Lower, 25)]
 	[InlineData(double.NaN, 75, null, (int)RangeSliderThumb.Lower, 0)]
 	[InlineData(-20, 150, null, (int)RangeSliderThumb.Upper, 100)]
+	[InlineData(12, 13, 5, (int)RangeSliderThumb.Lower, 12)]
+	[InlineData(12, 13, 5, (int)RangeSliderThumb.Upper, 13)]
 	public void MoveThatChangesNothing_WritesNothing(double lowerValue, double upperValue, int? stepSize, int thumb, double value)
 	{
 		// Arrange

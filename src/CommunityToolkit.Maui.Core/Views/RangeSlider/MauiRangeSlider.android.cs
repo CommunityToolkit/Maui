@@ -39,7 +39,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	RangeSliderValues values = new(RangeSliderDefaults.Minimum, RangeSliderDefaults.Maximum, null, RangeSliderDefaults.Minimum, RangeSliderDefaults.Maximum);
 	NativeColors nativeColors;
 
-	bool drawsTracks, drawsThumbs, isTracking, isIgnoringNativeEvents;
+	bool shouldDrawOwnTracks, shouldDrawOwnThumbs, isTracking, isIgnoringNativeEvents;
 	int trackThickness, selectedRangeThickness;
 	float trackCornerRadius, selectedRangeCornerRadius;
 	AColor lowerThumbColor, upperThumbColor;
@@ -213,9 +213,9 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		TrackStopIndicatorSize = Math.Min(nativeTrackStopIndicatorSize, trackThickness);
 
 		// Material has one thickness and one corner size. Its TrackCornerSize also moves the track's end, so a radius is drawn by us too
-		drawsTracks = trackThickness != selectedRangeThickness || rangeSlider.TrackCornerRadius is not null || rangeSlider.SelectedRangeCornerRadius is not null;
-		TrackInactiveTintList = drawsTracks ? transparentColors : appTrackColors;
-		TrackActiveTintList = drawsTracks ? transparentColors : appSelectedRangeColors;
+		shouldDrawOwnTracks = trackThickness != selectedRangeThickness || rangeSlider.TrackCornerRadius is not null || rangeSlider.SelectedRangeCornerRadius is not null;
+		TrackInactiveTintList = shouldDrawOwnTracks ? transparentColors : appTrackColors;
+		TrackActiveTintList = shouldDrawOwnTracks ? transparentColors : appSelectedRangeColors;
 
 		// Material's setter leaves its end dots in the old color until the next state change
 		RefreshDrawableState();
@@ -227,12 +227,12 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		AColor? lower = lowerColor?.ToPlatform();
 		AColor? upper = upperColor?.ToPlatform();
 
-		drawsThumbs = lower != upper;
+		shouldDrawOwnThumbs = lower != upper;
 		lowerThumbColor = lower ?? GetEnabledColor(nativeColors.Thumb);
 		upperThumbColor = upper ?? GetEnabledColor(nativeColors.Thumb);
 
 		// Material has one color for both thumbs. With two, it still draws their shadows, their gaps and the disabled look
-		ThumbTintList = CreateColorStateList(nativeColors.Thumb, drawsThumbs ? AColor.Transparent : lower);
+		ThumbTintList = CreateColorStateList(nativeColors.Thumb, shouldDrawOwnThumbs ? AColor.Transparent : lower);
 
 		lowerHaloColors = CreateHaloColorStateList(lower);
 		upperHaloColors = CreateHaloColorStateList(upper);
@@ -279,7 +279,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	/// <inheritdoc/>
 	protected override void OnDraw(Canvas canvas)
 	{
-		if (drawsTracks)
+		if (shouldDrawOwnTracks)
 		{
 			DrawTracks(canvas);
 		}
@@ -287,7 +287,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		base.OnDraw(canvas);
 
 		// A disabled thumb is translucent, and Material clears the track behind it, so ours would be drawn over that
-		if (drawsThumbs && Enabled)
+		if (shouldDrawOwnThumbs && Enabled)
 		{
 			// The lower thumb is on top, as on Windows, where it has to be
 			DrawThumb(canvas, RangeSliderThumb.Upper, (float)values.UpperPosition, upperThumbColor);
@@ -504,7 +504,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		var thumbDescription = thumb is RangeSliderThumb.Lower
 			? lowerThumbDescription ?? context.GetString(Resource.String.material_slider_range_start)
 			: upperThumbDescription ?? context.GetString(Resource.String.material_slider_range_end);
-		var name = string.IsNullOrEmpty(description) ? thumbDescription : $"{description}, {thumbDescription}";
+		var name = string.Join(", ", new[] { description, thumbDescription }.Where(static text => !string.IsNullOrEmpty(text)));
 		var spokenValue = values.GetSpokenValue(thumb, CultureInfo.CurrentCulture);
 
 		if (OperatingSystem.IsAndroidVersionAtLeast(30))

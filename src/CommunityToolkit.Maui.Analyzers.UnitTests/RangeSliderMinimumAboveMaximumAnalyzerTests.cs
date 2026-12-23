@@ -53,6 +53,7 @@ public class RangeSliderMinimumAboveMaximumAnalyzerTests
 
 	[Theory]
 	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
 	[InlineData("de-DE")]
 	public async Task XamlUnderACommaDecimalCulture_IsReadAndReportedInvariant(string cultureName)
 	{

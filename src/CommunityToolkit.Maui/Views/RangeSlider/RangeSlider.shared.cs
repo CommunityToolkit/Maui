@@ -51,7 +51,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// Until something sets it, it equals <see cref="Minimum"/> and follows it. After that, the control keeps the value that was set, even one
 	/// outside the range, and changes it only when the user moves a thumb.
 	/// </remarks>
-	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, CoerceValueMethodName = nameof(OnSettingLowerValue), PropertyChangedMethodName = nameof(OnLowerValuePropertyChanged))]
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, CoerceValueMethodName = nameof(CoerceLowerValue), PropertyChangedMethodName = nameof(OnLowerValuePropertyChanged))]
 	public partial double LowerValue { get; set; } = RangeSliderDefaults.Minimum;
 
 	/// <summary>
@@ -61,7 +61,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// Until something sets it, it equals <see cref="Maximum"/> and follows it. After that, the control keeps the value that was set, even one
 	/// outside the range, and changes it only when the user moves a thumb.
 	/// </remarks>
-	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, CoerceValueMethodName = nameof(OnSettingUpperValue), PropertyChangedMethodName = nameof(OnUpperValuePropertyChanged))]
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, CoerceValueMethodName = nameof(CoerceUpperValue), PropertyChangedMethodName = nameof(OnUpperValuePropertyChanged))]
 	public partial double UpperValue { get; set; } = RangeSliderDefaults.Maximum;
 
 	/// <summary>
@@ -269,7 +269,8 @@ public partial class RangeSlider : View, IRangeSlider
 
 	static bool IsNullOrNotNegative(BindableObject bindable, object value) => value is null || (value is double number && double.IsFinite(number) && number >= 0);
 
-	static object OnSettingLowerValue(BindableObject bindable, object value)
+	// A coerce callback, because it also runs when the app sets the value the property already has. The value itself is never changed.
+	static object CoerceLowerValue(BindableObject bindable, object value)
 	{
 		var rangeSlider = (RangeSlider)bindable;
 		rangeSlider.isLowerValueSet |= !rangeSlider.isFollowingRange;
@@ -279,7 +280,7 @@ public partial class RangeSlider : View, IRangeSlider
 		return value;
 	}
 
-	static object OnSettingUpperValue(BindableObject bindable, object value)
+	static object CoerceUpperValue(BindableObject bindable, object value)
 	{
 		var rangeSlider = (RangeSlider)bindable;
 		rangeSlider.isUpperValueSet |= !rangeSlider.isFollowingRange;

@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml.Automation.Provider;
 using Windows.System;
 using Xunit;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
-using WAutomationProperties = Microsoft.UI.Xaml.Automation.AutomationProperties;
 using WControl = Microsoft.UI.Xaml.Controls.Control;
 using WFocusManager = Microsoft.UI.Xaml.Input.FocusManager;
 using WFrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
@@ -119,20 +118,56 @@ public partial class RangeSliderTests
 	}
 
 	[Fact]
-	public async Task EmptyThumbDescription_LeavesOnlyTheControlsDescription()
+	public async Task AutomationPeers_AreAtTheirThumbs()
 	{
 		// Arrange
 		SetupBuilder();
-		var view = new RangeSlider { LowerThumbDescription = string.Empty };
-		SemanticProperties.SetDescription(view, "Price");
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, async handler =>
+		{
+			var lowerPeer = FrameworkElementAutomationPeer.CreatePeerForElement(GetSlider(handler, true));
+			var upperPeer = FrameworkElementAutomationPeer.CreatePeerForElement(GetSlider(handler, false));
+			var rangeSliderPeer = FrameworkElementAutomationPeer.CreatePeerForElement(handler.PlatformView);
+			await AssertEventually(() => upperPeer.GetBoundingRectangle().Width > 0, message: "The upper thumb has no rectangle.");
+
+			// Act
+			var lowerRectangle = lowerPeer.GetBoundingRectangle();
+			var upperRectangle = upperPeer.GetBoundingRectangle();
+			var peerAtLowerThumb = rangeSliderPeer.GetPeerFromPoint(GetCenter(lowerRectangle));
+			var peerAtUpperThumb = rangeSliderPeer.GetPeerFromPoint(GetCenter(upperRectangle));
+
+			// Assert
+			Assert.True(lowerRectangle.Right < upperRectangle.Left, "The rectangles of the two thumbs overlap.");
+			Assert.Equal(lowerPeer.GetName(), peerAtLowerThumb.GetName());
+			Assert.Equal(upperPeer.GetName(), peerAtUpperThumb.GetName());
+		});
+
+		static Windows.Foundation.Point GetCenter(Windows.Foundation.Rect rectangle) =>
+			new(rectangle.X + (rectangle.Width / 2), rectangle.Y + (rectangle.Height / 2));
+	}
+
+	[Theory]
+	[InlineData(null, false)]
+	[InlineData("Price", true)]
+	public async Task AutomationPeer_IsAControlOnlyWithAnAutomationId(string? automationId, bool expectedIsControlElement)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+		if (automationId is not null)
+		{
+			view.AutomationId = automationId;
+		}
 
 		await AttachAsync(view, handler =>
 		{
 			// Act
-			var name = WAutomationProperties.GetName(GetSlider(handler, true));
+			var peer = FrameworkElementAutomationPeer.CreatePeerForElement(handler.PlatformView);
 
 			// Assert
-			Assert.Equal("Price", name);
+			AotSafeAssert.Equal(expectedIsControlElement, peer.IsControlElement());
+			Assert.False(peer.IsContentElement());
 		});
 	}
 
@@ -313,6 +348,10 @@ public partial class RangeSliderTests
 
 			// Act
 			CompletePointerDrag(platformView);
+
+			// Assert
+			AotSafeAssert.Equal(("Normal", "Normal"), GetStates(GetSlider(handler, true)));
+			AotSafeAssert.Equal(("Normal", "Normal"), GetStates(GetSlider(handler, false)));
 		});
 	}
 
@@ -472,6 +511,12 @@ public partial class RangeSliderTests
 	{
 		var rangeValue = GetRangeValue(GetSlider(handler, isLowerThumb));
 		rangeValue.SetValue(rangeValue.Value + rangeValue.LargeChange);
+	}
+
+	private static partial void DecreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb)
+	{
+		var rangeValue = GetRangeValue(GetSlider(handler, isLowerThumb));
+		rangeValue.SetValue(rangeValue.Value - rangeValue.LargeChange);
 	}
 
 	private static partial View CreatePlatformSlider(double maximum, double value) => new Microsoft.Maui.Controls.Slider { Maximum = maximum, Value = value };

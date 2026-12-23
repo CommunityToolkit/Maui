@@ -54,6 +54,8 @@ public partial class MauiRangeSlider : UIControl
 
 	internal event EventHandler? ThumbDragCanceled;
 
+	internal event EventHandler? FocusChanged;
+
 	/// <inheritdoc/>
 	public override bool CanBecomeFocused => Enabled;
 
@@ -196,6 +198,8 @@ public partial class MauiRangeSlider : UIControl
 			focusedThumb = context.FocusHeading.HasFlag(UIFocusHeading.Previous) ? RangeSliderThumb.Upper : RangeSliderThumb.Lower;
 			UpdateFocusEffect();
 		}
+
+		FocusChanged?.Invoke(this, EventArgs.Empty);
 	}
 
 	/// <inheritdoc/>
@@ -354,16 +358,7 @@ public partial class MauiRangeSlider : UIControl
 		}
 	}
 
-	void MoveThumb(RangeSliderThumb thumb, RangeSliderMove move)
-	{
-		var value = values.GetNextValue(thumb, move);
-
-		// A move that leads nowhere must not snap a value the app placed between two steps
-		if (!value.Equals(values.GetValue(thumb)))
-		{
-			ThumbMoved?.Invoke(this, new(thumb, value));
-		}
-	}
+	void MoveThumb(RangeSliderThumb thumb, RangeSliderMove move) => ThumbMoved?.Invoke(this, new(thumb, values.GetNextValue(thumb, move)));
 
 	RangeSliderMove? GetMove(UIKeyboardHidUsage keyCode, string characters) => keyCode switch
 	{

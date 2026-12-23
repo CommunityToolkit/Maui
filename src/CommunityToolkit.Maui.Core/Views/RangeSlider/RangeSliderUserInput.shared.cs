@@ -29,6 +29,12 @@ sealed class RangeSliderUserInput
 			return;
 		}
 
+		// A move that leads nowhere must not round a value the app placed between two steps
+		if (value.Equals(values.GetValue(thumb)))
+		{
+			return;
+		}
+
 		var newValue = values.GetSelectableValue(thumb, value);
 		if (newValue.Equals(values.GetValue(thumb)))
 		{

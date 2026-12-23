@@ -3,7 +3,6 @@ using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Layouts;
 using Xunit;
-using Xunit.Sdk;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 #if IOS || MACCATALYST
 using PlatformView = UIKit.UIView;
@@ -343,6 +342,27 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(true, TestKey.Right)]
+	[InlineData(true, TestKey.End)]
+	[InlineData(false, TestKey.Left)]
+	[InlineData(false, TestKey.Home)]
+	public async Task KeyWithoutAStopInItsDirection_ChangesNothing(bool isLowerThumb, TestKey key)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, StepSize = 5, LowerValue = 12, UpperValue = 13 };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			PressKey(handler, isLowerThumb, key);
+
+			// Assert
+			AotSafeAssert.Equal((12d, 13d), (view.LowerValue, view.UpperValue));
+		});
+	}
+
 	[Fact]
 	public async Task ScreenReader_GetsNameValueAndSteps()
 	{
@@ -368,6 +388,44 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			Assert.Equal(30, view.LowerValue);
 			Assert.Equal("Highest price", GetScreenReaderText(handler, false).Name);
 			Assert.Equal((0, 0), (events.Started, events.Completed));
+		});
+	}
+
+	[Theory]
+	[InlineData(FlowDirection.LeftToRight)]
+	[InlineData(FlowDirection.RightToLeft)]
+	public async Task ScreenReader_IncreasesAndDecreasesInBothDirections(FlowDirection flowDirection)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75, FlowDirection = flowDirection };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			IncreaseWithScreenReader(handler, true);
+			DecreaseWithScreenReader(handler, false);
+
+			// Assert
+			AotSafeAssert.Equal((30d, 70d), (view.LowerValue, view.UpperValue));
+		});
+	}
+
+	[Fact]
+	public async Task EmptyThumbDescription_LeavesOnlyTheControlsDescription()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { LowerThumbDescription = string.Empty };
+		SemanticProperties.SetDescription(view, "Price");
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			var name = GetScreenReaderText(handler, true).Name;
+
+			// Assert
+			Assert.Equal("Price", name);
 		});
 	}
 
@@ -604,6 +662,58 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	}
 
 	[Fact]
+	public async Task Pixels_SelectedRangeFollowsTheThumbs()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateColoredRangeSlider();
+
+		await AttachAsync(view, async handler =>
+		{
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(0.5)), "The selected range is not between the thumbs.");
+
+			// Act
+			Drag(handler, 0.25, 0.5);
+
+			// Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(0.35)), "The selected range did not follow the dragged thumb.");
+
+			// Act
+			view.UpperValue = 100;
+
+			// Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(0.79)), "The selected range did not follow the new value.");
+		});
+	}
+
+	[Fact]
+	public async Task Pixels_MirrorWhenTheFlowDirectionChanges()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateColoredRangeSlider();
+		view.LowerValue = 20;
+		view.UpperValue = 50;
+
+		await AttachAsync(view, async handler =>
+		{
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(0.35)), "The selected range is not on the left.");
+
+			// Act
+			view.FlowDirection = FlowDirection.RightToLeft;
+
+			// Assert
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => image.ShowsOnly(Colors.Red, GetMiddleOfTrack(0.65)) && image.ShowsOnly(Colors.Blue, GetMiddleOfTrack(0.35)),
+				"The control did not mirror.");
+		});
+	}
+
+	[Fact]
 	public async Task Pixels_KeepTheDisabledLookWithAppColors()
 	{
 		// Arrange
@@ -618,18 +728,9 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			view.IsEnabled = false;
 
 			// Assert
-			await AssertEventually(async () =>
-			{
-				try
-				{
-					await VisualBehaviorHelpers.WaitForPixelsAsync(handler.PlatformView, MauiContext, Colors.Red);
-					return false;
-				}
-				catch (XunitException)
-				{
-					return true;
-				}
-			}, timeout: 10000, message: "The disabled control still shows the app's selected range color.");
+			await VisualBehaviorHelpers.WaitForImageAsync(handler.PlatformView, MauiContext,
+				static image => image.GetColumnHeight(0.5) > 0 && !image.Contains(Colors.Red),
+				"The disabled control still shows the app's selected range color, or nothing at all.");
 		});
 	}
 
@@ -785,17 +886,20 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	}
 
 	[Theory]
-	[InlineData(AppTheme.Light)]
-	[InlineData(AppTheme.Dark)]
-	public async Task DefaultColors_AreTheNativeOnesInLightAndDark(AppTheme theme)
+	[InlineData(AppTheme.Light, true)]
+	[InlineData(AppTheme.Dark, true)]
+	[InlineData(AppTheme.Light, false)]
+	[InlineData(AppTheme.Dark, false)]
+	public async Task DefaultColors_AreTheNativeOnesInLightAndDark(AppTheme theme, bool isEnabled)
 	{
 		// Arrange
 		SetupBuilder();
 
 		await RunInTheme(theme, async () =>
 		{
-			var view = new RangeSlider { Maximum = 100, UpperValue = 50 };
+			var view = new RangeSlider { Maximum = 100, UpperValue = 50, IsEnabled = isEnabled };
 			var platformSlider = CreatePlatformSlider(100, 50);
+			platformSlider.IsEnabled = isEnabled;
 			var layout = new VerticalStackLayout { WidthRequest = 300, Children = { view, platformSlider } };
 
 			await AttachAndRun(layout, async _ =>
@@ -813,7 +917,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 					// The selected range, the thumb and the rest of the track
 					return new[] { 0.25, 0.5, 0.75 }.All(column => image.HasSameMiddlePixel(expectedImage, column))
 						&& !image.HasSameColor(0.25, 0.75);
-				}, timeout: 5000, message: $"The colors in the {theme} theme are not the platform slider's.");
+				}, timeout: 5000, message: $"The colors in the {theme} theme, with IsEnabled {isEnabled}, are not the platform slider's.");
 			});
 		});
 	}
@@ -853,6 +957,12 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 				var platformLayout = Assert.IsType<PlatformView>(layout.Handler?.PlatformView, false);
 				var root = Assert.IsType<PlatformView>(platformLayout.XamlRoot.Content, false);
 				root.RequestedTheme = theme is AppTheme.Dark ? Microsoft.UI.Xaml.ElementTheme.Dark : Microsoft.UI.Xaml.ElementTheme.Light;
+#elif IOS || MACCATALYST
+				// The test window doesn't follow Application.UserAppTheme
+				var platformLayout = Assert.IsType<PlatformView>(layout.Handler?.PlatformView, false);
+				var style = theme is AppTheme.Dark ? UIKit.UIUserInterfaceStyle.Dark : UIKit.UIUserInterfaceStyle.Light;
+				platformLayout.OverrideUserInterfaceStyle = style;
+				await AssertEventually(() => platformLayout.TraitCollection.UserInterfaceStyle == style, message: $"The views didn't switch to the {style} style.");
 #endif
 
 				// Act
@@ -901,7 +1011,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 	[Theory]
 	[InlineData(100, 0)]
-	public async Task RangeThatStaysReversed_TracesOnce(double minimum, double maximum)
+	public async Task RangeThatStaysReversed_IsTraced(double minimum, double maximum)
 	{
 		// Arrange
 		SetupBuilder();
@@ -997,6 +1107,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	private static partial (string Name, string Value, string Hint) GetScreenReaderText(RangeSliderHandler handler, bool isLowerThumb);
 
 	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb);
+
+	private static partial void DecreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb);
 
 	// The platform's own slider, to compare colors with
 	private static partial View CreatePlatformSlider(double maximum, double value);
