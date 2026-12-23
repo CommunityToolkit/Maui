@@ -145,9 +145,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			Assert.Equal(GetDecorView(hostActivity).Handle, ParentHandle(relativeLayout));
 			Assert.False(playerView.UseController);
 
-			// Act
+			// Arrange
 			player.PlayWhenReady = true;
+			await WaitUntilAndroidRecordedPictureInPictureAsync();
 
+			// Act
 			hostActivity.MoveTaskToBack(true);
 
 			// Assert
@@ -1876,6 +1878,16 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		activity.SetContentView(list);
 		await WaitUntilAsync(() => videoView.IsAttachedToWindow, "The list never showed the row of the video.");
 	}
+
+	// Android tells the activity that picture-in-picture started shortly before it records it for itself, and never reports the end of a window that
+	// closes in between. A user can't close the window that early.
+	static Task WaitUntilAndroidRecordedPictureInPictureAsync() => MauiTestInstrumentation.Current is null
+		? Task.CompletedTask
+		: Task.Run(() => AssertHelpers.AssertEventually(
+			() => AndroidRuntimePermissions.RunShellCommand("dumpsys activity activities").Contains("mLastReportedPictureInPictureMode=true", StringComparison.Ordinal),
+			videoWaitTimeout,
+			interval: 250,
+			message: "Android never recorded picture-in-picture."));
 
 	static Task PressHomeAsync() => Task.Run(() => AndroidRuntimePermissions.RunShellCommand("input keyevent KEYCODE_HOME"));
 
