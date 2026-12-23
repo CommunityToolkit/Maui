@@ -61,6 +61,16 @@ public partial class PopupDismissedByNavigationTests
 	}
 
 	[Fact]
+	public Task ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen()
+	{
+		SetupBuilder();
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+
+		return RunInWindowAsync(shell, firstPage, hostShell: true, _ =>
+			PopupDismissedByNavigationScenarios.ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(shell, isOpenedRaised: false));
+	}
+
+	[Fact]
 	public Task CloseCalledWhileShellNavigationRemovesThePopupCompletes()
 	{
 		SetupBuilder();

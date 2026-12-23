@@ -39,6 +39,14 @@ public partial class PopupDismissedByNavigationTests
 		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.CloseCalledAgainWhileAndAfterThePopupClosesCompletes(page, closeWithClosePopupAsync));
 
 	[Fact]
+	public Task ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen() =>
+		RunInShellAsync(shell => PopupDismissedByNavigationScenarios.ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(shell));
+
+	[Fact]
+	public Task ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpenWithoutAShell() =>
+		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(page));
+
+	[Fact]
 	public Task CloseCalledWhileShellNavigationRemovesThePopupCompletes() =>
 		RunInShellAsync(shell => PopupDismissedByNavigationScenarios.CloseCalledWhileShellNavigationRemovesThePopupCompletes(shell));
 

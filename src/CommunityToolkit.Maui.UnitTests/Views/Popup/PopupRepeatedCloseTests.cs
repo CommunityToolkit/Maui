@@ -341,22 +341,63 @@ public class PopupRepeatedCloseTests : BaseViewTest
 		await showPopupTask;
 	}
 
-	[Fact(Timeout = (int)TestDuration.Medium)]
-	public async Task ClosePopupAsync_ShouldCloseThePopupBelow_WhenThePopupAboveIsAlreadyClosing()
+	[Theory(Timeout = (int)TestDuration.Medium)]
+	[InlineData(RootPageType.Shell)]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	public async Task ClosePopupAsync_ShouldKeepThePopupBelowOpen_WhenThePopupAboveIsAlreadyClosing(RootPageType rootPageType)
 	{
 		// Arrange
-		var navigation = SetRootPage(RootPageType.ContentPage);
+		var navigation = SetRootPage(rootPageType);
 		var lowerTask = navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
-		var upperTask = navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
+		var lowerPopupPage = await WaitForTopPopupPageAsync(navigation);
+		var upperTask = navigation.ShowPopupAsync<string>(new Popup<string>(), PopupOptions.Empty, TestContext.Current.CancellationToken);
 		var upperPopupPage = await WaitForTopPopupPageAsync(navigation, modalStackCount: 2);
-		var secondCloseTask = RunWhenDisappearing(upperPopupPage, () => navigation.ClosePopupAsync(CancellationToken.None));
+		Task<IPopupResult<string>>? secondCloseTask = null;
+		var closesAgainTask = RunWhenDisappearing(upperPopupPage, () => secondCloseTask = navigation.ClosePopupAsync("Second", CancellationToken.None));
+
+		// Act
+		await navigation.ClosePopupAsync("First", TestContext.Current.CancellationToken).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		await closesAgainTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.NotNull(secondCloseTask);
+		Assert.Equal("First", (await secondCloseTask).Result);
+		Assert.Equal("First", (await upperTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken)).Result);
+		Assert.Same(lowerPopupPage, Assert.Single(navigation.ModalStack));
+		Assert.False(lowerTask.IsCompleted);
 
 		// Act
 		await navigation.ClosePopupAsync(TestContext.Current.CancellationToken).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
-		await secondCloseTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
 
 		// Assert
-		await Task.WhenAll(lowerTask, upperTask).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		await lowerTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		Assert.Empty(navigation.ModalStack);
+	}
+
+	// An app closes an edit popup as soon as the "Discard changes?" popup above it has closed
+	[Theory(Timeout = (int)TestDuration.Medium)]
+	[InlineData(RootPageType.Shell)]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	public async Task ClosePopupAsync_ShouldCloseThePopupBelow_WhenCalledInTheClosedEventOfThePopupAbove(RootPageType rootPageType)
+	{
+		// Arrange
+		var navigation = SetRootPage(rootPageType);
+		var lowerTask = navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
+		await WaitForTopPopupPageAsync(navigation);
+		var upperPopup = new Popup();
+		Task? closeLowerTask = null;
+		upperPopup.Closed += (_, _) => closeLowerTask = navigation.ClosePopupAsync(CancellationToken.None);
+		var upperTask = navigation.ShowPopupAsync(upperPopup, PopupOptions.Empty, TestContext.Current.CancellationToken);
+		await WaitForTopPopupPageAsync(navigation, modalStackCount: 2);
+
+		// Act
+		await navigation.ClosePopupAsync(TestContext.Current.CancellationToken).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.NotNull(closeLowerTask);
+		await Task.WhenAll(closeLowerTask, lowerTask, upperTask).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
 		Assert.Empty(navigation.ModalStack);
 	}
 

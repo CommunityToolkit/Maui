@@ -178,14 +178,8 @@ static class PopupDismissedByNavigationScenarios
 		// Arrange
 		var popup = CreatePopup("Popup");
 		var closedCount = 0;
-		var hasOpened = false;
 		popup.Closed += (_, _) => closedCount++;
-		popup.Opened += (_, _) => hasOpened = true;
-		var showPopupTask = rootPage is Shell shell
-			? shell.ShowPopupAsync(popup, CreateOptions(), token: CancellationToken.None)
-			: rootPage.ShowPopupAsync(popup, CreateOptions(), CancellationToken.None);
-		await AssertionExtensions.AssertEventually(() => rootPage.Navigation.ModalStack.OfType<PopupPage>().Count() == 1 && (hasOpened || !isOpenedRaised), timeout: timeout, message: "The popup was never shown.");
-		var popupPage = rootPage.Navigation.ModalStack.OfType<PopupPage>().Single();
+		var (showPopupTask, popupPage) = await ShowPopupAndWaitUntilShownAsync(rootPage, popup, isOpenedRaised);
 		var wasPopupOnModalStackAtSecondClose = true;
 		Task? secondCloseTask = null;
 		popupPage.Disappearing += (_, _) =>
@@ -208,17 +202,47 @@ static class PopupDismissedByNavigationScenarios
 		Assert.Equal(1, GetNavigationSemaphore().CurrentCount);
 	}
 
+	public static async Task ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(Page rootPage, bool isOpenedRaised = true)
+	{
+		// Arrange
+		var lowerPopup = CreatePopup("Lower");
+		var upperPopup = CreatePopup("Upper");
+		var (lowerTask, lowerPopupPage) = await ShowPopupAndWaitUntilShownAsync(rootPage, lowerPopup, isOpenedRaised);
+		var (upperTask, upperPopupPage) = await ShowPopupAndWaitUntilShownAsync(rootPage, upperPopup, isOpenedRaised);
+		Page? topModalPageAtSecondClose = null;
+		Task? secondCloseTask = null;
+		upperPopupPage.Disappearing += (_, _) =>
+		{
+			topModalPageAtSecondClose ??= rootPage.Navigation.ModalStack[^1];
+			secondCloseTask ??= Close(rootPage, upperPopup, closeWithClosePopupAsync: true);
+		};
+
+		// Act
+		await Close(rootPage, upperPopup, closeWithClosePopupAsync: true);
+		await (secondCloseTask ?? throw new InvalidOperationException("The PopupPage never disappeared."));
+
+		// Assert
+		await upperTask.WaitAsync(TimeSpan.FromMilliseconds(timeout));
+		Assert.Same(lowerPopupPage, topModalPageAtSecondClose);
+		Assert.Same(lowerPopupPage, Assert.Single(rootPage.Navigation.ModalStack));
+		Assert.False(lowerTask.IsCompleted);
+
+		// Act
+		await Close(rootPage, lowerPopup, closeWithClosePopupAsync: true);
+
+		// Assert
+		await lowerTask.WaitAsync(TimeSpan.FromMilliseconds(timeout));
+		Assert.Empty(rootPage.Navigation.ModalStack);
+		Assert.Equal(1, GetNavigationSemaphore().CurrentCount);
+	}
+
 	public static async Task CloseCalledWhileShellNavigationRemovesThePopupCompletes(Shell shell, bool isOpenedRaised = true)
 	{
 		// Arrange
 		var popup = CreatePopup("Popup");
 		var closedCount = 0;
-		var hasOpened = false;
 		popup.Closed += (_, _) => closedCount++;
-		popup.Opened += (_, _) => hasOpened = true;
-		var showPopupTask = shell.ShowPopupAsync(popup, CreateOptions(), token: CancellationToken.None);
-		await AssertionExtensions.AssertEventually(() => shell.Navigation.ModalStack.OfType<PopupPage>().Count() == 1 && (hasOpened || !isOpenedRaised), timeout: timeout, message: "The popup was never shown.");
-		var popupPage = shell.Navigation.ModalStack.OfType<PopupPage>().Single();
+		var (showPopupTask, popupPage) = await ShowPopupAndWaitUntilShownAsync(shell, popup, isOpenedRaised);
 		var wasPopupOnModalStackAtClose = true;
 		Task? closeTask = null;
 		popupPage.Disappearing += (_, _) =>
@@ -244,6 +268,20 @@ static class PopupDismissedByNavigationScenarios
 	internal static SemaphoreSlim GetNavigationSemaphore() =>
 		(SemaphoreSlim?)typeof(PopupPage).GetField("navigationSemaphoreSlim", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null)
 		?? throw new InvalidOperationException("PopupPage.navigationSemaphoreSlim was not found");
+
+	static async Task<(Task<IPopupResult> ShowPopupTask, PopupPage PopupPage)> ShowPopupAndWaitUntilShownAsync(Page rootPage, Popup popup, bool isOpenedRaised)
+	{
+		var modalPageCount = rootPage.Navigation.ModalStack.Count;
+		var hasOpened = false;
+		popup.Opened += (_, _) => hasOpened = true;
+
+		var showPopupTask = rootPage is Shell shell
+			? shell.ShowPopupAsync(popup, CreateOptions(), token: CancellationToken.None)
+			: rootPage.ShowPopupAsync(popup, CreateOptions(), CancellationToken.None);
+		await AssertionExtensions.AssertEventually(() => rootPage.Navigation.ModalStack.Count == modalPageCount + 1 && (hasOpened || !isOpenedRaised), timeout: timeout, message: "The popup was never shown.");
+
+		return (showPopupTask, Assert.IsType<PopupPage>(rootPage.Navigation.ModalStack[^1]));
+	}
 
 	// Bounded, because CloseAsync waits for .NET MAUI to confirm that the PopupPage was popped, which never happens when it pops the wrong page
 	static Task Close(Page page, Popup popup, bool closeWithClosePopupAsync) =>
