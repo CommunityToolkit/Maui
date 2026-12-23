@@ -9,8 +9,9 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 /// <remarks>
 /// The control never changes a <see cref="LowerValue"/> or <see cref="UpperValue"/> that the app set. A thumb whose value can't be shown, because
-/// it is outside <see cref="Minimum"/> to <see cref="Maximum"/> or past the other thumb, is drawn at the nearest possible place. The properties
-/// change only when the user moves a thumb: then both of them get the values that the thumbs show.
+/// it is outside <see cref="Minimum"/> to <see cref="Maximum"/> or past the other thumb, is drawn at the nearest possible place. Once a value
+/// is set, the control changes it only when the user moves a thumb: then both properties get the values that the thumbs show. A value that nothing has set
+/// follows its end of the range.
 /// To show the high end on the left, set <see cref="VisualElement.FlowDirection"/> to <see cref="FlowDirection.RightToLeft"/>.
 /// </remarks>
 public partial class RangeSlider : View, IRangeSlider
@@ -171,7 +172,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// Gets or sets the command that runs, without a parameter, when the user releases a thumb. This is a bindable property.
 	/// </summary>
 	/// <remarks>
-	/// Use it for slow work, such as a search. Keyboard and screen reader changes don't run it, so also handle <see cref="LowerValueChanged"/>
+	/// It also runs after a tap and when the system cancels the drag. Use it for slow work, such as a search. Keyboard and screen reader changes don't run it, so also handle <see cref="LowerValueChanged"/>
 	/// and <see cref="UpperValueChanged"/> when those users need the same result.
 	/// The command isn't executed when its <see cref="ICommand.CanExecute(object?)"/> returns <see langword="false"/>.
 	/// </remarks>
@@ -179,7 +180,8 @@ public partial class RangeSlider : View, IRangeSlider
 	public partial ICommand? DragCompletedCommand { get; set; }
 
 	/// <summary>
-	/// Occurs after <see cref="LowerValue"/> changed, whether the user moved the thumb or the app set the property.
+	/// Occurs after <see cref="LowerValue"/> changed: the user moved a thumb, the app set the property, or the property followed
+	/// <see cref="Minimum"/> because nothing has set it yet.
 	/// </summary>
 	public event EventHandler<ValueChangedEventArgs> LowerValueChanged
 	{
@@ -188,7 +190,8 @@ public partial class RangeSlider : View, IRangeSlider
 	}
 
 	/// <summary>
-	/// Occurs after <see cref="UpperValue"/> changed, whether the user moved the thumb or the app set the property.
+	/// Occurs after <see cref="UpperValue"/> changed: the user moved a thumb, the app set the property, or the property followed
+	/// <see cref="Maximum"/> because nothing has set it yet.
 	/// </summary>
 	public event EventHandler<ValueChangedEventArgs> UpperValueChanged
 	{

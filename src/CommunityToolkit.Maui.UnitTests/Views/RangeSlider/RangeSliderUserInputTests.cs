@@ -27,17 +27,19 @@ public class RangeSliderUserInputTests : BaseViewTest
 		log.Should().ContainSingle();
 	}
 
-	[Fact]
-	public void MovingAThumb_FirstCorrectsTheOtherValueThatCouldNotBeShown()
+	[Theory]
+	[InlineData((int)RangeSliderThumb.Lower, 25, 400, 40, "Upper 400 -> 100", "Lower 25 -> 40")]
+	[InlineData((int)RangeSliderThumb.Upper, -20, 75, 60, "Lower -20 -> 0", "Upper 75 -> 60")]
+	public void MovingAThumb_FirstCorrectsTheOtherValueThatCouldNotBeShown(int thumb, double lowerValue, double upperValue, double value, string expectedFirstChange, string expectedSecondChange)
 	{
 		// Arrange
-		var rangeSlider = CreateRangeSlider(25, 400);
+		var rangeSlider = CreateRangeSlider(lowerValue, upperValue);
 
 		// Act
-		userInput.MoveThumb(rangeSlider, RangeSliderThumb.Lower, 40);
+		userInput.MoveThumb(rangeSlider, (RangeSliderThumb)thumb, value);
 
 		// Assert
-		log.Should().Equal("Upper 400 -> 100", "Lower 25 -> 40");
+		log.Should().Equal(expectedFirstChange, expectedSecondChange);
 	}
 
 	[Theory]

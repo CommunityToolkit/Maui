@@ -9,6 +9,7 @@ using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
 using FluentAssertions;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
@@ -231,6 +232,110 @@ public class RangeSliderTests : BaseViewTest
 	}
 
 	[Fact]
+	public void UnsetLowerValue_FollowsEveryMinimum()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider { Maximum = 1000 };
+
+		// Act
+		rangeSlider.Minimum = 100;
+		rangeSlider.Minimum = 50;
+
+		// Assert
+		rangeSlider.LowerValue.Should().Be(50);
+	}
+
+	[Fact]
+	public void LowerValueSetToTheDefault_DoesNotFollowTheRange()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider { LowerValue = 0 };
+
+		// Act
+		rangeSlider.Minimum = -100;
+
+		// Assert
+		rangeSlider.LowerValue.Should().Be(0);
+	}
+
+	[Fact]
+	public void ValuesMovedByTheUser_DoNotFollowTheRange()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider { Maximum = 100 };
+		var userInput = new RangeSliderUserInput();
+		userInput.MoveThumb(rangeSlider, RangeSliderThumb.Lower, 40);
+		userInput.MoveThumb(rangeSlider, RangeSliderThumb.Upper, 60);
+
+		// Act
+		rangeSlider.Minimum = 10;
+		rangeSlider.Maximum = 500;
+
+		// Assert
+		(rangeSlider.LowerValue, rangeSlider.UpperValue).Should().Be((40, 60));
+	}
+
+	[Fact]
+	public void ValueSetByAStyle_DoesNotFollowTheRange()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider { Maximum = 100, Style = CreateStyle(RangeSlider.UpperValueProperty, 60d) };
+
+		// Act
+		rangeSlider.Maximum = 500;
+
+		// Assert
+		rangeSlider.UpperValue.Should().Be(60);
+	}
+
+	[Fact]
+	public void BoundValue_DoesNotFollowTheRange()
+	{
+		// Arrange
+		var viewModel = new PriceFilter { Upper = 60 };
+		var rangeSlider = new RangeSlider { Maximum = 100 };
+		rangeSlider.SetBinding(RangeSlider.UpperValueProperty, BindingBase.Create(static (PriceFilter filter) => filter.Upper));
+		rangeSlider.BindingContext = viewModel;
+
+		// Act
+		rangeSlider.Maximum = 500;
+
+		// Assert
+		(rangeSlider.UpperValue, viewModel.Upper).Should().Be((60, 60));
+	}
+
+	[Fact]
+	public void BindingWithoutASource_CountsAsSet()
+	{
+		// Arrange
+		var viewModel = new PriceFilter { Upper = 400 };
+		var rangeSlider = new RangeSlider();
+		rangeSlider.SetBinding(RangeSlider.UpperValueProperty, BindingBase.Create(static (PriceFilter filter) => filter.Upper));
+
+		// Act
+		rangeSlider.Maximum = 500;
+		var valueWithoutASource = rangeSlider.UpperValue;
+		rangeSlider.BindingContext = viewModel;
+
+		// Assert
+		valueWithoutASource.Should().Be(1);
+		(rangeSlider.UpperValue, viewModel.Upper).Should().Be((400, 400));
+	}
+
+	[Fact]
+	public void AStyle_StillAppliesToAFollowedValue()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider { Maximum = 100, Minimum = 10 };
+
+		// Act
+		rangeSlider.Style = CreateStyle(RangeSlider.LowerValueProperty, 25d);
+
+		// Assert
+		rangeSlider.LowerValue.Should().Be(25);
+	}
+
+	[Fact]
 	public void SetValue_StaysWhenTheRangeChanges()
 	{
 		// Arrange
@@ -339,6 +444,23 @@ public class RangeSliderTests : BaseViewTest
 	}
 
 	[Fact]
+	public void DragEvents_NameTheControlAsTheirSender()
+	{
+		// Arrange
+		List<object?> senders = [];
+		var rangeSlider = new RangeSlider();
+		rangeSlider.DragStarted += (sender, _) => senders.Add(sender);
+		rangeSlider.DragCompleted += (sender, _) => senders.Add(sender);
+
+		// Act
+		((IRangeSlider)rangeSlider).DragStarted();
+		((IRangeSlider)rangeSlider).DragCompleted();
+
+		// Assert
+		senders.Should().Equal(rangeSlider, rangeSlider);
+	}
+
+	[Fact]
 	public void Commands_HonorCanExecute()
 	{
 		// Arrange
@@ -369,6 +491,19 @@ public class RangeSliderTests : BaseViewTest
 
 		// Assert
 		rangeSlider.StepSize.Should().Be(5);
+	}
+
+	[Fact]
+	public void StepSize_GoesBackToNull()
+	{
+		// Arrange
+		var rangeSlider = new RangeSlider { StepSize = 5 };
+
+		// Act
+		rangeSlider.StepSize = null;
+
+		// Assert
+		rangeSlider.StepSize.Should().BeNull();
 	}
 
 	[Theory]
@@ -451,8 +586,28 @@ public class RangeSliderTests : BaseViewTest
 		RangeSliderHandler.RangeSliderMapper.GetKeys().Should().Contain(changes.Select(static change => change.Name)).And.Contain(nameof(IView.Semantics));
 	}
 
-	[Fact]
-	public void TrackSizeChange_InvalidatesTheMeasure()
+	// The mapper also holds ViewMapper's keys, so only the method tells whether the control's own one is mapped
+	[Theory]
+	[InlineData(nameof(IView.Semantics))]
+	[InlineData(nameof(IView.IsEnabled))]
+	public void TheControlsOwnMethod_ReplacesTheViewMapping(string key)
+	{
+		// Arrange
+		var viewMapping = ViewHandler.ViewMapper.GetProperty(key);
+
+		// Act
+		var mapping = RangeSliderHandler.RangeSliderMapper.GetProperty(key);
+
+		// Assert
+		mapping.Should().NotBeSameAs(viewMapping);
+	}
+
+	[Theory]
+	[InlineData(nameof(RangeSlider.TrackThickness))]
+	[InlineData(nameof(RangeSlider.SelectedTrackThickness))]
+	[InlineData(nameof(RangeSlider.TrackCornerRadius))]
+	[InlineData(nameof(RangeSlider.SelectedTrackCornerRadius))]
+	public void TrackSizeChange_InvalidatesTheMeasure(string propertyName)
 	{
 		// Arrange
 		var handler = new MockRangeSliderHandler();
@@ -460,7 +615,21 @@ public class RangeSliderTests : BaseViewTest
 		var invalidationCount = handler.MeasureInvalidationCount;
 
 		// Act
-		rangeSlider.TrackThickness = 60;
+		switch (propertyName)
+		{
+			case nameof(RangeSlider.TrackThickness):
+				rangeSlider.TrackThickness = 60;
+				break;
+			case nameof(RangeSlider.SelectedTrackThickness):
+				rangeSlider.SelectedTrackThickness = 60;
+				break;
+			case nameof(RangeSlider.TrackCornerRadius):
+				rangeSlider.TrackCornerRadius = 7;
+				break;
+			default:
+				rangeSlider.SelectedTrackCornerRadius = 7;
+				break;
+		}
 
 		// Assert
 		handler.MeasureInvalidationCount.Should().BeGreaterThan(invalidationCount);
@@ -515,6 +684,74 @@ public class RangeSliderTests : BaseViewTest
 		// Assert
 		traces.Warnings.Should().ContainSingle().Which.Should().Contain(expectedMinimum).And.Contain(expectedMaximum);
 		RangeSlider.ReversedRangeTraceDelay.Should().Be(TimeSpan.FromSeconds(5));
+	}
+
+	[Theory]
+	[InlineData(100, 0)]
+	public void RangeReversedBeforeTheHandlerArrives_TracesOneWarning(double minimum, double maximum)
+	{
+		// Arrange
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+		var rangeSlider = new RangeSlider { Minimum = minimum, Maximum = maximum };
+		using var traces = new TraceRecorder();
+
+		// Act
+		rangeSlider.Handler = new MockRangeSliderHandler();
+		RunDelayedActions();
+
+		// Assert
+		traces.Warnings.Should().ContainSingle();
+	}
+
+	[Theory]
+	[InlineData(100, 0)]
+	public void ClosedPageThatComesBack_StillTraces(double minimum, double maximum)
+	{
+		// Arrange
+		var rangeSlider = CreateAttachedRangeSlider();
+		using var traces = new TraceRecorder();
+		rangeSlider.Minimum = minimum;
+		rangeSlider.Maximum = maximum;
+		rangeSlider.Handler = null;
+		RunDelayedActions();
+
+		// Act
+		rangeSlider.Handler = new MockRangeSliderHandler();
+		RunDelayedActions();
+
+		// Assert
+		traces.Warnings.Should().ContainSingle();
+	}
+
+	[Theory]
+	[InlineData(100, 0)]
+	public void Trace_WaitsForItsDelay(double minimum, double maximum)
+	{
+		// Arrange
+		var dispatcher = new DelayRecordingDispatcher();
+		DispatcherProvider.SetCurrent(dispatcher);
+		var rangeSlider = new RangeSlider { Handler = new MockRangeSliderHandler() };
+
+		// Act
+		rangeSlider.Minimum = minimum;
+		rangeSlider.Maximum = maximum;
+
+		// Assert
+		dispatcher.Delays.Should().Equal(TimeSpan.FromSeconds(5));
+	}
+
+	[Theory]
+	[InlineData(100, 0)]
+	public void ReversedRangeWithoutAHandler_DispatchesNothing(double minimum, double maximum)
+	{
+		// Arrange
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+
+		// Act
+		_ = new RangeSlider { Minimum = minimum, Maximum = maximum };
+
+		// Assert
+		dispatchedActions.Should().BeEmpty();
 	}
 
 	[Theory]
@@ -656,6 +893,7 @@ public class RangeSliderTests : BaseViewTest
 	{
 		// Arrange
 		DispatcherProvider.SetCurrent(null);
+		Application.Current = null;
 
 		// Act
 		var createReversedRangeSlider = () => new RangeSlider { Minimum = minimum, Maximum = maximum };
@@ -790,6 +1028,25 @@ public class RangeSliderTests : BaseViewTest
 		}
 
 		void OnPropertyChanged([CallerMemberName] string? propertyName = null) => PropertyChanged?.Invoke(this, new(propertyName));
+	}
+
+	sealed class DelayRecordingDispatcher : IDispatcherProvider, IDispatcher
+	{
+		public List<TimeSpan> Delays { get; } = [];
+
+		public bool IsDispatchRequired => false;
+
+		public IDispatcher GetForCurrentThread() => this;
+
+		public IDispatcherTimer CreateTimer() => throw new NotSupportedException();
+
+		public bool Dispatch(Action action) => true;
+
+		public bool DispatchDelayed(TimeSpan delay, Action action)
+		{
+			Delays.Add(delay);
+			return true;
+		}
 	}
 
 	sealed class Subscriber
