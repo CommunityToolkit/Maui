@@ -16,8 +16,8 @@ public partial class RangeSliderHandler
 		platformView.ThumbMoved += OnPlatformThumbMoved;
 		platformView.DragCompleted += OnPlatformDragCompleted;
 		platformView.DragCanceled += OnPlatformDragCanceled;
-		platformView.GotFocus += OnPlatformFocusChanged;
-		platformView.LostFocus += OnPlatformFocusChanged;
+		platformView.GotFocus += OnPlatformGotFocus;
+		platformView.LostFocus += OnPlatformLostFocus;
 	}
 
 	/// <inheritdoc/>
@@ -30,8 +30,8 @@ public partial class RangeSliderHandler
 		platformView.ThumbMoved -= OnPlatformThumbMoved;
 		platformView.DragCompleted -= OnPlatformDragCompleted;
 		platformView.DragCanceled -= OnPlatformDragCanceled;
-		platformView.GotFocus -= OnPlatformFocusChanged;
-		platformView.LostFocus -= OnPlatformFocusChanged;
+		platformView.GotFocus -= OnPlatformGotFocus;
+		platformView.LostFocus -= OnPlatformLostFocus;
 
 		base.DisconnectHandler(platformView);
 	}
@@ -43,7 +43,10 @@ public partial class RangeSliderHandler
 		string.Join(", ", new[] { description, thumbDescription }.Where(static text => !string.IsNullOrEmpty(text)));
 
 	// .NET MAUI follows only the focus of the platform view itself, and here a native slider inside it has the focus
-	void OnPlatformFocusChanged(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => VirtualView.IsFocused = PlatformView.IsAnyThumbFocused;
+	void OnPlatformGotFocus(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => VirtualView.IsFocused = PlatformView.IsAnyThumbFocused();
+
+	// A slider keeps its FocusState when the user leaves the window, so its own state doesn't count here
+	void OnPlatformLostFocus(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => VirtualView.IsFocused = PlatformView.IsAnyThumbFocused(ignoredSlider: e.OriginalSource);
 
 	void OnPlatformDragStarted(object? sender, EventArgs e) => UserInput.StartDrag(VirtualView);
 

@@ -165,6 +165,37 @@ public partial class RangeSliderTests
 		});
 	}
 
+	[Fact]
+	public async Task LeavingTheWindow_TakesTheFocusFromTheControl()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+
+		await AttachAsync(view, async handler =>
+		{
+			// Only the foreground window can lose the focus to another one
+			BringToFront(handler.PlatformView);
+			view.Focus();
+			await AssertEventually(() => view.IsFocused, message: "The RangeSlider does not have the focus.");
+			var otherWindow = new Microsoft.UI.Xaml.Window();
+
+			try
+			{
+				// Act
+				otherWindow.Activate();
+
+				// Assert
+				await AssertEventually(() => !view.IsFocused, timeout: 5000, message: "The RangeSlider is still focused in a window that isn't active.");
+			}
+			finally
+			{
+				otherWindow.Close();
+				LeaveFront(handler.PlatformView);
+			}
+		});
+	}
+
 	// UserAppTheme doesn't reach the window that a test opens itself, so the shared test sees only the system's theme
 	[Fact]
 	public async Task ThemeChange_ShowsTheNativeColors()
@@ -247,12 +278,14 @@ public partial class RangeSliderTests
 		await AttachAsync(view, handler =>
 		{
 			var platformView = handler.PlatformView;
+			GetSlider(handler, false).Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
 
 			// Act
 			PressPointer(platformView, GetX(handler, 0.75));
 
 			// Assert
 			AotSafeAssert.Equal(("Pressed", "Pressed"), GetStates(GetSlider(handler, false)));
+			AotSafeAssert.Equal(Microsoft.UI.Xaml.FocusState.Pointer, GetSlider(handler, false).FocusState);
 
 			// Act
 			CompletePointerDrag(platformView);

@@ -141,8 +141,6 @@ public partial class MauiRangeSlider : WGrid
 		}
 	}
 
-	internal bool IsAnyThumbFocused => lowerSlider.FocusState is not FocusState.Unfocused || upperSlider.FocusState is not FocusState.Unfocused;
-
 	double ThumbWidth => lowerSlider.HorizontalThumb is WThumb { ActualWidth: > 0 } thumb ? thumb.ActualWidth : templateThumbWidth;
 
 	internal void SetRange(RangeSliderValues newValues)
@@ -213,6 +211,13 @@ public partial class MauiRangeSlider : WGrid
 	}
 
 	internal bool FocusLowerThumb() => lowerSlider.Focus(FocusState.Programmatic);
+
+	internal bool IsAnyThumbFocused(object? ignoredSlider = null)
+	{
+		return IsFocused(lowerSlider) || IsFocused(upperSlider);
+
+		bool IsFocused(ThumbSlider slider) => !ReferenceEquals(slider, ignoredSlider) && slider.FocusState is not FocusState.Unfocused;
+	}
 
 	// The pointer and keyboard handlers go through Press, MoveTo, CompleteDrag and TryPressKey, and so do the device tests
 	internal void Press(double x)
@@ -419,7 +424,8 @@ public partial class MauiRangeSlider : WGrid
 		// With both thumbs at one place, the pointer may have hovered over the one that this drag didn't pick
 		ShowState(otherSlider, "Normal");
 
-		if (slider.FocusState is FocusState.Unfocused)
+		// Like the native slider: also hides the focus ring that a key showed
+		if (slider.FocusState is not FocusState.Pointer)
 		{
 			slider.Focus(FocusState.Pointer);
 		}
