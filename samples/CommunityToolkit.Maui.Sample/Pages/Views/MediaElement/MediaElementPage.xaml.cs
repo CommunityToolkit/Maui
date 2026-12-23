@@ -51,7 +51,12 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 			// The page stays in the navigation stack and can be shown again, for example after the Popup (a modal page) closes,
 			// or when Shell comes back to this flyout item: keep the player, and only pause the media
 			default:
-				MediaElement.Pause();
+				// The user keeps watching in picture-in-picture while using the rest of the app: OnFullScreenStateChanged pauses the video when it ends
+				if (MediaElement.FullScreenState is not MediaElementScreenState.PictureInPicture)
+				{
+					MediaElement.Pause();
+				}
+
 				break;
 		}
 	}
@@ -83,7 +88,13 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)
 	{
 		logger.LogInformation("Full screen state changed. Old State: {PreviousState}, New State: {NewState}", e.PreviousState, e.NewState);
-		LastFullScreenChangeLabel.Text = $"Last full-screen change: {e.PreviousState} to {e.NewState}";
+		LastFullScreenChangeLabel.Text = $"Last full-screen or picture-in-picture change: {e.PreviousState} to {e.NewState}";
+
+		// The video went back to a page that the user can't see: without this, its sound would go on
+		if (e.PreviousState is MediaElementScreenState.PictureInPicture && Shell.Current.CurrentPage != this)
+		{
+			MediaElement.Pause();
+		}
 	}
 
 	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => logger.LogInformation("Media failed. Error: {ErrorMessage}", e.ErrorMessage);

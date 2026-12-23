@@ -10,7 +10,13 @@ sealed partial class CustomTransportControls : MediaTransportControls
 	const uint enterFullScreenStringId = 5275;
 	const uint exitFullScreenStringId = 5276;
 
+	// WinUI 3 compiles out its compact overlay button too, but still ships the strings of that button (UIA_MEDIA_MINIVIEW and UIA_MEDIA_EXIT_MINIVIEW)
+	const uint enterPictureInPictureStringId = 5526;
+	const uint exitPictureInPictureStringId = 5527;
+
 	public AppBarButton FullScreenButton = new();
+
+	public AppBarButton PictureInPictureButton = new();
 
 	public CustomTransportControls()
 	{
@@ -30,6 +36,32 @@ sealed partial class CustomTransportControls : MediaTransportControls
 
 		SetFullScreenButtonAutomationNameAndToolTip(isElementShownFullScreen);
 	}
+
+	// The glyph of WinUI's compiled-out compact overlay button, and Back to Window to leave picture-in-picture
+	public void UpdatePictureInPictureButtonIcon(bool isElementShownInPictureInPicture)
+	{
+		PictureInPictureButton.Icon = isElementShownInPictureInPicture
+			? new SymbolIcon(Symbol.BackToWindow)
+			: new FontIcon { Glyph = "\uE8B9" };
+
+		SetPictureInPictureButtonAutomationNameAndToolTip(isElementShownInPictureInPicture);
+	}
+
+	public void UpdatePictureInPictureButtonVisibility(bool isButtonVisible)
+	{
+		var visibility = isButtonVisible ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+		if (PictureInPictureButton.Visibility == visibility)
+		{
+			return;
+		}
+
+		PictureInPictureButton.Visibility = visibility;
+		RemeasureCommandBar();
+	}
+
+	internal static string LoadEnterPictureInPictureText() => LoadStringOrDefault(winUIModuleName, enterPictureInPictureStringId, "Enter MiniView");
+
+	internal static string LoadExitPictureInPictureText() => LoadStringOrDefault(winUIModuleName, exitPictureInPictureStringId, "Exit MiniView");
 
 	internal static string LoadEnterFullScreenText() => LoadStringOrDefault(winUIModuleName, enterFullScreenStringId, "Full Screen");
 
@@ -52,6 +84,12 @@ sealed partial class CustomTransportControls : MediaTransportControls
 	{
 		base.OnApplyTemplate();
 
+		if (GetTemplateChild("PictureInPictureButton") is AppBarButton pictureInPictureButton)
+		{
+			PictureInPictureButton = pictureInPictureButton;
+			SetPictureInPictureButtonAutomationNameAndToolTip(isElementShownInPictureInPicture: false);
+		}
+
 		if (GetTemplateChild("FullWindowButton") is AppBarButton appBarButton)
 		{
 			FullScreenButton = appBarButton;
@@ -63,6 +101,14 @@ sealed partial class CustomTransportControls : MediaTransportControls
 		}
 	}
 
+	// WinUI spreads the buttons over the whole bar and measures it again only when its size, its tracks or IsCompact change: without this, a
+	// button that appears once the video opens pushes the full-screen button out of the bar
+	void RemeasureCommandBar()
+	{
+		IsCompact = !IsCompact;
+		IsCompact = !IsCompact;
+	}
+
 	// An AppBarButton's automation name is AutomationProperties.Name, else its Label; a tooltip never becomes the name, so both are set.
 	void SetFullScreenButtonAutomationNameAndToolTip(bool isElementShownFullScreen)
 	{
@@ -70,6 +116,14 @@ sealed partial class CustomTransportControls : MediaTransportControls
 
 		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, text);
 		ToolTipService.SetToolTip(FullScreenButton, text);
+	}
+
+	void SetPictureInPictureButtonAutomationNameAndToolTip(bool isElementShownInPictureInPicture)
+	{
+		var text = isElementShownInPictureInPicture ? LoadExitPictureInPictureText() : LoadEnterPictureInPictureText();
+
+		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PictureInPictureButton, text);
+		ToolTipService.SetToolTip(PictureInPictureButton, text);
 	}
 
 	[LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]

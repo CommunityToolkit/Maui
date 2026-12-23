@@ -235,6 +235,14 @@ public partial class MediaManager
 	}
 
 	/// <summary>
+	/// Update whether the user can play the video in picture-in-picture.
+	/// </summary>
+	public void UpdateShouldAllowPictureInPicture()
+	{
+		PlatformUpdateShouldAllowPictureInPicture();
+	}
+
+	/// <summary>
 	/// Copies the current position of the platform's player into <see cref="IMediaElement.Position"/>.
 	/// </summary>
 	/// <remarks>
@@ -329,6 +337,16 @@ public partial class MediaManager
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls();
 
 	/// <summary>
+	/// Invokes the platform functionality to allow or refuse picture-in-picture.
+	/// </summary>
+	/// <remarks>
+	/// On iOS and Mac Catalyst it sets whether AVKit's player offers picture-in-picture. On Android and Windows it does nothing: the platform view
+	/// follows <see cref="IMediaElement.ShouldAllowPictureInPicture"/> itself, so an override can't refuse picture-in-picture there. To refuse it on
+	/// every platform, set <see cref="IMediaElement.ShouldAllowPictureInPicture"/> to <see langword="false"/>.
+	/// </remarks>
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture();
+
+	/// <summary>
 	/// Invokes the platform functionality to update the media playback position.
 	/// </summary>
 	/// <remarks>
@@ -360,6 +378,7 @@ partial class MediaManager
 	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork() => ValueTask.CompletedTask;
 	protected virtual partial void PlatformUpdateSpeed() { }
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls() { }
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture() { }
 	protected virtual partial void PlatformUpdatePosition() { }
 	protected virtual partial void PlatformUpdateVolume() { }
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn() { }

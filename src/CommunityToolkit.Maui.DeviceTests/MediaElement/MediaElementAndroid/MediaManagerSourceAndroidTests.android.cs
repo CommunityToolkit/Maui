@@ -1281,6 +1281,60 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Without artwork the update applies the next source inside the MediaEnded handler, so the ended state must not be applied after it.
+	// Catches: Stopped applied over the Opening of the source that the handler set (#3491).
+	[Fact]
+	public async Task SourceSetByAMediaEndedHandlerIsNotReportedAsStopped()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldAutoPlay = true);
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var hasSetTheNextSource = false;
+			mediaElement.MediaEnded += (_, _) =>
+			{
+				if (!hasSetTheNextSource)
+				{
+					hasSetTheNextSource = true;
+					mediaElement.Source = MediaSource.FromResource(toneAsset);
+				}
+			};
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
+			await WaitUntilAsync(() => recorder.OpenedCount > 1, "The source that the MediaEnded handler set never opened.");
+
+			// Assert
+			Assert.DoesNotContain((MediaElementState.Opening, MediaElementState.Stopped), recorder.Transitions);
+		});
+	}
+
+	// Catches: Stopped applied over the None of a Source that the handler removed.
+	[Fact]
+	public async Task SourceRemovedByAMediaEndedHandlerLeavesTheStateNone()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldAutoPlay = true);
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			mediaElement.MediaEnded += (_, _) => mediaElement.Source = null;
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
+			await WaitUntilAsync(() => recorder.EndedCount > 0, "The media never ended.");
+			var isStateChanged = await AssertHelpers.Wait(() => mediaElement.CurrentState is not MediaElementState.None, timeout: 1000);
+
+			// Assert
+			Assert.False(isStateChanged, $"State after the Source was removed: {mediaElement.CurrentState}.");
+		});
+	}
+
 	// Media that a newer source replaces before it is ready never opens, and the newer source opens once.
 	[Fact]
 	public async Task MediaReplacedBeforeItIsReadyNeverOpens()

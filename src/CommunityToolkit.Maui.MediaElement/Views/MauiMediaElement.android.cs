@@ -15,7 +15,7 @@ namespace CommunityToolkit.Maui.Core.Views;
 /// <summary>
 /// The user-interface element that represents the <see cref="MediaElement"/> on Android.
 /// </summary>
-public class MauiMediaElement : CoordinatorLayout
+public partial class MauiMediaElement : CoordinatorLayout
 {
 	readonly RelativeLayout relativeLayout;
 	readonly PlayerView playerView;
@@ -26,6 +26,8 @@ public class MauiMediaElement : CoordinatorLayout
 	bool isStatusBarVisible;
 	bool isNavigationBarVisible;
 	bool isDetachingFromWindow;
+	bool shouldHideSystemBarsOnWindowFocus;
+	MediaElementScreenState screenState = MediaElementScreenState.Default;
 
 	// Full screen is left in the window of the activity it was entered in, never in Platform.CurrentActivity's: when that activity finishes,
 	// Android resumes the activity below it, which becomes the current activity, before it destroys the finishing one and detaches this view.
@@ -85,10 +87,13 @@ public class MauiMediaElement : CoordinatorLayout
 		relativeLayout.AddView(playerView);
 
 		AddView(relativeLayout);
+
+		AddPictureInPictureButton();
+		WatchVideoFrameLayout();
 	}
 
 	/// <summary>
-	/// Occurs when the view entered or left full screen.
+	/// Occurs when the view entered or left full screen or picture-in-picture.
 	/// </summary>
 	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
 	{
@@ -98,6 +103,12 @@ public class MauiMediaElement : CoordinatorLayout
 
 	public override void OnDetachedFromWindow()
 	{
+		if (ShouldStayInPictureInPictureWhenDetached())
+		{
+			base.OnDetachedFromWindow();
+			return;
+		}
+
 		if (fullScreenActivity is not null)
 		{
 			isDetachingFromWindow = true;
@@ -114,7 +125,42 @@ public class MauiMediaElement : CoordinatorLayout
 			// leave a full screen that the view is no longer in. Media3 reports the new state to the click listener, which ignores it.
 			playerView.SetFullscreenButtonState(false);
 		}
+
+		LeavePictureInPictureOnDetach();
 		base.OnDetachedFromWindow();
+	}
+
+	/// <inheritdoc/>
+	public override void OnAttachedToWindow()
+	{
+		base.OnAttachedToWindow();
+		RefreshPictureInPicture();
+	}
+
+	/// <inheritdoc/>
+	public override void OnWindowFocusChanged(bool hasWindowFocus)
+	{
+		base.OnWindowFocusChanged(hasWindowFocus);
+
+		if (hasWindowFocus)
+		{
+			// Posted, because it can take the video out of the decor view: Android crashes while it still tells the decor view's children about the focus
+			Post(() =>
+			{
+				pictureInPictureCoordinator?.ConfirmExpansion();
+				HideSystemBarsAfterPictureInPicture();
+			});
+		}
+	}
+
+	// Only after picture-in-picture: at any other return of the focus, bars that the app or the user has shown in full screen stay
+	void HideSystemBarsAfterPictureInPicture()
+	{
+		if (shouldHideSystemBarsOnWindowFocus && fullScreenActivity is Activity activity)
+		{
+			shouldHideSystemBarsOnWindowFocus = false;
+			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
+		}
 	}
 
 	/// <summary>
@@ -149,6 +195,8 @@ public class MauiMediaElement : CoordinatorLayout
 
 			fullScreenWindowRemovalWatcher?.Stop();
 			fullScreenWindowRemovalWatcher = null;
+
+			DisposePictureInPicture();
 		}
 
 		// Only the constructor that takes a PlayerView sets playerView: a view that Android created or wrapped has no player to release
@@ -204,12 +252,13 @@ public class MauiMediaElement : CoordinatorLayout
 
 		fullScreenActivity = activity;
 		fullScreenWindowRemovalWatcher = new WindowRemovalWatcher(window.DecorView, LeaveFullScreenOfTheRemovedWindow);
-		RemoveView(relativeLayout);
-		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
+		MoveLayoutOverWindow(window);
+		RequestVideoFrameLayout();
 
 		SetSystemBarsVisibility(window, saveSystemBarsVisibility: true);
 
-		RaiseFullScreenStateChanged(MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
+		ReportScreenState(MediaElementScreenState.FullScreen);
+		RefreshPictureInPicture();
 	}
 
 	void LeaveFullScreen(Activity activity)
@@ -220,6 +269,22 @@ public class MauiMediaElement : CoordinatorLayout
 		fullScreenWindowRemovalWatcher?.Stop();
 		fullScreenWindowRemovalWatcher = null;
 
+		MoveLayoutBackIntoThisView();
+
+		SetSystemBarsVisibility(window, saveSystemBarsVisibility: false);
+
+		ReportScreenState(MediaElementScreenState.Default);
+		RefreshPictureInPicture();
+	}
+
+	void MoveLayoutOverWindow(global::Android.Views.Window window)
+	{
+		RemoveView(relativeLayout);
+		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
+	}
+
+	void MoveLayoutBackIntoThisView()
+	{
 		// The layout always leaves the decor view. The view can detach while its activity is destroyed and the decor view lives on: in OnDestroy,
 		// or when Android relaunches the activity with its window preserved (a resize) and hands the decor view to the new activity. Left there,
 		// the layout would be measured with the layout parameters of this view, which throws ClassCastException. A window that is removed has
@@ -237,15 +302,22 @@ public class MauiMediaElement : CoordinatorLayout
 		{
 			AddView(relativeLayout);
 		}
-
-		SetSystemBarsVisibility(window, saveSystemBarsVisibility: false);
-
-		RaiseFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
 	}
 
-	// Every way into and out of full screen (the button, a detach, a window that is removed, the view's disposal) goes through EnterFullScreen and LeaveFullScreen
-	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+	// Every way into and out of full screen (the button, a detach, a window that is removed, the view's disposal) goes through EnterFullScreen and
+	// LeaveFullScreen, and every way into and out of picture-in-picture through the coordinator's listener, the window focus, a window that is
+	// removed, an activity that goes away and the view's disposal
+	void ReportScreenState(MediaElementScreenState newState)
+	{
+		if (newState == screenState)
+		{
+			return;
+		}
+
+		var previousState = screenState;
+		screenState = newState;
 		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
+	}
 
 	// While the window is torn down, the decor view detaches its children in a loop over the count it read before: a child removed during that
 	// loop leaves a null that the loop then dereferences, and a child also attached to this view is detached twice. Android tells the window

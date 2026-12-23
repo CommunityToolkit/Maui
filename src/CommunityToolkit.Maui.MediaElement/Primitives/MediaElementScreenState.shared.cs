@@ -1,22 +1,26 @@
 ﻿namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
-/// Represents how a media element is shown: in its place on the page, or full screen.
+/// Represents where the media element's video is shown: in its place on the page, full screen, or in picture-in-picture.
 /// </summary>
 /// <remarks>
-/// To find out whether the media element is full screen, compare with <see cref="FullScreen"/>, and not with <see cref="Default"/>: another value,
-/// such as picture-in-picture, can be added later.
+/// Compare with <see cref="FullScreen"/> and <see cref="PictureInPicture"/>, and not with <see cref="Default"/>: another value can be added later.
 /// </remarks>
 public enum MediaElementScreenState
 {
 	/// <summary>
-	/// The media element is shown in its place on the page, not full screen. It is also the value while the media element has no handler.
-	/// On iOS and Mac Catalyst it is also the value while the video plays in picture-in-picture.
+	/// The video is shown in its place on the page. It is also the value while the media element has no handler.
 	/// </summary>
 	Default = 0,
 
 	/// <summary>
-	/// The platform's player shows the media element full screen, over the rest of the app.
+	/// The platform's player shows the video full screen, over the rest of the app.
 	/// </summary>
 	FullScreen = 1,
+
+	/// <summary>
+	/// The video plays in picture-in-picture: in the system's small floating window on Android, iOS and Mac Catalyst, or on Windows in the
+	/// app's own window, shrunk to a small always-on-top window that shows only the video.
+	/// </summary>
+	PictureInPicture = 2,
 }

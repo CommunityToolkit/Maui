@@ -1,5 +1,8 @@
 ﻿using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui.Handlers;
 
 namespace CommunityToolkit.Maui.Core.Handlers;
@@ -36,6 +39,9 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, MauiMediaEl
 	{
 		platformView.FullScreenStateChanged += OnFullScreenStateChanged;
 		base.ConnectHandler(platformView);
+
+		var loggerFactory = MauiContext?.Services.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance;
+		platformView.ConnectMediaElement(VirtualView, loggerFactory.CreateLogger(nameof(MauiMediaElement)));
 	}
 
 	/// <inheritdoc/>
@@ -45,6 +51,7 @@ public partial class MediaElementHandler : ViewHandler<MediaElement, MauiMediaEl
 		ArgumentNullException.ThrowIfNull(platformView);
 
 		platformView.FullScreenStateChanged -= OnFullScreenStateChanged;
+		platformView.DisconnectMediaElement();
 
 		platformView.Dispose();
 		Dispose();

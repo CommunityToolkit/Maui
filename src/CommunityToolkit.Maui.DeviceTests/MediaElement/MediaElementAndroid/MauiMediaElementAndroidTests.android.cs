@@ -372,6 +372,59 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	[Fact]
+	public async Task SystemBarsShownAgainAfterPictureInPictureHideWhenTheWindowGetsTheFocus()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var window = GetActivityWindow();
+			var button = GetFullscreenButton(mediaElement);
+			await ShowSystemBarsAsync(window);
+			button.PerformClick();
+			await WaitUntilSystemBarsSettleAsync(window, visible: false);
+
+			using var dialog = new Dialog(window.Context!);
+			dialog.Show();
+			try
+			{
+				await WaitUntilAsync(() => !platformView.HasWindowFocus, "The dialog never took the window focus.");
+
+				// Act
+				platformView.OnPictureInPictureStarted();
+				platformView.OnPictureInPictureEnded(wasClosed: false);
+
+				// What Android 8.1 does after an early return: it shows the bars again while the window has no focus yet
+				if (OperatingSystem.IsAndroidVersionAtLeast(30))
+				{
+					WindowCompat.GetInsetsController(window, window.DecorView)!.Show(WindowInsetsCompat.Type.SystemBars());
+				}
+				else
+				{
+					window.DecorView.SystemUiFlags = SystemUiFlags.Visible;
+				}
+			}
+			finally
+			{
+				dialog.Dismiss();
+			}
+
+			// Assert
+			await WaitUntilAsync(() => platformView.HasWindowFocus, "The window never got the focus back.");
+			await WaitUntilSystemBarsSettleAsync(window, visible: false);
+
+			// Act
+			button.PerformClick();
+
+			// Assert
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -1557,21 +1610,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 
 		// The disconnect that HostAsync ends with must not report the same leave a second time
 		Assert.Equal(2, fullScreenStateChanges.Count);
-	}
-
-	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected
-	// about 1.9 s after their removal, whether or not they had been in full screen, and the shared collection loop gives up before that. The
-	// window listener was collected after about 150 ms. A listener the window still referenced would keep the view alive as long as the window.
-	static async Task AssertCollectedWithinAsync(TimeSpan timeout, params (string Name, WeakReference Reference)[] references)
-	{
-		var stopwatch = Stopwatch.StartNew();
-		while (stopwatch.Elapsed < timeout && references.Any(reference => reference.Reference.IsAlive))
-		{
-			await AssertionExtensions.Collect();
-			await Task.Delay(100);
-		}
-
-		await AssertCollectedAsync(references);
 	}
 
 	static AWindow GetActivityWindow() =>

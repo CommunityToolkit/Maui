@@ -24,12 +24,32 @@ public partial class MauiMediaElement : Grid, IDisposable
 	readonly WeakEventManager fullScreenEventManager = new();
 	readonly Popup popup = new();
 	readonly Grid fullScreenGrid = new();
+
+	// Picture-in-picture needs a popup of its own: the full-screen popup isn't constrained to the window, and in a compact overlay window it
+	// becomes a separate always-on-top window over the title bar, which then can't be dragged and whose close button can't be clicked. WinUI
+	// refuses to change ShouldConstrainToRootBounds on a popup that was ever opened, so the full-screen popup can't be reused (issue #3556).
+	readonly Popup pictureInPicturePopup = new() { ShouldConstrainToRootBounds = true };
 	readonly MediaPlayerElement mediaPlayerElement;
 	readonly CustomTransportControls? customTransportControls;
 	bool doesNavigationBarExistBeforeFullScreen;
 	bool didPageSetNavigationBarVisibility;
 	Page? pageWithHiddenNavigationBar;
 	bool isDisposed;
+	MediaElement? mediaElement;
+	MediaElementScreenState screenState = MediaElementScreenState.Default;
+
+	MediaElementScreenState screenStateBeforePictureInPicture = MediaElementScreenState.Default;
+
+	// Null unless the PiP button replaced the window's presenter: a window that the app put in compact overlay itself stays in it. As for full
+	// screen, the presenter itself is kept, so that the window returns to its size and position.
+	AppWindowPresenter? windowPresenterBeforePictureInPicture;
+
+	// Null unless the app gave its window a minimum size, which picture-in-picture lifts
+	Microsoft.Maui.Controls.Window? windowWithLiftedMinimumSize;
+
+	// Set while picture-in-picture shows: the window whose close button and size the element follows
+	AppWindow? pictureInPictureAppWindow;
+	XamlRoot? pictureInPictureXamlRoot;
 
 	// Null unless the button itself made the window full screen: a window that the app made full screen (a kiosk app, its own full-screen key)
 	// stays full screen when the element leaves it. The presenter itself is kept, not its kind: SetPresenter(kind) applies the window's default
@@ -49,6 +69,9 @@ public partial class MauiMediaElement : Grid, IDisposable
 		this.mediaPlayerElement = mediaPlayerElement;
 		customTransportControls = SetTransportControls();
 		Children.Add(this.mediaPlayerElement);
+
+		// The PiP button needs the element's window, which is known once the element is loaded
+		Loaded += OnLoaded;
 	}
 
 	/// <summary>
@@ -57,9 +80,18 @@ public partial class MauiMediaElement : Grid, IDisposable
 	~MauiMediaElement() => Dispose(false);
 
 	/// <summary>
-	/// Occurs when the element moved into its full-screen popup, or back out of it.
+	/// Occurs when the element moved into its full-screen or picture-in-picture popup, or back out of it.
 	/// </summary>
 	internal event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged
+	{
+		add => fullScreenEventManager.AddEventHandler(value);
+		remove => fullScreenEventManager.RemoveEventHandler(value);
+	}
+
+	/// <summary>
+	/// Occurs when the user closed the picture-in-picture window, which pauses the video.
+	/// </summary>
+	internal event EventHandler PictureInPictureClosed
 	{
 		add => fullScreenEventManager.AddEventHandler(value);
 		remove => fullScreenEventManager.RemoveEventHandler(value);
@@ -96,6 +128,28 @@ public partial class MauiMediaElement : Grid, IDisposable
 			if (customTransportControls?.FullScreenButton is not null)
 			{
 				customTransportControls.FullScreenButton.Click -= OnFullScreenButtonClick;
+			}
+
+			if (customTransportControls?.PictureInPictureButton is not null)
+			{
+				customTransportControls.PictureInPictureButton.Click -= OnPictureInPictureButtonClick;
+			}
+
+			Loaded -= OnLoaded;
+			DisconnectMediaElement();
+
+			// As for full screen below: nothing else would give the window its presenter back or close the popup over the disposed player
+			if (screenState is MediaElementScreenState.PictureInPicture)
+			{
+				if ((pictureInPictureAppWindow ?? GetAppWindowOfThisElement()) is AppWindow pictureInPictureWindow)
+				{
+					LeavePictureInPicture(pictureInPictureWindow, MediaElementScreenState.Default);
+				}
+				else
+				{
+					MoveElementOutOfPictureInPicture();
+					MoveElementOutOfFullScreen();
+				}
 			}
 
 			// Disposed while the element is shown full screen (the page was popped and the handler disconnected): its button stops working, so
@@ -140,8 +194,11 @@ public partial class MauiMediaElement : Grid, IDisposable
 			? AppWindow.GetFromWindowId(environment.AppWindowId)
 			: null;
 
+	static Microsoft.Maui.Controls.Window? GetMauiWindow(AppWindow appWindow) =>
+		Application.Current?.Windows.FirstOrDefault(window => window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow && platformWindow.AppWindow.Id == appWindow.Id);
+
 	static Page GetCurrentPageOfWindow(AppWindow appWindow) =>
-		Application.Current?.Windows.FirstOrDefault(window => window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow && platformWindow.AppWindow.Id == appWindow.Id)?.Page is Page page
+		GetMauiWindow(appWindow)?.Page is Page page
 			? PageExtensions.GetCurrentPage(page)
 			: CurrentPage;
 
@@ -202,6 +259,8 @@ public partial class MauiMediaElement : Grid, IDisposable
 				return;
 			}
 			temp.FullScreenButton.Click += OnFullScreenButtonClick;
+			temp.PictureInPictureButton.Click += OnPictureInPictureButtonClick;
+			RefreshPictureInPictureButton();
 		};
 		mediaPlayerElement.TransportControls = temp;
 		ApplyCustomStyle();
@@ -213,6 +272,13 @@ public partial class MauiMediaElement : Grid, IDisposable
 		// A button that can be pressed is in a window, so its element has one: without a window there is nothing to put in full screen
 		if (GetAppWindowOfThisElement() is not AppWindow appWindow)
 		{
+			return;
+		}
+
+		// From picture-in-picture, the full-screen button goes straight to full screen, as one move
+		if (screenState is MediaElementScreenState.PictureInPicture)
+		{
+			LeavePictureInPicture(appWindow, MediaElementScreenState.FullScreen);
 			return;
 		}
 
@@ -248,6 +314,11 @@ public partial class MauiMediaElement : Grid, IDisposable
 		Shell.SetNavBarIsVisible(currentPage, false);
 		pageWithHiddenNavigationBar = currentPage;
 
+		ShowElementInFullScreenPopup();
+	}
+
+	void ShowElementInFullScreenPopup()
+	{
 		var displayInfo = DeviceDisplay.Current.MainDisplayInfo;
 		mediaPlayerElement.Width = displayInfo.Width / displayInfo.Density;
 		mediaPlayerElement.Height = displayInfo.Height / displayInfo.Density;
@@ -269,7 +340,7 @@ public partial class MauiMediaElement : Grid, IDisposable
 		}
 
 		customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
-		RaiseFullScreenStateChanged(MediaElementScreenState.Default, MediaElementScreenState.FullScreen);
+		ReportScreenState(MediaElementScreenState.FullScreen);
 	}
 
 	// The one way the element leaves full screen, for the button and for Dispose. The presenter comes back only if the button replaced it and the
@@ -312,9 +383,19 @@ public partial class MauiMediaElement : Grid, IDisposable
 		mediaPlayerElement.Height = parent?.Height ?? mediaPlayerElement.Height;
 
 		customTransportControls?.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
-		RaiseFullScreenStateChanged(MediaElementScreenState.FullScreen, MediaElementScreenState.Default);
+		ReportScreenState(MediaElementScreenState.Default);
 	}
 
-	void RaiseFullScreenStateChanged(MediaElementScreenState previousState, MediaElementScreenState newState) =>
+	void ReportScreenState(MediaElementScreenState newState)
+	{
+		if (newState == screenState)
+		{
+			return;
+		}
+
+		var previousState = screenState;
+		screenState = newState;
+		RefreshPictureInPictureButton();
 		fullScreenEventManager.HandleEvent(this, new FullScreenStateChangedEventArgs(previousState, newState), nameof(FullScreenStateChanged));
+	}
 }
