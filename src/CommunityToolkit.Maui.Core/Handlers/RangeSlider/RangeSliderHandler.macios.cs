@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Maui.Core.Views;
 using Microsoft.Maui.Platform;
 
@@ -21,7 +22,7 @@ public partial class RangeSliderHandler
 	protected override void DisconnectHandler(MauiRangeSlider platformView)
 	{
 		platformEventProxy.Disconnect(platformView);
-		platformView.EndDrag();
+		platformView.ForgetDrag();
 
 		if (((IElementHandler)this).VirtualView is IRangeSlider view)
 		{
@@ -124,7 +125,7 @@ public partial class RangeSliderHandler
 			}
 		}
 
-		bool TryGetHandler([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out RangeSliderHandler? handler, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IRangeSlider? view)
+		bool TryGetHandler([NotNullWhen(true)] out RangeSliderHandler? handler, [NotNullWhen(true)] out IRangeSlider? view)
 		{
 			handler = handlerReference?.TryGetTarget(out var target) is true ? target : null;
 			view = handler is null ? null : ((IElementHandler)handler).VirtualView as IRangeSlider;

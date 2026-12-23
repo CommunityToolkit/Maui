@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using CoreAnimation;
 using CoreGraphics;
 using Foundation;
@@ -161,20 +163,13 @@ public partial class MauiRangeSlider : UIControl
 
 		if (drag is not null)
 		{
-			EndDrag();
+			ForgetDrag();
 			ThumbDragCompleted?.Invoke(this, EventArgs.Empty);
 		}
 	}
 
 	/// <inheritdoc/>
-	public override void CancelTracking(UIEvent? uievent)
-	{
-		if (drag is not null)
-		{
-			EndDrag();
-			ThumbDragCanceled?.Invoke(this, EventArgs.Empty);
-		}
-	}
+	public override void CancelTracking(UIEvent? uievent) => CancelDrag();
 
 	/// <inheritdoc/>
 	// Swipe back, SwipeView and CarouselView would otherwise take a sideways drag away. Vertical scrolling stays possible.
@@ -283,7 +278,7 @@ public partial class MauiRangeSlider : UIControl
 		// First, because UIKit can cancel the touch of a control that gets disabled, which would restore the old values
 		if (!isEnabled)
 		{
-			EndDrag();
+			ForgetDrag();
 		}
 
 		Enabled = lowerSlider.Enabled = upperSlider.Enabled = isEnabled;
@@ -291,8 +286,8 @@ public partial class MauiRangeSlider : UIControl
 		SetNeedsLayout();
 	}
 
-	// Forgets the drag without reporting it, so that whatever UIKit still sends for its touch changes nothing
-	internal void EndDrag()
+	// Without reporting it, so that whatever UIKit still sends for its touch changes nothing
+	internal void ForgetDrag()
 	{
 		drag = null;
 		trackedSlider = null;
@@ -355,6 +350,15 @@ public partial class MauiRangeSlider : UIControl
 		ThumbMoved?.Invoke(this, new(thumbPosition.Thumb, values.GetValueAtPosition(thumbPosition.Position)));
 	}
 
+	void CancelDrag()
+	{
+		if (drag is not null)
+		{
+			ForgetDrag();
+			ThumbDragCanceled?.Invoke(this, EventArgs.Empty);
+		}
+	}
+
 	void MoveThumb(RangeSliderThumb thumb, RangeSliderMove move)
 	{
 		var value = values.GetNextValue(thumb, move);
@@ -400,7 +404,7 @@ public partial class MauiRangeSlider : UIControl
 
 	void UpdateFocusEffect() => FocusEffect = UIFocusHaloEffect.Create(GetThumbRectangle(GetPosition(focusedThumb)));
 
-	bool TryGetGlassThumbAt(CGPoint point, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out UISlider? slider)
+	bool TryGetGlassThumbAt(CGPoint point, [NotNullWhen(true)] out UISlider? slider)
 	{
 		var lowerThumb = GetThumbRectangle(values.LowerPosition);
 		var upperThumb = GetThumbRectangle(values.UpperPosition);
@@ -444,7 +448,7 @@ public partial class MauiRangeSlider : UIControl
 		}
 
 		MoveDragToSlider(slider);
-		EndDrag();
+		ForgetDrag();
 		ThumbDragCompleted?.Invoke(this, EventArgs.Empty);
 	}
 
@@ -452,7 +456,7 @@ public partial class MauiRangeSlider : UIControl
 	{
 		if (slider == trackedSlider)
 		{
-			CancelTracking(null);
+			CancelDrag();
 		}
 	}
 
@@ -565,7 +569,7 @@ public partial class MauiRangeSlider : UIControl
 
 		public override string? AccessibilityValue
 		{
-			get => Superview is MauiRangeSlider container ? container.values.GetSpokenValue(Thumb, System.Globalization.CultureInfo.CurrentCulture) : base.AccessibilityValue;
+			get => Superview is MauiRangeSlider container ? container.values.GetSpokenValue(Thumb, CultureInfo.CurrentCulture) : base.AccessibilityValue;
 			set => base.AccessibilityValue = value;
 		}
 

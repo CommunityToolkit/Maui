@@ -40,7 +40,8 @@ public partial class RangeSliderTests
 			// Only the glass thumb, which is wider than high, is tracked by UIKit
 			Assert.Same(thumb.Width > thumb.Height ? slider : platformView, onThumb);
 			Assert.Same(platformView, onTrack);
-			Assert.Same(platformView, onDisabledThumb);
+			// UIKit returns no view for a disabled control on some versions, and the control itself on others
+			Assert.False(onDisabledThumb is UISlider);
 		});
 	}
 
@@ -267,6 +268,44 @@ public partial class RangeSliderTests
 		{
 			await InvokeOnMainThreadAsync(() => UISlider.Appearance.ThumbTintColor = originalColor);
 		}
+	}
+
+	[Fact]
+	public async Task ThemeChange_KeepsTheNativeTrackColor()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, UpperValue = 50 };
+		var layout = new VerticalStackLayout { WidthRequest = 300, Children = { view } };
+
+		await AttachAndRun(layout, async _ =>
+		{
+			await view.OnLoadedAsync();
+			var rangeSliderView = Assert.IsType<RangeSliderHandler>(view.Handler).PlatformView;
+			var layoutView = Assert.IsType<UIView>(layout.Handler?.PlatformView, false);
+
+			foreach (var style in (UIUserInterfaceStyle[])[UIUserInterfaceStyle.Light, UIUserInterfaceStyle.Dark, UIUserInterfaceStyle.Light])
+			{
+				// Act
+				// The test window doesn't follow Application.UserAppTheme
+				layoutView.OverrideUserInterfaceStyle = style;
+				await AssertEventually(() => rangeSliderView.TraitCollection.UserInterfaceStyle == style, message: $"The views didn't switch to the {style} style.");
+
+				// UISlider doesn't redraw its track for a new style on every iOS version, so only a new one shows the platform's color
+				var platformSlider = new Slider { Maximum = 100, Value = 50 };
+				layout.Add(platformSlider);
+				await platformSlider.OnLoadedAsync();
+				var sliderView = Assert.IsType<UIView>(platformSlider.Handler?.PlatformView, false);
+
+				// Assert
+				await AssertEventually(async () =>
+					(await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext))
+						.HasSameMiddlePixel(await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext), 0.75),
+					timeout: 5000, message: $"The track in the {style} style doesn't have the platform slider's color.");
+
+				layout.Remove(platformSlider);
+			}
+		});
 	}
 
 	static CGRect GetThumbRectangle(UISlider slider, double position) =>
