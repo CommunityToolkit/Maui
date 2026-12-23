@@ -397,7 +397,11 @@ public partial class MauiRangeSlider : UIControl
 		return true;
 	}
 
-	void UpdateFocusEffect() => FocusEffect = UIFocusHaloEffect.Create(GetThumbRectangle(GetPosition(focusedThumb)));
+	void UpdateFocusEffect()
+	{
+		var thumb = GetThumbRectangle(GetPosition(focusedThumb));
+		FocusEffect = UIFocusHaloEffect.Create(UIBezierPath.FromRoundedRect(thumb, thumb.Height / 2));
+	}
 
 	bool TryGetGlassThumbAt(CGPoint point, [NotNullWhen(true)] out UISlider? slider)
 	{
