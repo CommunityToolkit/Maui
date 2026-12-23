@@ -793,6 +793,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 				"A disabled thumb still shows the app's color.");
 		});
 	}
+
 	[Fact]
 	public async Task Pixels_ControlThatGetsEnabled_ShowsItsLatestThumbColors()
 	{
@@ -815,7 +816,6 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 				"The enabled control does not show the latest color of each thumb.");
 		});
 	}
-
 
 	[Theory]
 	[InlineData(14d, 10d, null!, 25d, 75d, FlowDirection.LeftToRight, 0.5)]
