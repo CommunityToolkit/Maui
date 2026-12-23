@@ -22,7 +22,11 @@ public partial class RangeSliderHandler
 	{
 		// Material draws at the top of a higher view, and every other platform shows the slider in the middle
 		var height = PlatformView.Context.FromPixels(PlatformView.MeasuredHeight);
-		base.PlatformArrange(new Rect(frame.X, frame.Y + (frame.Height - height) / 2, frame.Width, height));
+		var top = (frame.Height - height) / 2;
+		base.PlatformArrange(new Rect(frame.X, frame.Y + top, frame.Width, height));
+
+		// .NET MAUI has just measured the pivot of rotations and scales from the top of the whole frame
+		(ContainerView ?? PlatformView).PivotY = PlatformView.Context.ToPixels(VirtualView.AnchorY * frame.Height - top);
 	}
 
 	// The view keeps the colors of the theme it was created in

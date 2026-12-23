@@ -442,14 +442,16 @@ public partial class RangeSliderTests : IAsyncLifetime
 	}
 
 	[Theory]
-	[InlineData(-1, 100)]
-	[InlineData(100, -1)]
-	public async Task SliderIsInTheMiddleOfAHigherPlace(double heightRequest, double rowHeight)
+	[InlineData(-1, 100, 0)]
+	[InlineData(100, -1, 0)]
+	[InlineData(-1, 100, 180)]
+	public async Task SliderIsInTheMiddleOfAHigherPlace(double heightRequest, double rowHeight, double rotation)
 	{
 		// Arrange
 		SetupBuilder();
 		var view = CreateRangeSliderWithColoredThumbs(25, 75);
 		view.HeightRequest = heightRequest;
+		view.Rotation = rotation;
 		var grid = new Grid { WidthRequest = 300, HeightRequest = rowHeight, Children = { view } };
 
 		// Act
