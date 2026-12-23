@@ -848,6 +848,12 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			await AttachAndRun(layout, async _ =>
 			{
 				await ((View)layout.Children[^1]).OnLoadedAsync();
+#if WINDOWS
+				// UserAppTheme doesn't reach the window that a test opens itself
+				var platformLayout = Assert.IsType<PlatformView>(layout.Handler?.PlatformView, false);
+				var root = Assert.IsType<PlatformView>(platformLayout.XamlRoot.Content, false);
+				root.RequestedTheme = theme is AppTheme.Dark ? Microsoft.UI.Xaml.ElementTheme.Dark : Microsoft.UI.Xaml.ElementTheme.Light;
+#endif
 
 				// Act
 				var screenshot = await layout.CaptureAsync();
