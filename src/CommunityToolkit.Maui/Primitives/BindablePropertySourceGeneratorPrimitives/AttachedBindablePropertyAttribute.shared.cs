@@ -38,6 +38,12 @@ namespace CommunityToolkit.Maui;
 /// The name can be qualified, such as <c>Helpers.OnRatingChanged</c>. The member must be found from, and accessible from, the declaring class, and it must convert to the delegate type below.
 /// A name that cannot be used is reported as an error on the attribute argument (<c>MCTSG010</c> to <c>MCTSG012</c>, <c>MCTSG023</c> to <c>MCTSG025</c>, <c>MCTSG039</c>). A method that another source generator writes is found too.
 /// </para>
+/// <para>
+/// The string can also hold code, such as the lambda <c>"(bindable, oldValue, newValue) => ((VisualElement)bindable).InvalidateMeasure()"</c>.
+/// The code can use what the file with the attribute can use, including its <see langword="using"/> directives, but not a <see langword="file"/>-local type.
+/// Code that does not compile is reported as an error on the attribute argument (<c>MCTSG044</c>).
+/// Prefer <see langword="nameof"/> and a method: the editor does not check, complete or refactor code inside a string, and it can call a <see langword="using"/> directive that only such code needs unnecessary (<c>IDE0005</c>). Keep that directive.
+/// </para>
 /// <list type="bullet">
 /// <item><description><see cref="ValidateValueMethodName"/>: <c>static bool {MethodName}(BindableObject bindable, object value)</c></description></item>
 /// <item><description><see cref="CoerceValueMethodName"/>: <c>static object {MethodName}(BindableObject bindable, object value)</c></description></item>

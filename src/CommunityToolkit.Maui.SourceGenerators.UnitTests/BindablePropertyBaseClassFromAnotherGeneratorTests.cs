@@ -87,8 +87,8 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		["DefaultValueCreatorQualifiedWithTheBaseClass"] = (cardBaseSource + "public partial class Card { [BindableProperty(DefaultValueCreatorMethodName = nameof(CardBase.CreateCaption))] public partial string Caption { get; set; } }", cardBasePart, "global::Probe.CardBase.CreateCaption"),
 		["LambdaThatCastsToTheHost"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial string Caption { get; set; } void Refresh() { } }", contentViewPart, "(bindable, oldValue, newValue) => ((Card)bindable).Refresh()"),
 		["LambdaThatPassesTheHostToAMethod"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart, "(bindable, oldValue, newValue) => Refresh((Card)bindable)"),
-		["LambdaThatCallsAnImportedType"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Grid.SetRow((Card)bindable, 1)\")] public partial string Caption { get; set; } }", contentViewPart, "(bindable, oldValue, newValue) => global::Microsoft.Maui.Controls.Grid.SetRow((Card)bindable, 1)"),
-		["LambdaThatCastsToAnImportedType"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)(View)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart, "(bindable, oldValue, newValue) => Refresh((Card)(global::Microsoft.Maui.Controls.View)bindable)"),
+		["LambdaThatCallsAnImportedType"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Grid.SetRow((Card)bindable, 1)\")] public partial string Caption { get; set; } }", contentViewPart, "(bindable, oldValue, newValue) => Grid.SetRow((Card)bindable, 1)"),
+		["LambdaThatCastsToAnImportedType"] = ("public partial class Card { [BindableProperty(PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh((Card)(View)bindable)\")] public partial string Caption { get; set; } static void Refresh(Card card) { } }", contentViewPart, "(bindable, oldValue, newValue) => Refresh((Card)(View)bindable)"),
 		["AttachedPropertyCallbackQualifiedWithTheBaseClass"] = (cardBaseSource + "[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = nameof(CardBase.OnCaptionChanged))] public partial class Card { }", cardBasePart, "global::Probe.CardBase.OnCaptionChanged"),
 		["AttachedPropertyLambdaThatCastsToTheHost"] = ("[AttachedBindableProperty<int>(\"Rank\", PropertyChangedMethodName = \"(bindable, oldValue, newValue) => ((Card)bindable).Refresh()\")] public partial class Card { void Refresh() { } }", contentViewPart, "(bindable, oldValue, newValue) => ((Card)bindable).Refresh()"),
 	};
@@ -107,7 +107,9 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		var strict = Run(hostSource, otherGeneratorSource, cultureName, isStrict: true);
 
 		// Assert
-		Assert.Single(shipped.Sources.Values, source => source.Contains($", {expectedCallback}", StringComparison.Ordinal) && source.Contains("BindableProperty.Create", StringComparison.Ordinal));
+		var isCode = expectedCallback.Contains("=>", StringComparison.Ordinal);
+		Assert.Single(shipped.Sources.Values, source => source.Contains(isCode ? "PropertyChangedCallback()" : $", {expectedCallback}", StringComparison.Ordinal) && source.Contains("BindableProperty.Create", StringComparison.Ordinal));
+		Assert.Equal(isCode ? 1 : 0, shipped.Sources.Values.Count(source => source.Contains($"\t{expectedCallback}\n", StringComparison.Ordinal)));
 		Assert.Empty(shipped.Diagnostics);
 		Assert.Empty(strict.Findings.Where(static finding => finding.Id is not ("CS0108" or "CS0109" or "CS9258")).Select(static finding => finding.Text));
 		Assert.DoesNotContain(shipped.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
@@ -222,7 +224,7 @@ public class BindablePropertyBaseClassFromAnotherGeneratorTests
 		result.Sources.Single(static pair => pair.Key.StartsWith("CommunityToolkit.Maui.SourceGenerators.BindablePropertyAttributeSourceGenerator/", StringComparison.Ordinal)).Value;
 
 	// Post-initialization output is visible to other generators, so the part is a regular source output, like the one of the XAML source generator.
-	sealed class OtherPartGenerator(string source) : IIncrementalGenerator
+	internal sealed class OtherPartGenerator(string source) : IIncrementalGenerator
 	{
 		public void Initialize(IncrementalGeneratorInitializationContext context) =>
 			context.RegisterSourceOutput(context.CompilationProvider, (productionContext, _) => productionContext.AddSource("OtherPart.g.cs", SourceText.From(source, Encoding.UTF8)));

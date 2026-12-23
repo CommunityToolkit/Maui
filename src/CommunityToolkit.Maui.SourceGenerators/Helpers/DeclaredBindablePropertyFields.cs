@@ -161,13 +161,13 @@ static class DeclaredBindablePropertyFields
 		}
 
 		return BindablePropertyRules.CanBeGenerated(property, propertyDeclaration, cancellationToken)
-			&& CallbackMethodResolver.ResolveAll(semanticModel.Compilation.GetSemanticModel(propertyDeclaration.SyntaxTree), attributeData, property.ContainingType.Name, null, needsExpressions: true, cancellationToken).CanBeGenerated;
+			&& CallbackMethodResolver.ResolveAll(semanticModel.Compilation.GetSemanticModel(propertyDeclaration.SyntaxTree), attributeData, property.ContainingType.Name, null, cancellationToken).CanBeGenerated;
 	}
 
 	static bool CanAttachedCallbacksBeGenerated(SemanticModel semanticModel, INamedTypeSymbol host, AttributeData attributeData, CancellationToken cancellationToken)
 	{
 		var attributeSemanticModel = attributeData.ApplicationSyntaxReference is SyntaxReference reference ? semanticModel.Compilation.GetSemanticModel(reference.SyntaxTree) : semanticModel;
-		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host), needsExpressions: true, cancellationToken).CanBeGenerated;
+		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host), cancellationToken).CanBeGenerated;
 	}
 
 	public static bool HasInitializerOtherThanFactoryCall(IFieldSymbol field, CancellationToken cancellationToken)

@@ -107,6 +107,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var source = GenerateSource(typeOutput.SemanticValues);
 		SourceStringService.FormatText(ref source);
 		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
+
+		var inlineCallbacks = typeOutput.SemanticValues.BindableProperties.SelectMany(static info => info.InlineCallbacks);
+		InlineCallbackSources.AddSources(context, nameof(BindablePropertyAttributeSourceGenerator), typeOutput.HintName, typeOutput.SemanticValues.ClassInformation, inlineCallbacks);
 	}
 
 	static string GenerateSource(BindablePropertySemanticValues value)
@@ -475,7 +478,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
 		var attributeData = context.Attributes[0];
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, needsExpressions: true, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, cancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
@@ -492,9 +495,11 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, propertyDeclarationSyntax, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
+		var isPropertyOrFieldObsolete = bindablePropertyModel.IsObsolete || (declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField));
 		bindablePropertyModel = bindablePropertyModel with
 		{
 			AttachedFieldNamesAssignedByStaticConstructor = ImmutableArray<string>.Empty,
+			InlineCallbacks = InlineCallbackSources.CreateCallbacks(callbacks, semanticModel, attributeData, propertySymbol.Name, isPropertyOrFieldObsolete, cancellationToken),
 			IsBaseClassUnknown = CanAnotherGeneratorAddBaseClass(propertySymbol.ContainingType, cancellationToken)
 		};
 		if (declaredField is not null)
@@ -643,12 +648,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var propertyName = propertySymbol.Name;
 		var returnType = propertySymbol.Type;
 
-		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
+		var coerceValueMethodName = callbacks.GetCreateArgument("CoerceValueMethodName", propertyName);
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), isReadOnly ? AttributeExtensions.ReadOnlyDefaultBindingMode : AttributeExtensions.WritableDefaultBindingMode);
-		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
-		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
-		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
-		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
+		var defaultValueCreatorMethodName = callbacks.GetCreateArgument("DefaultValueCreatorMethodName", propertyName);
+		var propertyChangedMethodName = callbacks.GetCreateArgument("PropertyChangedMethodName", propertyName);
+		var propertyChangingMethodName = callbacks.GetCreateArgument("PropertyChangingMethodName", propertyName);
+		var validateValueMethodName = callbacks.GetCreateArgument("ValidateValueMethodName", propertyName);
 		var newKeywordText = doesContainNewKeyword ? "new " : string.Empty;
 
 		// Only use the resolved initializer when there's no explicit DefaultValueCreatorMethodName

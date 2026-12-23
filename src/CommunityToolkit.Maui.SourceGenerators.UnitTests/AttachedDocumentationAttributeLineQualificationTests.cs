@@ -55,6 +55,11 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		{ """[Obsolete(\n\"x\")]\n[EditorBrowsable(\nEditorBrowsableState.Never)]""", "using System; using System.ComponentModel;", "System.ComponentModel.EditorBrowsableAttribute" },
 		{ "[Marker]", "using Probe.Markers;", "Probe.Markers.MarkerAttribute" },
 		{ """[Old(\"x\")]""", "using Old = System.ObsoleteAttribute;", "System.ObsoleteAttribute" },
+		{ "[Marker(nameof(MarkerAttribute.Text))]", "using Probe.Markers;", "Probe.Markers.MarkerAttribute" },
+		{ """[Marker($\"{MarkerAttribute.Text}, {nameof(MarkerAttribute)}\")]""", "using Probe.Markers;", "Probe.Markers.MarkerAttribute" },
+		{ "[Marker(typeof(List<>))]", "using Probe.Markers; using System.Collections.Generic;", "Probe.Markers.MarkerAttribute" },
+		{ "[Marker(new[] { typeof(List<DayOfWeek>), typeof(DayOfWeek) })]", "using Probe.Markers; using System; using System.Collections.Generic;", "Probe.Markers.MarkerAttribute" },
+		{ "[Marker(checked((int)DayOfWeek.Friday + 1))]", "using Probe.Markers; using System;", "Probe.Markers.MarkerAttribute" },
 	};
 
 	// 17.0.0 built these as written and applied the attribute, and the generated file still resolves them, so they get no diagnostic.
@@ -178,6 +183,79 @@ public class AttachedDocumentationAttributeLineQualificationTests
 
 	[Theory]
 	[CultureMemberData(nameof(DocumentationOptionNames))]
+	public void AttributeLineNamingAnAliasNoOtherFileCanUse_IsReportedOnTheArgumentAndLeftOutOfTheGeneratedFile(string cultureName, string optionName)
+	{
+		// Arrange
+		var vendorLibrary = CSharpCompilation.Create(
+			"VendorLibrary",
+			[CSharpSyntaxTree.ParseText("namespace Vendor.Markers; public sealed class MarkerAttribute : System.Attribute { }", cancellationToken: TestContext.Current.CancellationToken)],
+			GeneratorCultureTests.GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).ToMetadataReference(["Vendor"]);
+		var fileLocalSource = $$"""
+			using CommunityToolkit.Maui;
+			using Marker = Probe.HiddenAttribute;
+
+			namespace Probe;
+
+			file sealed class HiddenAttribute : System.Attribute { }
+
+			[AttachedBindableProperty<int>("A", {{optionName}} = "[Marker]")]
+			public static partial class Host { }
+			""";
+		var externAliasSource = $$"""
+			extern alias Vendor;
+			using CommunityToolkit.Maui;
+
+			namespace Probe;
+
+			[AttachedBindableProperty<int>("A", {{optionName}} = "[Vendor::Vendor.Markers.Marker]")]
+			public static partial class Host { }
+			""";
+
+		foreach (var source in new[] { fileLocalSource, externAliasSource })
+		{
+			// Act
+			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences: [vendorLibrary]);
+
+			// Assert
+			var error = Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
+			Assert.Equal("MCTSG040", error.Id);
+			Assert.Equal(GetFirstLineContaining(source, $"{optionName} ="), error.LineSpan.Start.Line);
+		}
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(DocumentationOptionNames))]
+	public void AttributeLineNamingAnAttributeOfAFileScopedAndAGlobalUsing_KeepsTheOneOfTheGlobalUsing(string cultureName, string optionName)
+	{
+		// Arrange
+		var generatedMemberName = documentationOptions.Single(option => option.OptionName == optionName).GeneratedMemberName;
+		var source = $$"""
+			global using Probe.Shared;
+			using CommunityToolkit.Maui;
+			using Probe.Another;
+
+			namespace Probe.Shared { public sealed class MarkerAttribute : System.Attribute { } }
+
+			namespace Probe.Another { public sealed class MarkerAttribute : System.Attribute { } }
+
+			namespace Probe
+			{
+				[AttachedBindableProperty<int>("A", {{optionName}} = "[Marker]")]
+				public static partial class Host { }
+			}
+			""";
+
+		// Act
+		var attributeClassNames = GetAttributeClassNamesOnGeneratedMember(source, cultureName, generatedMemberName);
+
+		// Assert
+		Assert.Contains("Probe.Shared.MarkerAttribute", attributeClassNames);
+		Assert.DoesNotContain("Probe.Another.MarkerAttribute", attributeClassNames);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(DocumentationOptionNames))]
 	public void AttributeLineThatIsNotAValidAttributeList_DoesNotCrashAndStaysAsWritten(string cultureName, string optionName)
 	{
 		var source = CreateSource(optionName, "[Obsolete(", "using System;");
@@ -210,8 +288,11 @@ public class AttachedDocumentationAttributeLineQualificationTests
 
 		namespace Probe.Markers
 		{
-		    public sealed class MarkerAttribute : global::System.Attribute
+		    [global::System.AttributeUsage(global::System.AttributeTargets.All)]
+		    public sealed class MarkerAttribute(object? value = null) : global::System.Attribute
 		    {
+		        public const string Text = "text";
+		        public object? Value => value;
 		    }
 		}
 
