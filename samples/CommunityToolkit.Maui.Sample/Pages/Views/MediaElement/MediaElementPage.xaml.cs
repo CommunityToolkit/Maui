@@ -16,12 +16,15 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 	const string loadLocalResource = "Load Local Resource";
 	const string resetSource = "Reset Source to null";
 	const string loadMusic = "Load Music";
+	const string loadMusicWithArtworkFromFile = "Load Music with Artwork from a File";
 
 	const string botImageUrl = "https://lh3.googleusercontent.com/pw/AP1GczNRrebWCJvfdIau1EbsyyYiwAfwHS0JXjbioXvHqEwYIIdCzuLodQCZmA57GADIo5iB3yMMx3t_vsefbfoHwSg0jfUjIXaI83xpiih6d-oT7qD_slR0VgNtfAwJhDBU09kS5V2T5ZML-WWZn8IrjD4J-g=w1792-h1024-s-no-gm";
 
 	readonly ILogger logger;
 	readonly IDeviceInfo deviceInfo;
 	readonly IFileSystem fileSystem;
+
+	string? cachedPickedArtworkFilePath;
 
 	public MediaElementPage(MediaElementViewModel viewModel, IFileSystem fileSystem, IDeviceInfo deviceInfo, ILogger<MediaElementPage> logger) : base(viewModel)
 	{
@@ -245,12 +248,23 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		const string cancel = "Cancel";
 
 		var result = await DisplayActionSheetAsync("Choose a source", cancel, null,
-			loadOnlineMp4, loadHls, loadLocalResource, resetSource, loadMusic);
+			loadOnlineMp4, loadHls, loadLocalResource, resetSource, loadMusic, loadMusicWithArtworkFromFile);
 
 		// Cancel, or dismissing the action sheet without a choice, keeps the current source
 		if (result is null or cancel)
 		{
 			return;
+		}
+
+		string? artworkFilePath = null;
+		if (result is loadMusicWithArtworkFromFile)
+		{
+			artworkFilePath = await PickArtworkFileAsync();
+
+			if (artworkFilePath is null)
+			{
+				return;
+			}
 		}
 
 		MediaElement.Stop();
@@ -260,7 +274,7 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		{
 			case loadOnlineMp4:
 				MediaElement.MetadataTitle = "Big Buck Bunny";
-				MediaElement.MetadataArtworkUrl = botImageUrl;
+				MediaElement.MetadataArtworkSource = MediaSource.FromUri(botImageUrl);
 				MediaElement.MetadataArtist = "Big Buck Bunny Album";
 				var mp4Source = new UriMediaSource { Uri = new Uri(StreamingUrls.BuckBunny) };
 				MediaElement.Source = mp4Source;
@@ -268,21 +282,21 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 
 			case loadHls:
 				MediaElement.MetadataArtist = "HLS Album";
-				MediaElement.MetadataArtworkUrl = botImageUrl;
+				MediaElement.MetadataArtworkSource = MediaSource.FromUri(botImageUrl);
 				MediaElement.MetadataTitle = "HLS Title";
 				var hlsSource = new UriMediaSource { Uri = new Uri(StreamingUrls.HlsTestStream) };
 				MediaElement.Source = hlsSource;
 				return;
 
 			case resetSource:
-				MediaElement.MetadataArtworkUrl = string.Empty;
+				MediaElement.MetadataArtworkSource = null;
 				MediaElement.MetadataTitle = string.Empty;
 				MediaElement.MetadataArtist = string.Empty;
 				MediaElement.Source = null;
 				return;
 
 			case loadLocalResource:
-				MediaElement.MetadataArtworkUrl = botImageUrl;
+				MediaElement.MetadataArtworkSource = MediaSource.FromResource("dotnet_bot.png");
 				MediaElement.MetadataTitle = "Local Resource Title";
 				MediaElement.MetadataArtist = "Local Resource Album";
 
@@ -305,11 +319,61 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 			case loadMusic:
 				MediaElement.MetadataTitle = "HAL 9000";
 				MediaElement.MetadataArtist = "HAL 9000 Album";
-				MediaElement.MetadataArtworkUrl = botImageUrl;
+				MediaElement.MetadataArtworkSource = MediaSource.FromUri(botImageUrl);
 				var musicSource = new UriMediaSource { Uri = new Uri(StreamingUrls.Hal9000Audio) };
 				MediaElement.Source = musicSource;
 				return;
+
+			case loadMusicWithArtworkFromFile when artworkFilePath is not null:
+				MediaElement.MetadataTitle = "HAL 9000";
+				MediaElement.MetadataArtist = "HAL 9000 Album";
+				MediaElement.MetadataArtworkSource = MediaSource.FromFile(artworkFilePath);
+				MediaElement.Source = new UriMediaSource { Uri = new Uri(StreamingUrls.Hal9000Audio) };
+				return;
 		}
+	}
+
+	// FileResult.FullPath is not always a file the app can open (a document provider on Android can give content), so the picked image is read
+	// through its stream and copied to a file in the app's cache, which replaces the copy of the previous pick
+	async Task<string?> PickArtworkFileAsync()
+	{
+		try
+		{
+			if (await FilePicker.Default.PickAsync(new PickOptions
+			{
+				FileTypes = FilePickerFileType.Images,
+				PickerTitle = "Please select an image file"
+			}) is not FileResult artworkFile)
+			{
+				return null;
+			}
+
+			var artworkFilePath = Path.Combine(fileSystem.CacheDirectory, "picked-artwork" + Path.GetExtension(artworkFile.FileName));
+			await using (var pickedStream = await artworkFile.OpenReadAsync())
+			await using (var artworkStream = File.Create(artworkFilePath))
+			{
+				await pickedStream.CopyToAsync(artworkStream);
+			}
+
+			if (cachedPickedArtworkFilePath is not null && cachedPickedArtworkFilePath != artworkFilePath)
+			{
+				File.Delete(cachedPickedArtworkFilePath);
+			}
+
+			return cachedPickedArtworkFilePath = artworkFilePath;
+		}
+		catch (Exception ex)
+		{
+			logger.LogError(ex, "Unable to pick the artwork file");
+			return null;
+		}
+	}
+
+	void ChangeArtworkClicked(object? sender, EventArgs? e)
+	{
+		MediaElement.MetadataArtworkSource = MediaElement.MetadataArtworkSource is UriMediaSource
+			? MediaSource.FromResource("dotnet_bot.png")
+			: MediaSource.FromUri(botImageUrl);
 	}
 
 	async void ChangeAspectClicked(object? sender, EventArgs? e)
@@ -365,9 +429,8 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		{
 			WidthRequest = 600,
 			HeightRequest = 400,
-			AndroidViewType = AndroidViewType.SurfaceView,
 			Source = source,
-			MetadataArtworkUrl = botImageUrl,
+			MetadataArtworkSource = MediaSource.FromUri(botImageUrl),
 			ShouldAutoPlay = true,
 			ShouldShowPlaybackControls = true,
 		};

@@ -13,6 +13,7 @@ using CommunityToolkit.Maui.Services;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
+using AActivity = Android.App.Activity;
 using AViewGroup = Android.Views.ViewGroup;
 using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 
@@ -55,6 +56,10 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	bool usesForegroundService;
 	// Only hosting or disconnecting an element can start the service and post again, so both reset this.
 	bool isTheNotificationRateSettled;
+
+	// The manager logs artwork that it cannot load as a warning, which is how the failure branch becomes observable
+	protected void SetupProbeBuilder(CapturingLoggerFactory loggerFactory) =>
+		SetupProbeBuilder(configureBuilder: builder => builder.Services.AddSingleton<ILoggerFactory>(loggerFactory));
 
 	protected void SetupProbeBuilder(bool isAndroidForegroundServiceEnabled = false, Action<MediaElementOptions>? configureMediaElementOptions = null, Action<MauiAppBuilder>? configureBuilder = null)
 	{
@@ -152,6 +157,24 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 
 	protected static void SkipWhereTheVideoDecoderIsUnreliable() => MediaElementSupport.SkipWhereTheVideoDecoderIsUnreliable();
 
+	/// <summary>
+	/// For tests of the platform view without a handler: it shows the video in the view type that the handler uses by default on this Android version.
+	/// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
+	/// </summary>
+	protected static MauiMediaElement CreateMauiMediaElementWithAPlayer(AActivity activity, out PlayerView playerView)
+	{
+		playerView = MediaElementOptions.DefaultAndroidViewType is AndroidViewType.TextureView ? InflateTextureViewPlayerView(activity) : new PlayerView(activity);
+		playerView.Player = new ExoPlayerBuilder(activity).Build();
+
+		return new MauiMediaElement(activity, playerView);
+	}
+
+	static PlayerView InflateTextureViewPlayerView(AActivity activity)
+	{
+		var layoutId = activity.Resources?.GetIdentifier("textureview", "layout", activity.PackageName) ?? throw new InvalidOperationException("The activity has no resources.");
+		return Assert.IsType<PlayerView>(activity.LayoutInflater.Inflate(layoutId, null));
+	}
+
 	protected static MauiMediaElement GetMauiMediaElement(MediaElement mediaElement) =>
 		(MauiMediaElement)(mediaElement.Handler?.PlatformView ?? throw new InvalidOperationException("The MediaElement has no handler."));
 
@@ -212,13 +235,42 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		return output.ToArray();
 	}
 
-	protected async Task<string> CopyAssetToCacheAsync(string asset)
+	protected async Task<string> CopyAssetToCacheAsync(string asset, string? fileNamePrefix = null) =>
+		await WriteToCacheAsync(await ReadAssetAsync(asset), Path.GetFileName(asset), fileNamePrefix);
+
+	protected async Task<string> WriteToCacheAsync(byte[] content, string fileName, string? fileNamePrefix = null)
 	{
-		var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}_{Path.GetFileName(asset)}");
-		await File.WriteAllBytesAsync(path, await ReadAssetAsync(asset));
+		var path = Path.Combine(FileSystem.CacheDirectory, $"{fileNamePrefix ?? Guid.NewGuid().ToString("N")}_{fileName}");
+		await File.WriteAllBytesAsync(path, content);
 		temporaryFiles.Add(path);
 		return path;
 	}
+
+	protected const string unableToLoadArtwork = "Unable to load the metadata artwork";
+
+	protected static string[] GetArtworkWarnings(CapturingLoggerFactory log) =>
+		[.. log.Entries.Where(entry => entry is { Level: LogLevel.Warning, Category: nameof(MediaManager) }).Select(entry => entry.Message)];
+
+	protected static string[] GetOpenFileTargets() =>
+		Directory.GetFiles("/proc/self/fd")
+			.Select(descriptor =>
+			{
+				try
+				{
+					return new FileInfo(descriptor).LinkTarget;
+				}
+				catch (IOException)
+				{
+					// The descriptor was closed while the directory was read.
+					return null;
+				}
+			})
+			.OfType<string>()
+			.ToArray();
+
+	protected static byte[] GetArtwork(MediaElement mediaElement) =>
+		GetPlayer(mediaElement).CurrentMediaItem!.MediaMetadata!.ArtworkData?.ToArray() ?? [];
+
 
 	/// <summary>
 	/// Names the survivors itself because AssertionExtensions.WaitForGC describes a survivor with its ToString(), which throws
@@ -519,6 +571,8 @@ public sealed class CapturingLoggerFactory : ILoggerFactory
 			}
 		}
 	}
+
+	public IReadOnlyList<string> Messages => [.. Entries.Select(entry => entry.Message)];
 
 	/// <summary>The exception of each entry of <see cref="Entries"/>, at the same index.</summary>
 	public IReadOnlyList<Exception?> Exceptions

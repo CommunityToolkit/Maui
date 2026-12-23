@@ -16,6 +16,8 @@ public partial class MediaElementHandler
 	{
 		[nameof(IMediaElement.Aspect)] = MapAspect,
 		[nameof(IMediaElement.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
+		// Before Source: no media is loaded yet when the handler connects, so only the media that Source then loads reads the artwork
+		[nameof(IMediaElement.MetadataArtworkSource)] = MapMetadataArtworkSource,
 		[nameof(IMediaElement.Source)] = MapSource,
 		[nameof(IMediaElement.Speed)] = MapSpeed,
 		[nameof(IMediaElement.Volume)] = MapVolume,
@@ -117,7 +119,7 @@ public partial class MediaElementHandler
 
 		if (handler.MediaManager is not null)
 		{
-			UpdateSource(handler.MediaManager.UpdateSource());
+			AwaitUpdate(handler.MediaManager.UpdateSource());
 		}
 	}
 
@@ -303,11 +305,29 @@ public partial class MediaElementHandler
 #endif
 	}
 
-	// A property mapper cannot await MediaManager.UpdateSource. The update reports a source that it cannot apply, and the exceptions of the event
-	// handlers that it raises, through MediaFailed, so any other exception propagates: to the code that set the Source while the update runs
-	// synchronously (the whole update on iOS and Mac Catalyst), and on the dispatcher once the update has awaited.
+	/// <summary>
+	/// Maps a change of <see cref="MediaElement.MetadataArtworkSource"/>, or of a property of its <see cref="MediaSource"/>, between the abstract
+	/// <see cref="MediaElement"/> and platform counterpart: the loaded media shows the new artwork.
+	/// </summary>
+	/// <param name="handler">The associated handler.</param>
+	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
+	/// <remarks>Artwork that cannot be loaded is logged and left out, so the update throws nothing.</remarks>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
+	public static void MapMetadataArtworkSource(MediaElementHandler handler, MediaElement mediaElement)
+	{
+		ArgumentNullException.ThrowIfNull(handler);
+
+		if (handler.MediaManager is not null)
+		{
+			AwaitUpdate(handler.MediaManager.UpdateMetadataArtwork());
+		}
+	}
+
+	// A property mapper cannot await an update of the MediaManager. UpdateMetadataArtwork logs its own failures. UpdateSource reports a source that it
+	// cannot apply, and the exceptions of the event handlers that it raises, through MediaFailed, so any other exception propagates: to the code that
+	// set the Source while the update runs synchronously (the whole update on iOS and Mac Catalyst), and on the dispatcher once the update has awaited.
 	// An update that a newer one replaced (OperationCanceledException) has nothing left to report.
-	static void UpdateSource(ValueTask update)
+	static void AwaitUpdate(ValueTask update)
 	{
 		if (update.IsCompleted)
 		{
@@ -315,9 +335,9 @@ public partial class MediaElementHandler
 			return;
 		}
 
-		AwaitSourceUpdate(update);
+		AwaitRunningUpdate(update);
 
-		static async void AwaitSourceUpdate(ValueTask update)
+		static async void AwaitRunningUpdate(ValueTask update)
 		{
 			try
 			{

@@ -473,19 +473,24 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ServiceNotificationShowsTheArtworkOfTheMediaAsItsLargeIcon()
 	{
+		// Arrange
 		SetupProbeBuilder(isAndroidForegroundServiceEnabled: true);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataTitle = "A notification title";
+#pragma warning disable CS0618 // The obsolete MetadataArtworkUrl still loads through the artwork pipeline; this test is about the notification
 			element.MetadataArtworkUrl = "exoplayer/art.png";
+#pragma warning restore CS0618
 			element.Source = MediaSource.FromResource(toneAsset);
 		});
 
 		await HostBoundAsync(mediaElement, async (handler, connection) =>
 		{
+			// Act
 			await WaitUntilAsync(() => GetServiceNotificationTitle() == "A notification title" && FindServiceNotification()?.GetLargeIcon() is not null,
 				() => $"The notification never showed the media's artwork as its large icon ({DescribeServiceNotification()}).");
 
+			// Assert
 			Assert.True(IsMediaStyle(FindServiceNotification()));
 		});
 	}
@@ -1198,6 +1203,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ElementDisconnectingClearsTheTitleArtistAndArtworkItPosted()
 	{
+		// Arrange
 		SetupProbeBuilder(isAndroidForegroundServiceEnabled: true);
 		var remainingElement = await CreateMediaElementAsync();
 		DisposeWhenTheTestEnds(remainingElement);
@@ -1206,7 +1212,9 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		{
 			element.MetadataTitle = "A notification title";
 			element.MetadataArtist = "A notification artist";
+#pragma warning disable CS0618 // The obsolete MetadataArtworkUrl still loads through the artwork pipeline; this test is about the notification
 			element.MetadataArtworkUrl = "exoplayer/art.png";
+#pragma warning restore CS0618
 			element.Source = MediaSource.FromResource(toneAsset);
 		});
 		DisposeWhenTheTestEnds(disconnectingElement);
@@ -1214,8 +1222,10 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		await WaitUntilAsync(() => GetServiceNotificationTitle() == "A notification title" && FindServiceNotification()?.GetLargeIcon() is not null,
 			"The notification never showed the media's title and artwork.");
 
+		// Act
 		await DisconnectAsync(disconnectingElement);
 
+		// Assert
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var notification = ((NotificationCompat.Builder)notificationBuilderField.GetValue(remainingConnection.Binder!.Service)!).Build();

@@ -245,13 +245,13 @@ public class MediaManagerListenerAndroidTests : MediaElementAndroidTestBase
 
 				hasSetTheNextSource = true;
 				mediaElement.PositionChanged += (_, e) => reports.Add((e.Position, player.MediaItemCount));
-				mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
+				mediaElement.MetadataArtworkSource = MediaSource.FromUri(server.GetUri("/art.png"));
 				mediaElement.Source = MediaSource.FromResource(toneAsset);
 			};
 
 			// Act
 			mediaElement.Play();
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the next source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the next source was never requested.");
 
 			// Assert
 			AotSafeAssert.Empty(reports);

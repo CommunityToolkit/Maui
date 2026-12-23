@@ -216,8 +216,9 @@ public class MediaManagerLifecycleAndroidTests : MediaElementAndroidTestBase
 		}
 	}
 
-	static object? GetPrivateField(object instance, string name) =>
-		instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance);
+	// Asked of MediaManager itself: a subclass does not report the private fields of its base class
+	static object? GetPrivateField(MediaManager manager, string name) =>
+		typeof(MediaManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
 
 	sealed class ContextWithoutResources(Context baseContext) : ContextWrapper(baseContext)
 	{

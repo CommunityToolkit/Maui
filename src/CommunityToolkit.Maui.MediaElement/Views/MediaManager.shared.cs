@@ -69,6 +69,28 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
+	// A change of the artwork that nothing has read yet. Volatile: on Windows MediaOpened reads the artwork on the player's thread
+	volatile bool hasUnreadMetadataArtworkChange;
+
+	// Exchanged atomically: on Windows MediaOpened replaces it on the player's thread while the UI thread can cancel it
+	CancellationTokenSource? metadataArtworkCancellationTokenSource;
+
+	// A newer artwork, a newer source and Dispose cancel the artwork update that started last, which then applies nothing
+	CancellationToken ReplaceMetadataArtworkUpdate()
+	{
+		var replacement = new CancellationTokenSource();
+		var token = replacement.Token;
+		CancelMetadataArtworkUpdate(replacement);
+		return token;
+	}
+
+	void CancelMetadataArtworkUpdate(CancellationTokenSource? replacement = null)
+	{
+		var replaced = Interlocked.Exchange(ref metadataArtworkCancellationTokenSource, replacement);
+		replaced?.Cancel();
+		replaced?.Dispose();
+	}
+
 	/// <summary>
 	/// A helper method to determine if two floating-point numbers are equal.
 	/// </summary>
@@ -130,7 +152,46 @@ public partial class MediaManager
 	/// Other exceptions of the update are thrown.
 	/// </remarks>
 	/// <returns>A task that completes when the update has ended.</returns>
-	public ValueTask UpdateSource() => MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
+	public ValueTask UpdateSource()
+	{
+		// The new media reads the artwork itself
+		hasUnreadMetadataArtworkChange = false;
+		CancelMetadataArtworkUpdate();
+
+		return MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
+	}
+
+	/// <summary>
+	/// Update the artwork of the loaded media from <see cref="IMediaElement.MetadataArtworkSource"/> (or, while it is <see langword="null"/>,
+	/// <see cref="IMediaElement.MetadataArtworkUrl"/>).
+	/// </summary>
+	/// <remarks>
+	/// The update starts on the next dispatcher turn, and a new source before then withdraws it. Without loaded media it changes nothing: media
+	/// that is loaded later reads its artwork itself. Artwork that cannot be loaded is logged and left out.
+	/// </remarks>
+	/// <returns>A task that completes when the update has ended or was withdrawn.</returns>
+	internal async ValueTask UpdateMetadataArtwork()
+	{
+		hasUnreadMetadataArtworkChange = true;
+
+		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
+		try
+		{
+			// On the next turn, artwork that is set together with a new Source is read by that Source only
+			await Dispatcher.DispatchAsync(async () =>
+			{
+				if (hasUnreadMetadataArtworkChange)
+				{
+					hasUnreadMetadataArtworkChange = false;
+					await PlatformUpdateMetadataArtwork();
+				}
+			});
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning(exception, "Unable to update the artwork of the loaded media");
+		}
+	}
 
 	/// <summary>
 	/// Update the media playback speed.
@@ -245,6 +306,11 @@ public partial class MediaManager
 	protected virtual partial ValueTask PlatformUpdateSource();
 
 	/// <summary>
+	/// Invokes the platform functionality to update the artwork of the loaded media.
+	/// </summary>
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork();
+
+	/// <summary>
 	/// Invokes the platform functionality to update the media playback speed.
 	/// </summary>
 	protected virtual partial void PlatformUpdateSpeed();
@@ -309,6 +375,7 @@ partial class MediaManager
 	protected virtual partial void PlatformStop() { }
 	protected virtual partial void PlatformUpdateAspect() { }
 	protected virtual partial ValueTask PlatformUpdateSource() => ValueTask.CompletedTask;
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork() => ValueTask.CompletedTask;
 	protected virtual partial void PlatformUpdateSpeed() { }
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls() { }
 	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture() { }

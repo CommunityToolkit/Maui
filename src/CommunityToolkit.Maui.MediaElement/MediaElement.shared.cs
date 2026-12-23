@@ -135,8 +135,15 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public static readonly BindableProperty MetadataArtistProperty = BindableProperty.Create(nameof(MetadataArtist), typeof(string), typeof(MediaElement), MediaElementDefaults.MetadataArtist);
 
 	/// <summary>
+	/// Bindable property for the <see cref="MetadataArtworkSource"/> property.
+	/// </summary>
+	public static readonly BindableProperty MetadataArtworkSourceProperty = BindableProperty.Create(nameof(MetadataArtworkSource), typeof(MediaSource), typeof(MediaElement), MediaElementDefaults.MetadataArtworkSource,
+		propertyChanging: OnMetadataArtworkSourcePropertyChanging, propertyChanged: OnMetadataArtworkSourcePropertyChanged);
+
+	/// <summary>
 	/// Bindable property for the <see cref="MetadataArtworkUrl"/> property.
 	/// </summary>
+	[Obsolete(MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage)]
 	public static readonly BindableProperty MetadataArtworkUrlProperty = BindableProperty.Create(nameof(MetadataArtworkUrl), typeof(string), typeof(MediaElement), MediaElementDefaults.MetadataArtworkUrl);
 
 	// An AsyncLocal follows the source update through its awaits (Android and Windows), and does not reach what runs outside of it: the events that
@@ -261,6 +268,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <summary>
 	/// Gets or sets the <see cref="AndroidViewType"/> of the media.
 	/// </summary>
+	/// <remarks>
+	/// The default is the type that <see cref="MediaElementOptions.SetDefaultAndroidViewType"/> sets. Without it, the default is <see cref="AndroidViewType.TextureView"/> on
+	/// Android 8.0 through 10 (API 26 through 29) and <see cref="AndroidViewType.SurfaceView"/> on Android 11 (API 30) and later.
+	/// </remarks>
 	public AndroidViewType AndroidViewType { get; init; } = MediaElementOptions.DefaultAndroidViewType;
 
 	/// <summary>
@@ -393,8 +404,73 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <summary>
-	/// Gets or sets the <see cref="MetadataArtworkUrl"/> of the media.
+	/// Gets or sets the artwork of the media: the image that the system media controls show (the media notification on Android,
+	/// Now Playing on iOS and Mac Catalyst, the system media transport controls on Windows) and the poster shown for audio.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// It takes the same sources as <see cref="Source"/>: a <see cref="UriMediaSource"/> with an <c>http</c> or <c>https</c> URI (its
+	/// <see cref="UriMediaSource.HttpHeaders"/> are sent with the download), a <see cref="FileMediaSource"/> with the full path (or file URI)
+	/// of a local file, a <see cref="ResourceMediaSource"/> for a file of the app package, for example <c>MediaSource.FromResource("artwork.png")</c>
+	/// for <c>Resources/Raw/artwork.png</c>, or a <see cref="StreamMediaSource"/> with the image.
+	/// </para>
+	/// <para>
+	/// In a string written in XAML, <c>embed://</c> names a file of the app package and <c>filesystem://</c> a local file. In C# and in a binding,
+	/// use a <see cref="MediaSource"/>, for example <c>MediaSource.FromResource("artwork.png")</c>. Any other string is an absolute URI or a
+	/// file path.
+	/// </para>
+	/// <para>
+	/// Put an image of the app package in <c>Resources/Raw</c>. On Android and Windows an image in <c>Resources/Images</c> is not found.
+	/// </para>
+	/// <para>
+	/// A stream is read once and its image is kept. To show another image, set a new <see cref="StreamMediaSource"/> or another
+	/// <see cref="StreamMediaSource.Stream"/>. Keep the stream open while it is the artwork; the <see cref="MediaElement"/> never disposes it.
+	/// The stream must not be that of <see cref="Source"/>: such an artwork is left out.
+	/// </para>
+	/// <para>
+	/// While this property is not <see langword="null"/>, it is used and <see cref="MetadataArtworkUrl"/> is ignored. For no artwork, use
+	/// <see langword="null"/>, not an empty string. A source without data gives no artwork either, and nothing is logged.
+	/// </para>
+	/// <para>
+	/// Artwork that cannot be loaded is left out, logged as a warning, and never makes the media fail.
+	/// </para>
+	/// <para>
+	/// The artwork is loaded with the media. On Android the media opens once its artwork has loaded or failed to load.
+	/// </para>
+	/// <para>
+	/// A change of this property, or of a property of its <see cref="MediaSource"/>, updates the loaded media, with its current title and
+	/// artist, and the media plays on. Artwork that is set together with a new <see cref="Source"/> goes to that <see cref="Source"/>.
+	/// </para>
+	/// </remarks>
+	[TypeConverter(typeof(MediaSourceConverter))]
+	public MediaSource? MetadataArtworkSource
+	{
+		get => (MediaSource?)GetValue(MetadataArtworkSourceProperty);
+		set => SetValue(MetadataArtworkSourceProperty, value);
+	}
+
+	/// <summary>
+	/// Gets or sets the URL of the artwork of the media.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// Use <see cref="MetadataArtworkSource"/> instead. This property will be removed in the next .NET major release (.NET 12). Until then it
+	/// is used while <see cref="MetadataArtworkSource"/> is <see langword="null"/>, and setting it never changes
+	/// <see cref="MetadataArtworkSource"/>.
+	/// </para>
+	/// <para>
+	/// To migrate: the same URL or full file path works in <see cref="MetadataArtworkSource"/>. A path relative to the app package becomes
+	/// <c>MediaSource.FromResource("images/cover.png")</c>, or <c>embed://images/cover.png</c> in XAML.
+	/// </para>
+	/// <para>
+	/// It takes an <c>http</c> or <c>https</c> URL, a file URI or the full path of a local file, a path relative to the app package
+	/// (<c>images/cover.png</c> for <c>Resources/Raw/images/cover.png</c>), and on Windows an <c>ms-appx</c> or <c>ms-appdata</c> URI.
+	/// </para>
+	/// <para>
+	/// A change of this property does not update loaded media. On iOS and Mac Catalyst, Now Playing reads it again at the next play or pause.
+	/// </para>
+	/// </remarks>
+	[Obsolete(MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage)]
 	public string MetadataArtworkUrl
 	{
 		get => (string)GetValue(MetadataArtworkUrlProperty);
@@ -650,6 +726,11 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			SetInheritedBindingContext(Source, BindingContext);
 		}
 
+		if (MetadataArtworkSource is not null)
+		{
+			SetInheritedBindingContext(MetadataArtworkSource, BindingContext);
+		}
+
 		base.OnBindingContextChanged();
 	}
 
@@ -681,6 +762,24 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		}
 
 		mediaElement.InvalidateMeasure();
+	}
+
+	static void OnMetadataArtworkSourcePropertyChanging(BindableObject bindable, object oldValue, object newValue)
+	{
+		var mediaElement = (MediaElement)bindable;
+
+		((MediaSource?)oldValue)?.SourceChanged -= mediaElement.OnMetadataArtworkSourceChanged;
+	}
+
+	static void OnMetadataArtworkSourcePropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		var mediaElement = (MediaElement)bindable;
+
+		if (newValue is MediaSource artworkSource)
+		{
+			SetInheritedBindingContext(artworkSource, mediaElement.BindingContext);
+			artworkSource.SourceChanged += mediaElement.OnMetadataArtworkSourceChanged;
+		}
 	}
 
 	static void OnSourcePropertyChanging(BindableObject bindable, object oldValue, object newValue)
@@ -732,6 +831,9 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		OnPropertyChanged(SourceProperty.PropertyName);
 		InvalidateMeasure();
 	}
+
+	// A property of the artwork's MediaSource changed (the Uri of a UriMediaSource, for example): the loaded media shows the new artwork
+	void OnMetadataArtworkSourceChanged(object? sender, EventArgs eventArgs) => OnPropertyChanged(MetadataArtworkSourceProperty.PropertyName);
 
 	void OnPositionChanged(MediaPositionChangedEventArgs mediaPositionChangedEventArgs) => RaiseEvent(mediaPositionChangedEventArgs, nameof(PositionChanged));
 

@@ -244,9 +244,11 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	string MetadataArtist { get; set; }
 
-	/// <summary>
-	/// Gets or sets the artwork Image Url.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtworkSource"/>
+	MediaSource? MetadataArtworkSource { get; set; }
+
+	/// <inheritdoc cref="MediaElement.MetadataArtworkUrl"/>
+	[Obsolete(MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage)]
 	string MetadataArtworkUrl { get; set; }
 
 	/// <summary>
@@ -290,7 +292,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// On Android, <see cref="CurrentState"/>, <see cref="Duration"/> and <see cref="Position"/> are already set when it is raised. Media that
 	/// failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
 	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it, except while CurrentState is still
-	/// Opening (the image of MetadataArtworkUrl downloads): the media then opens once the download ends.
+	/// Opening (its artwork, <see cref="MetadataArtworkSource"/>, is still loading): the media then opens once the artwork has loaded or failed to load.
 	/// </para>
 	/// </remarks>
 	void MediaOpened();

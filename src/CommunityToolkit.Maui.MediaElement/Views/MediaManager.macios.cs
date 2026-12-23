@@ -35,12 +35,20 @@ public partial class MediaManager : IDisposable
 	// A Pause() or Stop() while the media opens has the last word over ShouldAutoPlay
 	bool isAutoPlayWithdrawn;
 
+	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
+	bool showsArtworkPoster;
+
 	// Media time, not real time: about every 200 ms at a Speed of 1, 100 ms at 2 and 400 ms at 0.5. The player also calls the observer when its time jumps
 	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
 	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
 
 	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
 	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
+
+	/// <summary>
+	/// The update of the poster that the last opened media or change of its artwork started. It never fails: a failure is logged.
+	/// </summary>
+	internal Task PosterUpdateTask { get; private set; } = Task.CompletedTask;
 
 	/// <summary>
 	/// The default <see cref="NSKeyValueObservingOptions"/> flags used in the iOS and macOS observers.
@@ -256,6 +264,9 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial ValueTask PlatformUpdateSource()
 	{
+		// First, because the Pause() below already reads the artwork of the new media: an artwork that cannot be loaded is logged once
+		metaData?.ForgetResolvedArtwork();
+
 		isAutoPlayWithdrawn = false;
 
 		// AVPlayer keeps its rate when its media is replaced, and would start this source without ShouldAutoPlay. It is paused before Opening is raised,
@@ -292,7 +303,7 @@ public partial class MediaManager : IDisposable
 		// Metadata is retained for the app's lifetime by the shared MPRemoteCommandCenter, so pass a weak-reference
 		// playback callback. Passing PlayAtSpeed directly would give Metadata a strong reference to this MediaManager and,
 		// through it, its MediaElement and MauiContext, keeping them (and their managed view trees) alive after disposal.
-		metaData ??= new(Player, CreatePlaybackCallback(new WeakReference<MediaManager>(this)));
+		metaData ??= new(Player, CreatePlaybackCallback(new WeakReference<MediaManager>(this)), Logger);
 
 		static Action CreatePlaybackCallback(WeakReference<MediaManager> manager)
 		{
@@ -306,6 +317,7 @@ public partial class MediaManager : IDisposable
 		}
 		Metadata.ClearNowPlaying();
 		PlayerViewController?.ContentOverlayView?.Subviews.FirstOrDefault()?.RemoveFromSuperview();
+		showsArtworkPoster = false;
 
 		// Only a failure to create the asset or the item of the source is a failure of the source (below: MediaFailed). The events that the update
 		// raises (StateChanged, also from the observers of the player while its item is replaced) are not in this part: the MediaElement catches the
@@ -870,25 +882,38 @@ public partial class MediaManager : IDisposable
 		unusablePlayer.Dispose();
 	}
 
-	void SetPoster(in AVPlayerItem playerItem)
+	// Starts the update of the poster, which replaces an update that is still loading its image
+	Task SetPoster(AVPlayerItem playerItem) => PosterUpdateTask = UpdatePoster(playerItem, ReplaceMetadataArtworkUpdate());
+
+	// Runs on the main thread, except the load of the image: a download (up to its timeout) or a large file would block it
+	async Task UpdatePoster(AVPlayerItem playerItem, CancellationToken token)
 	{
-		if (metaData is null)
+		try
 		{
-			return;
-		}
+			// An item without any track shows no poster. The artwork is resolved here, on the main thread; the image (and the read of a stream
+			// artwork, which Now Playing shares) loads off it
+			if (metaData is not Metadata metadata
+				|| playerItem.Asset.Tracks.Length == 0
+				|| PlayerViewController?.View is null
+				|| PlayerViewController.ContentOverlayView is null
+				|| metadata.ResolveArtwork(MediaElement) is not ResolvedArtwork artwork)
+			{
+				RemovePoster();
+				return;
+			}
 
-		if (playerItem.Asset.Tracks.Length == 0)
-		{
-			// No video track found and no tracks found. This is likely an audio file. So we can't set a poster.
-			return;
-		}
+			var image = await Task.Run(() => metadata.LoadImage(artwork, token), token);
 
-		if (PlayerViewController?.View is not null && PlayerViewController.ContentOverlayView is not null && !string.IsNullOrEmpty(MediaElement.MetadataArtworkUrl))
-		{
-			// Artwork that cannot be read or decoded shows no poster (an image without a size has no aspect ratio to keep)
-			var artworkData = NSUrl.FromString(MediaElement.MetadataArtworkUrl) is NSUrl artworkUrl ? NSData.FromUrl(artworkUrl) : null;
-			var image = artworkData is null ? null : UIImage.LoadFromData(artworkData);
-			if (image is null || image.Size.Width <= 0 || image.Size.Height <= 0)
+			// A newer source or artwork has replaced this update while the image loaded: showing it would bring back the previous artwork
+			if (token.IsCancellationRequested || !ReferenceEquals(PlayerItem, playerItem) || PlayerViewController?.ContentOverlayView is not UIView overlay)
+			{
+				return;
+			}
+
+			RemovePoster();
+
+			// Artwork that cannot be read or decoded shows no poster (an image without a size has no aspect ratio to keep), which LoadImage logs
+			if (image is null)
 			{
 				return;
 			}
@@ -901,18 +926,43 @@ public partial class MediaManager : IDisposable
 				AutoresizingMask = UIViewAutoresizing.FlexibleDimensions
 			};
 
-			PlayerViewController.ContentOverlayView.AddSubview(imageView);
+			overlay.AddSubview(imageView);
 			NSLayoutConstraint.ActivateConstraints(
 			[
-				imageView.CenterXAnchor.ConstraintEqualTo(PlayerViewController.ContentOverlayView.CenterXAnchor),
-				imageView.CenterYAnchor.ConstraintEqualTo(PlayerViewController.ContentOverlayView.CenterYAnchor),
-				imageView.WidthAnchor.ConstraintLessThanOrEqualTo(PlayerViewController.ContentOverlayView.WidthAnchor),
-				imageView.HeightAnchor.ConstraintLessThanOrEqualTo(PlayerViewController.ContentOverlayView.HeightAnchor),
+				imageView.CenterXAnchor.ConstraintEqualTo(overlay.CenterXAnchor),
+				imageView.CenterYAnchor.ConstraintEqualTo(overlay.CenterYAnchor),
+				imageView.WidthAnchor.ConstraintLessThanOrEqualTo(overlay.WidthAnchor),
+				imageView.HeightAnchor.ConstraintLessThanOrEqualTo(overlay.HeightAnchor),
 
 				// Maintain the aspect ratio
 				imageView.WidthAnchor.ConstraintEqualTo(imageView.HeightAnchor, image.Size.Width / image.Size.Height)
 			]);
 		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			// A newer source or artwork replaced this update before its image started to load
+		}
+		catch (Exception exception)
+		{
+			// A poster that cannot be shown is no failure of the media, which keeps the poster it has
+			Logger.LogWarning(exception, "Unable to set the poster from the metadata artwork");
+		}
+	}
+
+	void RemovePoster() => PlayerViewController?.ContentOverlayView?.Subviews.FirstOrDefault()?.RemoveFromSuperview();
+
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
+	{
+		// Without an item there is no media: the media that is loaded later reads its artwork itself
+		if (Player is null || metaData is null || PlayerItem is not AVPlayerItem playerItem)
+		{
+			return ValueTask.CompletedTask;
+		}
+
+		metaData.SetMetadataOfChangedArtwork(playerItem, MediaElement);
+
+		// The poster keeps the previous artwork until the new image has loaded: awaiting UpdateMetadataArtwork waits for it
+		return showsArtworkPoster ? new ValueTask(SetPoster(playerItem)) : ValueTask.CompletedTask;
 	}
 
 	void VolumeChanged(NSObservedChange e)
@@ -976,6 +1026,8 @@ public partial class MediaManager : IDisposable
 		playerItemCancellationTokenSource?.Cancel();
 		playerItemCancellationTokenSource?.Dispose();
 		playerItemCancellationTokenSource = null;
+
+		CancelMetadataArtworkUpdate();
 	}
 
 
@@ -1053,7 +1105,8 @@ public partial class MediaManager : IDisposable
 
 				if (didLoadTracks && videoTrack is null)
 				{
-					SetPoster(playerItem);
+					showsArtworkPoster = true;
+					await SetPoster(playerItem);
 				}
 
 				break;
