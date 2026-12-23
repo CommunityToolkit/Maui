@@ -1294,7 +1294,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		await HostAsync(mediaElement, async _ =>
 		{
 			var hasSetTheNextSource = false;
-			mediaElement.MediaEnded += (_, _) =>
+			EventHandler setTheNextSource = (_, _) =>
 			{
 				if (!hasSetTheNextSource)
 				{
@@ -1302,6 +1302,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 					mediaElement.Source = MediaSource.FromResource(toneAsset);
 				}
 			};
+			mediaElement.MediaEnded += setTheNextSource;
 
 			// Act
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
@@ -1309,6 +1310,9 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 			// Assert
 			Assert.DoesNotContain((MediaElementState.Opening, MediaElementState.Stopped), recorder.Transitions);
+
+			// MediaElement holds its handlers weakly, so a garbage collection before the media ends would take this one
+			GC.KeepAlive(setTheNextSource);
 		});
 	}
 

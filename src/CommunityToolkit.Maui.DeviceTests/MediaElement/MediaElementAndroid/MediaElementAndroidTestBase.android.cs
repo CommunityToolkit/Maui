@@ -13,6 +13,7 @@ using CommunityToolkit.Maui.Services;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
+using AActivity = Android.App.Activity;
 using AViewGroup = Android.Views.ViewGroup;
 using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 
@@ -166,6 +167,24 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 			"The API 28 emulator's media codec service crashes intermittently while decoding H.264 (ERROR_CODE_DECODING_FAILED), and the older emulators (API 27 in CI) are skipped with it; the video tests cover no version-specific code and run on API 29+ and on devices.");
 
 	static bool IsEmulator() => Android.OS.Build.Hardware is "ranchu" or "goldfish";
+
+	/// <summary>
+	/// For tests of the platform view without a handler: it shows the video in the view type that the handler uses by default on this Android version.
+	/// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
+	/// </summary>
+	protected static MauiMediaElement CreateMauiMediaElementWithAPlayer(AActivity activity, out PlayerView playerView)
+	{
+		playerView = MediaElementOptions.DefaultAndroidViewType is AndroidViewType.TextureView ? InflateTextureViewPlayerView(activity) : new PlayerView(activity);
+		playerView.Player = new ExoPlayerBuilder(activity).Build();
+
+		return new MauiMediaElement(activity, playerView);
+	}
+
+	static PlayerView InflateTextureViewPlayerView(AActivity activity)
+	{
+		var layoutId = activity.Resources?.GetIdentifier("textureview", "layout", activity.PackageName) ?? throw new InvalidOperationException("The activity has no resources.");
+		return Assert.IsType<PlayerView>(activity.LayoutInflater.Inflate(layoutId, null));
+	}
 
 	protected static MauiMediaElement GetMauiMediaElement(MediaElement mediaElement) =>
 		(MauiMediaElement)(mediaElement.Handler?.PlatformView ?? throw new InvalidOperationException("The MediaElement has no handler."));

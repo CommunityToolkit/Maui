@@ -8,7 +8,6 @@ using AndroidX.AppCompat.App;
 using AndroidX.Core.App;
 using AndroidX.Lifecycle;
 using AndroidX.Media3.Common;
-using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
 using AndroidX.RecyclerView.Widget;
 using CommunityToolkit.Maui.Core;
@@ -145,9 +144,11 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			Assert.Equal(GetDecorView(hostActivity).Handle, ParentHandle(relativeLayout));
 			Assert.False(playerView.UseController);
 
-			// Act
+			// Arrange
 			player.PlayWhenReady = true;
+			await WaitUntilAndroidRecordedPictureInPictureAsync();
 
+			// Act
 			hostActivity.MoveTaskToBack(true);
 
 			// Assert
@@ -1211,9 +1212,10 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Android reports the automatic start only once the small window has settled: controls that hide no earlier show in it
+	// Android reports the automatic start only once the small window has settled, so the controls must hide at the pause. Rarely, with Android's
+	// animations off, the app gets the report before the pause: the controls are then checked only at the pause.
 	[Fact]
-	public async Task HomeWhileTheControlsShowHidesThemBeforeAndroidReportsPictureInPicture()
+	public async Task HomeWhileTheControlsShowHidesThemWhenAndroidPausesTheActivity()
 	{
 		// Arrange
 		SkipWithoutPictureInPicture();
@@ -1222,8 +1224,19 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
 		{
-			bool? wereControlsShowingWhenReported = null;
-			hostActivity.HandlePictureInPictureModeChange = _ => wereControlsShowingWhenReported ??= playerView.IsControllerFullyVisible;
+			var isPaused = false;
+			var isPictureInPictureReported = false;
+			var didControlsShowAfterThePause = false;
+			hostActivity.HandlePause = () =>
+			{
+				isPaused = true;
+				didControlsShowAfterThePause |= playerView.IsControllerFullyVisible;
+			};
+			hostActivity.HandlePictureInPictureModeChange = _ =>
+			{
+				isPictureInPictureReported = true;
+				didControlsShowAfterThePause |= isPaused && playerView.IsControllerFullyVisible;
+			};
 			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
 			mediaElement.ShouldShowPlaybackControls = true;
 			playerView.UseController = true;
@@ -1236,8 +1249,35 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			await PressHomeAsync();
 
 			// Assert
-			await WaitUntilAsync(() => wereControlsShowingWhenReported is not null, "Home never started picture-in-picture.", videoWaitTimeout);
-			Assert.False(wereControlsShowingWhenReported);
+			await WaitUntilAsync(() => isPictureInPictureReported, "Home never started picture-in-picture.", videoWaitTimeout);
+			await WaitUntilAsync(() => isPaused, "Home never paused the activity.", videoWaitTimeout);
+			Assert.False(didControlsShowAfterThePause);
+		});
+	}
+
+	[Fact]
+	public async Task PauseFromAndroid12HidesTheControlsOfTheFullScreenVideoAtOnce()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(31), "Before Android 12, the library starts picture-in-picture itself, so a pause says nothing about a start.");
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			var mediaElement = await ShowPlayingVideoOnThePageAsync(hostActivity, platformView, playerView);
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			playerView.ControllerShowTimeoutMs = 0;
+			GetFullscreenButton(playerView).PerformClick();
+			playerView.ShowController();
+			await WaitUntilAsync(() => playerView.IsControllerFullyVisible, "The controls never showed.", videoWaitTimeout);
+
+			// Act
+			ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnPause);
+
+			// Assert
+			Assert.False(playerView.FindViewById<PlayerControlView>(GetId(playerView, "exo_controller"))?.IsVisible);
+			ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnResume);
 		});
 	}
 
@@ -1741,6 +1781,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			}
 			finally
 			{
+				hostActivity.HandlePause = null;
+				hostActivity.HandlePictureInPictureModeChange = null;
 				platformView.Dispose();
 				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
 			}
@@ -1877,6 +1919,16 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		await WaitUntilAsync(() => videoView.IsAttachedToWindow, "The list never showed the row of the video.");
 	}
 
+	// Android tells the activity that picture-in-picture started shortly before it records it for itself, and never reports the end of a window that
+	// closes in between. A user can't close the window that early.
+	static Task WaitUntilAndroidRecordedPictureInPictureAsync() => MauiTestInstrumentation.Current is null
+		? Task.CompletedTask
+		: Task.Run(() => AssertHelpers.AssertEventually(
+			() => AndroidRuntimePermissions.RunShellCommand("dumpsys activity activities").Contains("mLastReportedPictureInPictureMode=true", StringComparison.Ordinal),
+			videoWaitTimeout,
+			interval: 250,
+			message: "Android never recorded picture-in-picture."));
+
 	static Task PressHomeAsync() => Task.Run(() => AndroidRuntimePermissions.RunShellCommand("input keyevent KEYCODE_HOME"));
 
 	static bool IsStarted(AppCompatActivity activity) =>
@@ -1903,16 +1955,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity testActivity
 			? testActivity
 			: MauiPlatform.CurrentActivity as AppCompatActivity ?? throw new InvalidOperationException("The runner has no AndroidX activity.");
-
-	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
-	{
-		playerView = new PlayerView(activity)
-		{
-			Player = new ExoPlayerBuilder(activity).Build()
-		};
-
-		return new MauiMediaElement(activity, playerView);
-	}
 
 	static async Task ShowInActivityAsync(Activity activity, MauiMediaElement platformView)
 	{

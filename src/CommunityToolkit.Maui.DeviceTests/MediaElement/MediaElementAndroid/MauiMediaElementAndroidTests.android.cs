@@ -1618,17 +1618,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	static Activity GetRunnerActivity() =>
 		MauiPlatform.CurrentActivity ?? throw new InvalidOperationException("The runner has no activity.");
 
-	// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
-	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
-	{
-		playerView = new PlayerView(activity)
-		{
-			Player = new ExoPlayerBuilder(activity).Build()
-		};
-
-		return new MauiMediaElement(activity, playerView);
-	}
-
 	static async Task ShowInActivityAsync(Activity activity, MauiMediaElement platformView)
 	{
 		activity.SetContentView(platformView);

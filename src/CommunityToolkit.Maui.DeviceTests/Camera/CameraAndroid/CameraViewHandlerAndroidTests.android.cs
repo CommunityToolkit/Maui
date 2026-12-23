@@ -708,6 +708,34 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 		}, waitForStreaming: false);
 	}
 
+	// Without a camera the connection reports an error once the discovery ends, which a page that closed meanwhile must not get
+	[Fact]
+	public async Task DisconnectingTheHandlerDuringTheCameraDiscoveryRaisesNoErrorOccurred()
+	{
+		// Arrange
+		SetupBuilder();
+		var provider = new GatedCameraProvider([]);
+		UseCameraProvider(provider);
+		var view = new CameraView();
+		using var errors = new CameraErrorRecorder(view);
+		var handler = await InvokeOnMainThreadAsync(() =>
+		{
+			var created = CreateHandler<CameraViewHandler>(view);
+			RegisterHandlerCleanup(created);
+			return created;
+		});
+		await provider.RefreshStarted.WaitAsync(CameraTimeout);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => ((IElementHandler)handler).DisconnectHandler());
+		provider.Release();
+		await WaitForTheListenersOfCameraXAsync();
+
+		// Assert
+		Assert.Empty(errors.Errors);
+		Assert.Empty(UnhandledAsyncVoidExceptions);
+	}
+
 	[Fact]
 	public async Task SelectingACameraThatCanNotBeBoundDoesNotCrashAndAValidCameraCanBeSelectedAgain()
 	{

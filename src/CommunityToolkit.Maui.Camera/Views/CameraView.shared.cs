@@ -848,7 +848,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
 		// Capture the lifetime before queuing: an old request must not run on a newly attached handler.
-		var handlerToken = (base.Handler as CameraViewHandler)?.PhotoCaptureLifetimeToken ?? default;
+		var handlerToken = (base.Handler as CameraViewHandler)?.HandlerLifetimeToken ?? default;
 		using var linkedSource = handlerToken.CanBeCanceled && token.CanBeCanceled
 			? CancellationTokenSource.CreateLinkedTokenSource(token, handlerToken)
 			: null;
