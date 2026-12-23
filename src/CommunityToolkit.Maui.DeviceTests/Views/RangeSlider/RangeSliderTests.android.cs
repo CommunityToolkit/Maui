@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Android.Content;
 using Android.Content.Res;
@@ -31,12 +32,9 @@ using View = Microsoft.Maui.Controls.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-public partial class RangeSliderTests
+public partial class RangeSliderTests : IAsyncLifetime
 {
 	const int captureTimeoutInMilliseconds = 10_000;
-
-	// The ripple of a press and of a focus animates, and Android doesn't say when it ends
-	static readonly TimeSpan rippleDuration = TimeSpan.FromSeconds(1);
 
 	static long touchDownTime;
 	static double lastTouchPosition;
@@ -44,6 +42,31 @@ public partial class RangeSliderTests
 
 	protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder mauiAppBuilder) =>
 		base.ConfigureBuilder(mauiAppBuilder).ConfigureMauiHandlers(static handlers => handlers.AddHandler<PlatformSliderView, PlatformSliderHandler>());
+
+	// A test that uses RequestFocusFromTouch takes the window out of touch mode, where Material moves the focused thumb instead of the nearest one
+	async Task IAsyncLifetime.InitializeAsync()
+	{
+		var decorView = Platform.CurrentActivity?.Window?.DecorView;
+		if (MauiTestInstrumentation.Current is not MauiTestInstrumentation instrumentation || decorView is null || decorView.IsInTouchMode)
+		{
+			return;
+		}
+
+		await Task.Run(() =>
+		{
+			var automation = instrumentation.UiAutomation ?? throw new InvalidOperationException("No UiAutomation.");
+			var downTime = SystemClock.UptimeMillis();
+
+			foreach (var action in new[] { MotionEventActions.Down, MotionEventActions.Cancel })
+			{
+				using var motionEvent = MotionEvent.Obtain(downTime, SystemClock.UptimeMillis(), action, decorView.Width / 2f, decorView.Height / 2f, 0) ?? throw new InvalidOperationException("No motion event.");
+				motionEvent.SetSource(InputSourceType.Touchscreen);
+				automation.InjectInputEvent(motionEvent, true);
+			}
+		});
+
+		await AssertEventually(() => decorView.IsInTouchMode, captureTimeoutInMilliseconds, message: "The window never entered touch mode.");
+	}
 
 	[Fact]
 	public async Task ScrollThatStartsOnTheSlider_RaisesNoDragEvents()
@@ -62,8 +85,8 @@ public partial class RangeSliderTests
 
 			// Assert
 			Assert.True(scrollView.ScrollY > 0, "The page did not scroll, so the gesture proves nothing.");
-			Assert.Equal((0, 0), (events.Started, events.Completed));
-			Assert.Equal(valuesBeforeScrolling, (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal(valuesBeforeScrolling, (view.LowerValue, view.UpperValue));
 		});
 
 		await RunInScrollViewAsync(async (view, events, scrollView, getPoint) =>
@@ -72,7 +95,7 @@ public partial class RangeSliderTests
 			await SendGestureAsync(scrollView, [getPoint(0.9)]);
 
 			// Assert
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 			Assert.Equal(90, view.UpperValue, 0.5);
 		});
 
@@ -82,7 +105,7 @@ public partial class RangeSliderTests
 			await SendGestureAsync(scrollView, [getPoint(0.75), getPoint(0.85), getPoint(0.9)]);
 
 			// Assert
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 			Assert.Equal(90, view.UpperValue, 0.5);
 		});
 	}
@@ -107,8 +130,8 @@ public partial class RangeSliderTests
 			SendTouch(handler.PlatformView, MotionEventActions.Cancel, lastTouchPosition);
 
 			// Assert
-			Assert.Equal((lowerValue, upperValue), (view.LowerValue, view.UpperValue));
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((lowerValue, upperValue), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 			Assert.Equal(lowerValue / 100, GetThumbPositions(handler).Lower, positionTolerance);
 		});
 	}
@@ -123,7 +146,7 @@ public partial class RangeSliderTests
 		await AttachAsync(view, handler =>
 		{
 			var platformView = handler.PlatformView;
-			Assert.True(platformView.RequestFocus(), "The slider does not take the focus.");
+			Assert.True(platformView.RequestFocusFromTouch(), "The slider does not take the focus.");
 			SendKey(platformView, Keycode.Tab);
 
 			// Act
@@ -132,7 +155,7 @@ public partial class RangeSliderTests
 
 			// Assert
 			Assert.Equal(1, platformView.FocusedThumbIndex);
-			Assert.Equal((25, 52), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((25, 52), (view.LowerValue, view.UpperValue));
 
 			// Material 3 draws no halo
 			if (platformView.ThumbTrackGapSize is 0 && OperatingSystem.IsAndroidVersionAtLeast(23))
@@ -154,13 +177,13 @@ public partial class RangeSliderTests
 
 		await AttachAsync(view, handler =>
 		{
-			Assert.True(handler.PlatformView.RequestFocus(), "The slider does not take the focus.");
+			Assert.True(handler.PlatformView.RequestFocusFromTouch(), "The slider does not take the focus.");
 
 			// Act
 			SendKey(handler.PlatformView, Keycode.Equals);
 
 			// Assert
-			Assert.Equal((21, 50), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((21, 50), (view.LowerValue, view.UpperValue));
 		});
 	}
 
@@ -191,7 +214,7 @@ public partial class RangeSliderTests
 			// Assert
 			Assert.True(isPerformed);
 			Assert.Equal(expectedValue, isLowerThumb ? view.LowerValue : view.UpperValue);
-			Assert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -373,16 +396,21 @@ public partial class RangeSliderTests
 			var actual = await CaptureAloneAsync(ours, pressedPosition);
 
 			// Assert
-			AssertSamePixels(expected, actual, 0, GetAllowedTrackEdges(native));
+			Assert.True(AColor.GetAlphaComponent(ours.TrackActiveTintList.DefaultColor) is 0, "Material draws the tracks, so the pictures prove nothing.");
+			// Blending the halo over our smoothed track can round one color level differently
+			AssertSamePixels(expected, actual, pressedPosition is null ? 0 : 1, GetAllowedTrackEdges(native));
 		});
 	}
 
 	[Theory]
-	[InlineData(true, null!, false)]
-	[InlineData(true, 0.25, false)]
-	[InlineData(true, null!, true)]
-	[InlineData(false, null!, false)]
-	public async Task OwnThumbFills_LookLikeMaterials(bool isEnabled, double? pressedPosition, bool hasKeyFocus)
+	[InlineData(25, 75, FlowDirection.LeftToRight, true, null!, false)]
+	[InlineData(49, 51, FlowDirection.LeftToRight, true, null!, false)]
+	[InlineData(25, 75, FlowDirection.RightToLeft, true, null!, false)]
+	[InlineData(25, 75, FlowDirection.LeftToRight, true, 0.25, false)]
+	[InlineData(25, 75, FlowDirection.LeftToRight, true, 0.75, false)]
+	[InlineData(25, 75, FlowDirection.LeftToRight, true, null!, true)]
+	[InlineData(25, 75, FlowDirection.LeftToRight, false, null!, false)]
+	public async Task OwnThumbFills_LookLikeMaterials(double lowerValue, double upperValue, FlowDirection flowDirection, bool isEnabled, double? pressedPosition, bool hasKeyFocus)
 	{
 		// Arrange
 		SetupBuilder();
@@ -390,10 +418,11 @@ public partial class RangeSliderTests
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			var color = Color.FromArgb("#00FF00");
-			var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75, LowerThumbColor = color, UpperThumbColor = Color.FromArgb("#00FE00"), IsEnabled = isEnabled };
+			var view = new RangeSlider { Maximum = 100, LowerValue = lowerValue, UpperValue = upperValue, FlowDirection = flowDirection, LowerThumbColor = color, UpperThumbColor = Color.FromArgb("#00FE00"), IsEnabled = isEnabled };
 			var ours = CreateHandler<RangeSliderHandler>(view).PlatformView;
-			var native = CreateNativeRangeSlider(0.25, 0.75);
+			var native = CreateNativeRangeSlider(lowerValue / 100, upperValue / 100);
 			native.Enabled = isEnabled;
+			native.LayoutDirection = ours.LayoutDirection = flowDirection is FlowDirection.RightToLeft ? Android.Views.LayoutDirection.Rtl : Android.Views.LayoutDirection.Ltr;
 
 			int[] disabledState = [-Android.Resource.Attribute.StateEnabled];
 			var disabledColor = native.ThumbTintList.GetColorForState(disabledState, new AColor(native.ThumbTintList.DefaultColor));
@@ -406,7 +435,97 @@ public partial class RangeSliderTests
 			var actual = await CaptureAloneAsync(ours, pressedPosition, hasKeyFocus);
 
 			// Assert
+			var enabledColor = ours.ThumbTintList.GetColorForState([Android.Resource.Attribute.StateEnabled], AColor.Black);
+			Assert.True(AColor.GetAlphaComponent(enabledColor) is 0, "Material draws the thumbs, so the pictures prove nothing.");
+			AssertSamePixels(expected, actual, 1, AllowLowerThumbUnderShadow(native, lowerValue, upperValue));
+		});
+	}
+
+	[Theory]
+	[InlineData(-1, 100)]
+	[InlineData(100, -1)]
+	public async Task SliderIsInTheMiddleOfAHigherPlace(double heightRequest, double rowHeight)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = CreateRangeSliderWithColoredThumbs(25, 75);
+		view.HeightRequest = heightRequest;
+		var grid = new Grid { WidthRequest = 300, HeightRequest = rowHeight, Children = { view } };
+
+		// Act
+		await AttachAndRun(grid, async _ =>
+		{
+			await view.OnLoadedAsync();
+			var platformGrid = Assert.IsType<AView>(grid.Handler?.PlatformView, false);
+
+			// Assert
+			Assert.Equal(100, view.Height, 1d);
+			await VisualBehaviorHelpers.WaitForImageAsync(platformGrid, MauiContext,
+				static image => Math.Abs(image.GetVerticalCenter(Colors.Red) - 50) <= 1, "The slider is not in the middle.");
+		});
+	}
+
+	[Fact]
+	public async Task DisablingAFocusedSlider_HidesTheHaloOfTheAppsColor()
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			RangeSlider CreateColored() => new() { Maximum = 100, LowerValue = 25, UpperValue = 75, LowerThumbColor = Colors.Red, UpperThumbColor = Colors.Red };
+			var disabled = CreateColored();
+			disabled.IsEnabled = false;
+			var focused = CreateColored();
+			var disabledPlatformView = CreateHandler<RangeSliderHandler>(disabled).PlatformView;
+			var focusedPlatformView = CreateHandler<RangeSliderHandler>(focused).PlatformView;
+
+			// Act
+			var expected = await CaptureAloneAsync(disabledPlatformView, null);
+			var actual = await CaptureAloneAsync(focusedPlatformView, null, true, () => focused.IsEnabled = false);
+
+			// Assert
 			AssertSamePixels(expected, actual, 1, null);
+		});
+	}
+
+	[Theory]
+	[InlineData(true, 49)]
+	[InlineData(false, 51)]
+	public async Task KeyChange_IsToldToAScreenReader(bool isLowerThumb, double expectedValue)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 50, UpperValue = 50 };
+
+		await AttachWithAccessibilityAsync(view, async (handler, events) =>
+		{
+			// Act
+			PressKey(handler, isLowerThumb, isLowerThumb ? TestKey.Left : TestKey.Right);
+
+			// Assert
+			await AssertEventually(() => events.Any(static e => e.Type is EventTypes.ViewSelected), message: "The new value was not told.");
+			var focusedNode = GetNodeProvider(handler.PlatformView).FindFocus(NodeFocus.Input) ?? throw new InvalidOperationException("No focused node.");
+			Assert.Equal((float)expectedValue, AccessibilityNodeInfoCompat.Wrap(focusedNode)?.RangeInfo?.Current ?? float.NaN);
+		});
+	}
+
+	[Fact]
+	public async Task NewThumbDescription_IsToldToAScreenReader()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachWithAccessibilityAsync(view, async (_, events) =>
+		{
+			events.Clear();
+
+			// Act
+			view.LowerThumbDescription = "From";
+
+			// Assert
+			await AssertEventually(() => events.Any(static e => e is { Type: EventTypes.WindowContentChanged, IsOfWholeSlider: true }), message: "The new name was not told.");
 		});
 	}
 
@@ -435,7 +554,7 @@ public partial class RangeSliderTests
 			Assert.Equal(0xFF0000, pressedLowerColor);
 
 			// Act
-			Assert.True(platformView.RequestFocus() || platformView.IsFocused, "The slider does not take the focus.");
+			Assert.True(platformView.RequestFocusFromTouch() || platformView.IsFocused, "The slider does not take the focus.");
 			SendKey(platformView, Keycode.Tab);
 
 			// Assert
@@ -467,7 +586,7 @@ public partial class RangeSliderTests
 		// Only once for each thumb, so that a write that moves the focus shows in the next key press
 		if (keyTarget != (platformView, isLowerThumb))
 		{
-			Assert.True(platformView.RequestFocus() || platformView.IsFocused, "The slider does not take the focus.");
+			Assert.True(platformView.RequestFocusFromTouch() || platformView.IsFocused, "The slider does not take the focus.");
 			platformView.FocusedThumbIndex = isLowerThumb ? 0 : 1;
 			keyTarget = (platformView, isLowerThumb);
 		}
@@ -657,7 +776,7 @@ public partial class RangeSliderTests
 
 	// One view at a time and always at the same place: smoothed edges come out differently on another row of the window,
 	// and outside touch mode only the last pressed view keeps its press
-	static async Task<Picture> CaptureAloneAsync(MaterialRangeSlider slider, double? pressedPosition, bool hasKeyFocus = false)
+	static async Task<Picture> CaptureAloneAsync(MaterialRangeSlider slider, double? pressedPosition, bool hasKeyFocus = false, System.Action? changeFocusedSlider = null)
 	{
 		var activity = Platform.CurrentActivity ?? throw new InvalidOperationException("No activity.");
 		var content = activity.FindViewById<AButtonLayout>(Android.Resource.Id.Content) ?? throw new InvalidOperationException("The activity has no content view.");
@@ -677,7 +796,7 @@ public partial class RangeSliderTests
 
 			if (hasKeyFocus)
 			{
-				Assert.True(slider.RequestFocus() || slider.IsFocused, "The slider does not take the focus.");
+				Assert.True(slider.RequestFocusFromTouch() || slider.IsFocused, "The slider does not take the focus.");
 			}
 
 			if (pressedPosition is double position)
@@ -686,16 +805,13 @@ public partial class RangeSliderTests
 				SendTouch(slider, MotionEventActions.Down, position);
 			}
 
-			if (pressedPosition is not null || hasKeyFocus)
+			if (changeFocusedSlider is not null)
 			{
-				await Task.Delay(rippleDuration);
+				await CaptureSettledAsync(slider);
+				changeFocusedSlider();
 			}
 
-			slider.Invalidate();
-			await NextFrameAsync(slider);
-			await NextFrameAsync(slider);
-
-			return await CaptureAsync(slider);
+			return await CaptureSettledAsync(slider);
 		}
 		finally
 		{
@@ -707,6 +823,27 @@ public partial class RangeSliderTests
 			container.RemoveView(slider);
 			content.RemoveView(container);
 		}
+	}
+
+	// Android doesn't say when the ripple of a press or of a focus ends, so the picture has to stop changing
+	static async Task<Picture> CaptureSettledAsync(AView view)
+	{
+		const int expectedEqualPictures = 5;
+		var stopwatch = Stopwatch.StartNew();
+		var picture = await CaptureAsync(view);
+
+		for (var equalPictures = 0; equalPictures < expectedEqualPictures;)
+		{
+			Assert.True(stopwatch.ElapsedMilliseconds < captureTimeoutInMilliseconds, "The slider never stopped changing.");
+			await NextFrameAsync(view);
+			await NextFrameAsync(view);
+			await NextFrameAsync(view);
+			var nextPicture = await CaptureAsync(view);
+			equalPictures = nextPicture.Pixels.AsSpan().SequenceEqual(picture.Pixels) ? equalPictures + 1 : 0;
+			picture = nextPicture;
+		}
+
+		return picture;
 	}
 
 	// The pixels on the screen, as a user sees them
@@ -747,7 +884,7 @@ public partial class RangeSliderTests
 
 	static void AssertSamePixels(Picture expected, Picture actual, int tolerance, Func<int, int, bool>? isAllowed)
 	{
-		Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+		AotSafeAssert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
 
 		List<string> differences = [];
 		for (var y = 0; y < expected.Height; y++)
@@ -795,6 +932,70 @@ public partial class RangeSliderTests
 
 			return Math.Abs(distanceFromEndCenter - halfTrack) <= outlineWidth;
 		};
+	}
+
+	// Material 2 draws the upper thumb's shadow over the lower thumb, and our fill of the lower thumb covers it
+	static Func<int, int, bool>? AllowLowerThumbUnderShadow(MaterialRangeSlider native, double lowerValue, double upperValue)
+	{
+		if (native.ThumbTrackGapSize > 0 || upperValue - lowerValue > 10)
+		{
+			return null;
+		}
+
+		var centerX = native.TrackSidePadding + lowerValue / 100 * native.TrackWidth;
+		var radius = native.ThumbWidth / 2d;
+
+		return (x, y) =>
+		{
+			var distanceY = Math.Max(0, Math.Abs(y + 0.5 - native.Height / 2) - (native.ThumbHeight / 2d - radius));
+
+			return Math.Sqrt(Math.Pow(x + 0.5 - centerX, 2) + Math.Pow(distanceY, 2)) <= radius + 1.5;
+		};
+	}
+
+	Task AttachWithAccessibilityAsync(RangeSlider view, Func<RangeSliderHandler, List<(EventTypes Type, bool IsOfWholeSlider)>, Task> runTest) => AttachAsync(view, async handler =>
+	{
+		var instrumentation = MauiTestInstrumentation.Current;
+		Skip.If(instrumentation is null, "Accessibility events need the headless runner's instrumentation.");
+
+		// Android sends accessibility events only while a service runs, and this starts one
+		await Task.Run(() => instrumentation?.UiAutomation ?? throw new InvalidOperationException("No UiAutomation."));
+		var platformView = handler.PlatformView;
+		var context = platformView.Context ?? throw new InvalidOperationException("No Android context.");
+		var manager = Assert.IsType<AccessibilityManager>(context.GetSystemService(Context.AccessibilityService), false);
+		await AssertEventually(() => manager.IsEnabled, captureTimeoutInMilliseconds, message: "Accessibility never turned on.");
+
+		var parent = Assert.IsType<ViewGroup>(platformView.Parent, false);
+		using var recorder = new AccessibilityEventRecorder(context);
+		parent.RemoveView(platformView);
+		recorder.AddView(platformView);
+		parent.AddView(recorder);
+
+		try
+		{
+			await runTest(handler, recorder.Events);
+		}
+		finally
+		{
+			recorder.RemoveView(platformView);
+			parent.RemoveView(recorder);
+			parent.AddView(platformView);
+		}
+	});
+
+	sealed class AccessibilityEventRecorder(Context context) : AButtonLayout(context)
+	{
+		public List<(EventTypes Type, bool IsOfWholeSlider)> Events { get; } = [];
+
+		public override bool OnRequestSendAccessibilityEvent(AView? child, AccessibilityEvent? e)
+		{
+			if (e is not null)
+			{
+				Events.Add((e.EventType, child is MauiRangeSlider && e.ContentChangeTypes.HasFlag(ContentChangeTypes.Subtree)));
+			}
+
+			return base.OnRequestSendAccessibilityEvent(child, e);
+		}
 	}
 
 	sealed record Picture(int[] Pixels, int Width, int Height)

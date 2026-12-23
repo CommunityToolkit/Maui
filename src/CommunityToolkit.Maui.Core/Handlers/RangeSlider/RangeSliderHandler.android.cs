@@ -1,19 +1,35 @@
 using Android.Content;
 using CommunityToolkit.Maui.Core.Views;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Layouts;
+using Microsoft.Maui.Platform;
 
 namespace CommunityToolkit.Maui.Core.Handlers;
 
 public partial class RangeSliderHandler
 {
 	/// <inheritdoc/>
-	public override Size GetDesiredSize(double widthConstraint, double heightConstraint) =>
-		base.GetDesiredSize(double.IsInfinity(widthConstraint) ? RangeSliderDefaults.WidthWithoutLimit : widthConstraint, heightConstraint);
+	public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
+	{
+		var size = base.GetDesiredSize(double.IsInfinity(widthConstraint) ? RangeSliderDefaults.WidthWithoutLimit : widthConstraint, heightConstraint);
+
+		// Material always measures its own height, whatever the app requests
+		return new Size(size.Width, LayoutManager.ResolveConstraints(double.PositiveInfinity, VirtualView.Height, size.Height, VirtualView.MinimumHeight, VirtualView.MaximumHeight));
+	}
+
+	/// <inheritdoc/>
+	public override void PlatformArrange(Rect frame)
+	{
+		// Material draws at the top of a higher view, and every other platform shows the slider in the middle
+		var height = PlatformView.Context.FromPixels(PlatformView.MeasuredHeight);
+		base.PlatformArrange(new Rect(frame.X, frame.Y + (frame.Height - height) / 2, frame.Width, height));
+	}
 
 	// The view keeps the colors of the theme it was created in
 	internal void OnAppThemeChanged()
 	{
 		if (((IElementHandler)this).PlatformView is MauiRangeSlider platformView
+			&& platformView.Handle != IntPtr.Zero
 			&& ((IElementHandler)this).VirtualView is IRangeSlider view
 			&& MauiContext?.Context is Context context)
 		{

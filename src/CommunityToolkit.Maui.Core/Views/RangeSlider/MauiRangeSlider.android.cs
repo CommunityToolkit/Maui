@@ -36,7 +36,6 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	readonly float[] trackCornerRadii = new float[8];
 	readonly int nativeTrackHeight, nativeTrackStopIndicatorSize;
 
-	// The native range is always 0 to 1, so none of Material's exceptions about values can happen
 	RangeSliderValues values = new(RangeSliderDefaults.Minimum, RangeSliderDefaults.Maximum, null, RangeSliderDefaults.Minimum, RangeSliderDefaults.Maximum);
 	NativeColors nativeColors;
 
@@ -173,7 +172,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		values = newValues;
 		var focusedThumbIndex = FocusedThumbIndex;
 
-		// Material's setter puts the focus on the lower thumb
+		// The native range is always 0 to 1, so none of Material's exceptions about values can happen. The setter puts the focus on the lower thumb
 		SetValues(Java.Lang.Float.ValueOf((float)values.LowerPosition), Java.Lang.Float.ValueOf((float)values.UpperPosition));
 
 		// The setter of the focus asks for keyboard focus, so only while the view has it or the user drags
@@ -248,7 +247,9 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	internal void ShowThumbNames(string? rangeDescription, string? lowerDescription, string? upperDescription, string? rangeHint)
 	{
 		(description, lowerThumbDescription, upperThumbDescription, hint) = (rangeDescription, lowerDescription, upperDescription, rangeHint);
-		Invalidate();
+
+		// A screen reader keeps the thumb nodes it has read until it is told that they changed
+		nativeAccessibilityDelegate?.JavaCast<ExploreByTouchHelper>()?.InvalidateRoot();
 	}
 
 	// .NET MAUI removes the delegate of a view without semantics, and both thumb nodes go with it
@@ -326,9 +327,8 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		return new ColorStateList([disabledState, []], [disabledColor, color.ToArgb()]);
 	}
 
-	ColorStateList CreateHaloColorStateList(AColor? thumbColor) => thumbColor is AColor color
-		? ColorStateList.ValueOf(AColor.Argb(GetEnabledColor(nativeColors.Halo).A, color.R, color.G, color.B))
-		: nativeColors.Halo;
+	ColorStateList CreateHaloColorStateList(AColor? thumbColor) => CreateColorStateList(nativeColors.Halo,
+		thumbColor is AColor color ? AColor.Argb(GetEnabledColor(nativeColors.Halo).A, color.R, color.G, color.B) : null);
 
 	// Material has one halo color, and Android calls this from the base constructor, before the colors exist
 	void ShowHaloOfFocusedThumb()
