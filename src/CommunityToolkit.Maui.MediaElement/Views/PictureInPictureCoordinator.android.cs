@@ -133,9 +133,10 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 			logger.LogWarning("{LogMessage}", "Android refused to enter picture-in-picture");
 		}
-		catch (Java.Lang.IllegalStateException exception)
+		catch (Exception exception) when (exception is Java.Lang.IllegalStateException or Java.Lang.IllegalArgumentException)
 		{
-			// Thrown when the activity isn't resumed, or doesn't support picture-in-picture
+			// IllegalStateException: the activity isn't resumed, or doesn't support picture-in-picture. IllegalArgumentException: Android 9 and 10
+			// throw it while the small window of an activity that finished, also another app's, still fades out.
 			logger.LogWarning(exception, "{LogMessage}", "Android refused to enter picture-in-picture");
 		}
 
