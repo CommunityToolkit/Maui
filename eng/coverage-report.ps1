@@ -44,10 +44,10 @@
     The coverage (percent) from which summary.md flags yellow instead of red: Google's "acceptable". Defaults to 60.
 
 .PARAMETER Commendable
-    The coverage (percent) from which summary.md flags green instead of yellow: Google's "commendable". Defaults to 75.
+    The coverage (percent) from which summary.md flags blue instead of yellow: Google's "commendable". Defaults to 75.
 
 .PARAMETER Exemplary
-    The coverage (percent) from which summary.md flags blue instead of green: Google's "exemplary". Defaults to 90.
+    The coverage (percent) from which summary.md flags green instead of blue: Google's "exemplary". Defaults to 90.
 
 .EXAMPLE
     dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release --coverage --coverage-output-format cobertura --coverage-output "$PWD/artifacts/coverage/unit-tests.cobertura.xml"
