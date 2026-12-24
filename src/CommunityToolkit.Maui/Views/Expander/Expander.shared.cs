@@ -399,7 +399,7 @@ public partial class Expander : ContentView, IExpander
 		latestTransitionTask = AnimateTransitionAsync(controller, content, transitionNumber, isExpanded, cancellationSource.Token);
 
 		// A fault comes from the app's controller, after the Expander already shows the new state
-		latestTransitionTask.SafeFireAndForget(static exception => Trace.WriteLine(exception));
+		WaitAndTraceFaultAsync(latestTransitionTask).SafeFireAndForget(static exception => Trace.WriteLine(exception));
 	}
 
 	void ShowExpansionStateAtOnce()
@@ -511,7 +511,20 @@ public partial class Expander : ContentView, IExpander
 		}
 		else
 		{
-			ResizeAfterTheLatestTransitionAsync(resizeRequestNumber, tappedItems).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+			WaitAndTraceFaultAsync(ResizeAfterTheLatestTransitionAsync(resizeRequestNumber, tappedItems)).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+		}
+	}
+
+	// Faults are not left to SafeFireAndForget, which can't catch them on iOS and Mac Catalyst when this library is built in Debug (dotnet/runtime#137632)
+	static async Task WaitAndTraceFaultAsync(Task task)
+	{
+		try
+		{
+			await task.ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			Trace.WriteLine(exception);
 		}
 	}
 

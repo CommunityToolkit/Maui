@@ -177,6 +177,32 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// In Debug builds an exception that reaches SafeFireAndForget crashes the app (dotnet/runtime#137632)
+	[Fact]
+	public async Task CanceledItemStatusChangeEndsWithoutAnExceptionOrALog()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			using var manager = CreateManager(mediaElement);
+			manager.CreatePlatformView();
+			using var replaced = new CancellationTokenSource();
+			replaced.Cancel();
+			var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+			var logsBefore = Logs.Entries.Count;
+
+			// Act
+			var exception = await Record.ExceptionAsync(() => manager.HandlePlayerItemStatusChangeAsync(item, replaced.Token));
+
+			// Assert
+			Assert.Null(exception);
+			Assert.Equal(logsBefore, Logs.Entries.Count);
+		});
+	}
+
 	[Theory]
 	[InlineData(AVPlayerTimeControlStatus.Playing, MediaElementState.Playing)]
 	[InlineData(AVPlayerTimeControlStatus.WaitingToPlayAtSpecifiedRate, MediaElementState.Buffering)]

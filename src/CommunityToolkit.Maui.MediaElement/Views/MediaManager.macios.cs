@@ -1,4 +1,5 @@
-﻿using AVFoundation;
+﻿using System.Diagnostics;
+using AVFoundation;
 using AVKit;
 using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
@@ -362,7 +363,7 @@ public partial class MediaManager : IDisposable
 			var token = playerItemCancellationTokenSource.Token;
 
 			var observer = playerItem.AddObserver("status", ValueObserverOptions,
-				_ => DispatchQueue.MainQueue.DispatchAsync(() => PlayerItemStatusChanged(playerItem, token).SafeFireAndForget(OnPlayerItemStatusChangedException, continueOnCapturedContext: true)));
+				_ => DispatchQueue.MainQueue.DispatchAsync(() => HandlePlayerItemStatusChangeAsync(playerItem, token).SafeFireAndForget(static exception => Trace.WriteLine(exception), continueOnCapturedContext: true)));
 
 			// The initial notification runs before `AddObserver` returns, and an event handler it raises can change the source or disconnect the handler
 			if (Player is null || !ReferenceEquals(PlayerItem, playerItem))
@@ -1018,6 +1019,23 @@ public partial class MediaManager : IDisposable
 	}
 
 
+	// Exceptions are not left to SafeFireAndForget, which can't catch them on iOS and Mac Catalyst when this library is built in Debug (dotnet/runtime#137632)
+	internal async Task HandlePlayerItemStatusChangeAsync(AVPlayerItem playerItem, CancellationToken token)
+	{
+		try
+		{
+			await PlayerItemStatusChanged(playerItem, token);
+		}
+		catch (OperationCanceledException)
+		{
+			// Cancellation means the source changed or the player was disposed, which is expected
+		}
+		catch (Exception exception)
+		{
+			Logger.LogError(exception, "{LogMessage}", "Failed to handle AVPlayerItem status change.");
+		}
+	}
+
 	async ValueTask PlayerItemStatusChanged(AVPlayerItem playerItem, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
@@ -1143,17 +1161,6 @@ public partial class MediaManager : IDisposable
 
 		MediaElement.MediaFailed(new MediaFailedEventArgs(message));
 		Logger.LogError(exception, "{LogMessage}", message);
-	}
-
-	void OnPlayerItemStatusChangedException(Exception exception)
-	{
-		// Cancellation means the source changed or the player was disposed, which is expected
-		if (exception is OperationCanceledException)
-		{
-			return;
-		}
-
-		Logger.LogError(exception, "{LogMessage}", "Failed to handle AVPlayerItem status change.");
 	}
 
 	void StatusChanged(NSObservedChange obj)

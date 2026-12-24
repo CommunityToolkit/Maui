@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
@@ -92,6 +93,39 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			// Assert
 			Assert.Null(expander.ExpansionController);
 			await ToggleInTheSetterAsync(expander, expectedHeight: expandedHeight);
+		});
+	}
+
+	// In Debug builds on iOS and Mac Catalyst an exception that reaches SafeFireAndForget crashes the app (dotnet/runtime#137632)
+	[Fact]
+	public async Task ControllerThatThrowsStillExpandsAndTracesTheFault()
+	{
+		// Arrange
+		SetupBuilder();
+		var rig = CreateRig(CreateExpander(withBehavior: false));
+		var expander = rig.Expander;
+		expander.ExpansionController = new ThrowingController();
+		var listener = new CapturingTraceListener();
+
+		await RunRigAsync(rig, async _ =>
+		{
+			Trace.Listeners.Add(listener);
+			try
+			{
+				// Act
+				await TapAndWaitForTheEndAsync(expander, expectedHeight: expandedHeight);
+
+				// Assert
+				Assert.True(expander.IsExpanded);
+				await AssertionExtensions.AssertEventually(
+					() => listener.Messages.Any(static message => message.Contains(ThrowingController.FaultMessage, StringComparison.Ordinal)),
+					timeout: transitionEndTimeout,
+					message: "The controller's fault was not traced.");
+			}
+			finally
+			{
+				Trace.Listeners.Remove(listener);
+			}
 		});
 	}
 
@@ -893,6 +927,15 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			ExpandToken = token;
 			return Task.CompletedTask;
 		}
+
+		public Task CollapseContentAsync(Expander expander, CancellationToken token = default) => Task.CompletedTask;
+	}
+
+	sealed class ThrowingController : IExpansionController
+	{
+		public const string FaultMessage = "The controller of ControllerThatThrowsStillExpandsAndTracesTheFault failed";
+
+		public Task ExpandContentAsync(Expander expander, CancellationToken token = default) => Task.FromException(new InvalidOperationException(FaultMessage));
 
 		public Task CollapseContentAsync(Expander expander, CancellationToken token = default) => Task.CompletedTask;
 	}

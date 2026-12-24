@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using FluentAssertions;
@@ -1136,6 +1137,46 @@ public class PopoverTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task WindowDestroying_HideFails_TracesTheHideException()
+	{
+		// Arrange
+		const string faultMessage = "The hide of WindowDestroying_HideFails_TracesTheHideException failed";
+		using var faultTrace = new FaultTraceListener(faultMessage);
+		var popover = CreatePopover(new FakePopoverPresenter { HideException = new InvalidOperationException(faultMessage) });
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		((IWindow)Window).Destroying();
+		var result = await showTask;
+		var tracedMessage = await faultTrace.FaultTracedTask.WaitAsync(TestContext.Current.CancellationToken);
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.WindowDestroyed);
+		tracedMessage.Should().Contain(nameof(PopoverCloseReason.WindowDestroyed));
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task AnchorUnavailable_HideFails_ClosesPopoverAndTracesTheHideException()
+	{
+		// Arrange
+		const string faultMessage = "The hide of AnchorUnavailable_HideFails_ClosesPopoverAndTracesTheHideException failed";
+		using var faultTrace = new FaultTraceListener(faultMessage);
+		var presenter = new FakePopoverPresenter { HideException = new InvalidOperationException(faultMessage) };
+		var popover = CreatePopover(presenter);
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		presenter.ReportAnchorUnavailable();
+		var result = await showTask;
+		var tracedMessage = await faultTrace.FaultTracedTask.WaitAsync(TestContext.Current.CancellationToken);
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.AnchorUnavailable);
+		popover.IsOpen.Should().BeFalse();
+		tracedMessage.Should().Contain(nameof(PopoverCloseReason.AnchorUnavailable));
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task WindowDestroying_WhileOpening_CompletesAtOnceAndHidesAfterShowing()
 	{
 		// Arrange
@@ -1339,6 +1380,40 @@ public class PopoverTests : BasePopoverTest
 				isNotBusy = value;
 				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsNotBusy)));
 			}
+		}
+	}
+
+	sealed class FaultTraceListener : TraceListener
+	{
+		readonly string faultMessage;
+		readonly TaskCompletionSource<string> faultTracedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public FaultTraceListener(string faultMessage)
+		{
+			this.faultMessage = faultMessage;
+			Trace.Listeners.Add(this);
+		}
+
+		public Task<string> FaultTracedTask => faultTracedSource.Task;
+
+		public override void Write(string? message) => WriteLine(message);
+
+		public override void WriteLine(string? message)
+		{
+			if (message?.Contains(faultMessage, StringComparison.Ordinal) is true)
+			{
+				faultTracedSource.TrySetResult(message);
+			}
+		}
+
+		protected override void Dispose(bool disposing)
+		{
+			if (disposing)
+			{
+				Trace.Listeners.Remove(this);
+			}
+
+			base.Dispose(disposing);
 		}
 	}
 }
