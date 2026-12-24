@@ -49,6 +49,36 @@ public partial class PopupDismissedByNavigationTests
 	public Task CloseThatWaitedWhileAnotherPopupWasShownThrowsPopupBlockedException(bool onTopOfAModalNavigationPage) =>
 		RunInShellAsync((shell, _) => PopupDismissedByNavigationScenarios.CloseThatWaitedWhileAnotherPopupWasShownThrowsPopupBlockedException(shell, onTopOfAModalNavigationPage));
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CloseCalledAgainWhileAndAfterThePopupClosesCompletes(bool closeWithClosePopupAsync) =>
+		RunInShellAsync((shell, _) => PopupDismissedByNavigationScenarios.CloseCalledAgainWhileAndAfterThePopupClosesCompletes(shell, closeWithClosePopupAsync));
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CloseCalledAgainWhileAndAfterThePopupClosesCompletesWithoutAShell(bool closeWithClosePopupAsync) =>
+		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.CloseCalledAgainWhileAndAfterThePopupClosesCompletes(page, closeWithClosePopupAsync));
+
+	[Fact]
+	public Task ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen() =>
+		RunInShellAsync((shell, _) => PopupDismissedByNavigationScenarios.ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(shell));
+
+	[Fact]
+	public Task ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpenWithoutAShell() =>
+		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(page));
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CloseOfAPopupShownInAppearingWhileAModalPageClosesCompletes(bool closeWhenOpened) =>
+		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.CloseOfAPopupShownInAppearingWhileAModalPageClosesCompletes(page, closeWhenOpened));
+
+	[Fact]
+	public Task CloseCalledWhileShellNavigationRemovesThePopupCompletes() =>
+		RunInShellAsync((shell, _) => PopupDismissedByNavigationScenarios.CloseCalledWhileShellNavigationRemovesThePopupCompletes(shell));
+
 	[Fact]
 	public Task ShowPopupAsyncCompletesWhenOtherCodePopsTheModalPage() =>
 		RunInShellAsync((shell, _) => PopupDismissedByNavigationScenarios.CompleteWhenOtherCodePopsTheModalPage(shell));

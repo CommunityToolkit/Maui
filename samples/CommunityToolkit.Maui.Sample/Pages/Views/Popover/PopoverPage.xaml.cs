@@ -30,11 +30,7 @@ public partial class PopoverPage : BasePage<PopoverViewModel>
 		var hideAnchorButton = new Button { Text = "Hide this button" };
 		var entry = new Entry { Placeholder = "Your name", WidthRequest = 200 };
 
-		okButton.Clicked += async (_, _) =>
-		{
-			okButton.IsEnabled = false;
-			await popover.TryCloseAsync(entry.Text ?? string.Empty, CancellationToken.None);
-		};
+		okButton.Clicked += async (_, _) => await popover.TryCloseAsync(entry.Text ?? string.Empty, CancellationToken.None);
 
 		hideAnchorButton.Clicked += (_, _) => anchor.IsVisible = false;
 

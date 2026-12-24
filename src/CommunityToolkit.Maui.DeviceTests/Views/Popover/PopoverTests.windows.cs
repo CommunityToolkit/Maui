@@ -22,6 +22,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopoverTests
 {
+	static void StartNativeDismissal(PopoverPresenter presenter) =>
+		(presenter.NativeFlyout ?? throw new InvalidOperationException("The native popover is not shown.")).Hide();
+
 	[Fact]
 	public Task HidingTheFlyoutOutsideOfThePopoverCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{

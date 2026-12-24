@@ -30,6 +30,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	const int videoHeight = 720;
 	const string screenshotFolder = "/sdcard/Download/ctk-picture-in-picture";
 
+	static bool didAndroidHangTwice;
+
 	// The runner's activity doesn't declare SupportsPictureInPicture: the button stays hidden, and nothing throws
 	[Fact]
 	public async Task PictureInPictureButtonStaysHiddenInAnActivityThatDoesNotDeclarePictureInPicture()
@@ -940,6 +942,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
 			GetPictureInPictureButton(playerView).PerformClick();
 			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.PictureInPicture }], "Picture-in-picture never started.", videoWaitTimeout);
+			await WaitUntilAndroidOpenedThePictureInPictureMenuAsync();
 			ExpandPictureInPicture(hostActivity);
 			await WaitUntilAsync(() => changes is [.., { NewState: MediaElementScreenState.Default }], "Picture-in-picture never expanded.", videoWaitTimeout);
 			await WaitUntilAsync(() => IsResumed(hostActivity) && platformView.HasWindowFocus, "The user never had the expanded activity back.", videoWaitTimeout);
@@ -1628,40 +1631,44 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	{
 		// Arrange
 		SkipWithoutPictureInPicture();
-		PictureInPictureHostActivity? hostActivity = null;
-		var recorder = new PictureInPictureStartRecorder();
 
-		try
+		await RunAgainIfAndroidNeverReportsTheStartAsync(async () =>
 		{
-			var (platformViewReference, mediaElementReference) = await InvokeOnMainThreadAsync(async () =>
+			PictureInPictureHostActivity? hostActivity = null;
+			var recorder = new PictureInPictureStartRecorder();
+
+			try
 			{
-				hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
-				var references = ShowViewThatReportsPictureInPicture(hostActivity, recorder);
-				await WaitUntilAsync(() => IsAttachedWithFocus(references.PlatformView), "The picture-in-picture activity never showed the view, or its window never got the focus: another window may be in front.", videoWaitTimeout);
-				ClickPictureInPictureButton(references.PlatformView);
-				await WaitUntilAsync(() => recorder.HasPictureInPictureStarted, "Picture-in-picture never started.", videoWaitTimeout);
-				if (isEndReportedBeforeTheDispose)
+				var (platformViewReference, mediaElementReference) = await InvokeOnMainThreadAsync(async () =>
 				{
-					ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: false);
-				}
+					hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
+					var references = ShowViewThatReportsPictureInPicture(hostActivity, recorder);
+					await WaitUntilAsync(() => IsAttachedWithFocus(references.PlatformView), "The picture-in-picture activity never showed the view, or its window never got the focus: another window may be in front.", videoWaitTimeout);
+					ClickPictureInPictureButton(references.PlatformView);
+					await RunAndDetectUnreportedStartAsync(hostActivity, () => WaitUntilAsync(() => recorder.HasPictureInPictureStarted, "Picture-in-picture never started.", videoWaitTimeout));
+					if (isEndReportedBeforeTheDispose)
+					{
+						ReportPictureInPictureMode(hostActivity, isInPictureInPictureMode: false);
+					}
 
-				// Act
-				DisconnectRemoveAndDispose(references.PlatformView);
-				return references;
-			});
+					// Act
+					DisconnectRemoveAndDispose(references.PlatformView);
+					return references;
+				});
 
-			// Assert
-			Assert.True(hostActivity?.IsInPictureInPictureMode);
-			await AssertCollectedWithinAsync(TimeSpan.FromSeconds(10), ("MauiMediaElement", platformViewReference), ("MediaElement", mediaElementReference));
-			Assert.True(hostActivity?.IsInPictureInPictureMode);
-		}
-		finally
-		{
-			if (hostActivity is PictureInPictureHostActivity startedActivity)
-			{
-				await InvokeOnMainThreadAsync(() => startedActivity.FinishAndWaitAsync(videoWaitTimeout));
+				// Assert
+				Assert.True(hostActivity?.IsInPictureInPictureMode);
+				await AssertCollectedWithinAsync(TimeSpan.FromSeconds(10), ("MauiMediaElement", platformViewReference), ("MediaElement", mediaElementReference));
+				Assert.True(hostActivity?.IsInPictureInPictureMode);
 			}
-		}
+			finally
+			{
+				if (hostActivity is PictureInPictureHostActivity startedActivity)
+				{
+					await InvokeOnMainThreadAsync(() => startedActivity.FinishAndWaitAsync(videoWaitTimeout));
+				}
+			}
+		});
 	}
 
 	// Not inlined, and the steps on the view too: a local or an async state machine of the test would keep the view alive
@@ -1812,9 +1819,53 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	static void AssertCloseTo(Rect expected, Rect actual) =>
 		Assert.True(IsCloseTo(expected, actual), $"Expected {expected.ToShortString()}, actual {actual.ToShortString()}");
 
-	async Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> runTest)
+	// Android 8 and 9 can accept a start and never report it: once, when the small window's animation ends just as the switch to the Home screen does,
+	// https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-8.1.0_r1/services/core/java/com/android/server/wm/BoundsAnimationController.java#306
+	// or at every start until the device restarts, when two threads change the list of running animations at once:
+	// https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-8.1.0_r1/core/java/android/animation/AnimationHandler.java#95
+	static async Task RunAgainIfAndroidNeverReportsTheStartAsync(Func<Task> runTest)
 	{
-		await InvokeOnMainThreadAsync(async () =>
+		var maximumRuns = didAndroidHangTwice ? 1 : 2;
+		var skipReason = string.Empty;
+		for (var run = 1; run <= maximumRuns; run++)
+		{
+			try
+			{
+				await runTest();
+				return;
+			}
+			catch (UnreportedPictureInPictureStartException exception)
+			{
+				Android.Util.Log.Warn(nameof(MauiMediaElementPictureInPictureAndroidTests), $"Run {run} of {maximumRuns}: {exception}");
+				skipReason = $"{exception.Message} The test's own failure: {exception.InnerException?.Message}";
+			}
+		}
+
+		// When Android hangs until the device restarts, two runs of every later test would take a CI job to its time limit
+		didAndroidHangTwice = true;
+		Skip.If(true, skipReason);
+	}
+
+	static async Task RunAndDetectUnreportedStartAsync(PictureInPictureHostActivity hostActivity, Func<Task> runTest)
+	{
+		try
+		{
+			await runTest();
+		}
+		catch (Exception exception) when (hostActivity.IsPictureInPictureStartUnreported)
+		{
+			// The test may have failed for its own reason before a healthy Android made its report
+			if (await AssertHelpers.Wait(() => !hostActivity.IsPictureInPictureStartUnreported, waitTimeout, interval: 250))
+			{
+				throw;
+			}
+
+			throw new UnreportedPictureInPictureStartException(exception);
+		}
+	}
+
+	Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> runTest) =>
+		RunAgainIfAndroidNeverReportsTheStartAsync(() => InvokeOnMainThreadAsync(async () =>
 		{
 			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
 			var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
@@ -1823,7 +1874,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 				hostActivity.SetContentView(platformView);
 				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
 				await WaitForWindowFocusAsync(platformView);
-				await runTest(hostActivity, platformView, playerView);
+				await RunAndDetectUnreportedStartAsync(hostActivity, () => runTest(hostActivity, platformView, playerView));
 			}
 			finally
 			{
@@ -1832,8 +1883,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 				platformView.Dispose();
 				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
 			}
-		});
-	}
+		}));
 
 	// The button was pressed and Android accepted the start, but hasn't reported it. The test makes every later call of Android itself: Android's own
 	// timing plays no part, and every API level goes through the order of calls of each version.
@@ -1873,9 +1923,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	}
 
 	// Through the handler and in an activity that declares picture-in-picture, as in an app
-	async Task WithMediaElementInPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MediaElement, Task> runTest)
-	{
-		await InvokeOnMainThreadAsync(async () =>
+	Task WithMediaElementInPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MediaElement, Task> runTest) =>
+		RunAgainIfAndroidNeverReportsTheStartAsync(() => InvokeOnMainThreadAsync(async () =>
 		{
 			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), videoWaitTimeout);
 			var mediaElement = CreateMediaElementWithVideo();
@@ -1885,15 +1934,14 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 				hostActivity.SetContentView(platformView);
 				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
 				await WaitForWindowFocusAsync(platformView);
-				await runTest(hostActivity, mediaElement);
+				await RunAndDetectUnreportedStartAsync(hostActivity, () => runTest(hostActivity, mediaElement));
 			}
 			finally
 			{
 				mediaElement.Handler?.DisconnectHandler();
 				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
 			}
-		});
-	}
+		}));
 
 	static void ReportPictureInPictureMode(PictureInPictureHostActivity hostActivity, bool isInPictureInPictureMode) =>
 		hostActivity.OnPictureInPictureModeChanged(isInPictureInPictureMode, hostActivity.Resources?.Configuration ?? throw new InvalidOperationException("Configuration cannot be null"));
@@ -1975,6 +2023,31 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			interval: 250,
 			message: "Android never recorded picture-in-picture."));
 
+	// With animations off, as on CI, Android 8.1 can answer an expand that comes before its own menu for the small window has opened by making the window
+	// small again, and then never resumes the activity. The menu opens in a fraction of a second, sooner than a user expands.
+	static Task WaitUntilAndroidOpenedThePictureInPictureMenuAsync()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(27) || OperatingSystem.IsAndroidVersionAtLeast(28))
+		{
+			return Task.CompletedTask;
+		}
+
+		// The visual runner has no shell that could tell when the menu is open
+		return MauiTestInstrumentation.Current is null
+			? Task.Delay(1000)
+			: Task.Run(() => AssertHelpers.AssertEventually(
+				() => IsPictureInPictureMenuOpen(AndroidRuntimePermissions.RunShellCommand("dumpsys activity activities")),
+				videoWaitTimeout,
+				interval: 250,
+				message: "Android never opened its picture-in-picture menu."));
+	}
+
+	static bool IsPictureInPictureMenuOpen(string activitiesDump) =>
+		activitiesDump.Split("* Hist #").Any(static activity =>
+			activity.Split('\n', 2) is [string activityName, string details]
+			&& activityName.Contains("PipMenuActivity", StringComparison.Ordinal)
+			&& details.Contains("nowVisible=true", StringComparison.Ordinal));
+
 	static Task PressHomeAsync() => Task.Run(() => AndroidRuntimePermissions.RunShellCommand("input keyevent KEYCODE_HOME"));
 
 	static bool IsStarted(AppCompatActivity activity) =>
@@ -2033,6 +2106,9 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	// The layout is the parent of the PlayerView, which moves between the view and the window
 	sealed record PictureInPictureRequest(PictureInPictureHostActivity HostActivity, MauiMediaElement PlatformView, PlayerView PlayerView, AView Layout, List<FullScreenStateChangedEventArgs> Changes);
+
+	sealed class UnreportedPictureInPictureStartException(Exception testException)
+		: Exception("Android 8 or 9 put the activity in picture-in-picture and never told it so, which is a bug in Android.", testException);
 
 	// FullScreenStateChanged holds its handlers weakly: the test holds this object, so its handler survives a garbage collection
 	sealed class PictureInPictureStartRecorder

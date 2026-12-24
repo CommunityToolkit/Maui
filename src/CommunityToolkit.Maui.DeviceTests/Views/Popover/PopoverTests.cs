@@ -136,20 +136,49 @@ public partial class PopoverTests : PopupWindowHostTestBase
 	});
 
 	[Fact]
-	public Task TryCloseAsyncTwiceReturnsInvalidPopoverOperationException() => RunWithAnchorAsync(async (_, anchor) =>
+	public Task CloseAsyncCalledAgainWhileAndAfterThePopoverClosesCompletes() => RunWithAnchorAsync(async (_, anchor) =>
 	{
 		// Arrange
-		var popover = CreatePopover(out var _, new Label { Text = "Popover content" });
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
 		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
 
 		// Act
-		var firstResultOrException = await WaitForStepAsync(popover.TryCloseAsync(), "The first TryCloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after TryCloseAsync");
-		var secondResultOrException = await WaitForStepAsync(popover.TryCloseAsync(), "The second TryCloseAsync");
+		var firstCloseTask = popover.CloseAsync();
+		var secondCloseTask = popover.CloseAsync();
+		await WaitForStepAsync(Task.WhenAll(firstCloseTask, secondCloseTask), "Two CloseAsync calls");
+		var result = await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+		var thirdCloseResult = await WaitForStepAsync(popover.TryCloseAsync(), "TryCloseAsync after the popover closed");
 
 		// Assert
-		Assert.IsType<IPopoverResult>(firstResultOrException.Value, exactMatch: false);
-		Assert.IsType<InvalidPopoverOperationException>(secondResultOrException.Value);
+		Assert.Equal(PopoverCloseReason.ClosedByApp, result.CloseReason);
+		Assert.Same(result, thirdCloseResult.Value);
+		Assert.Equal(1, closedCount);
+		await AssertNativePopoverIsShownAsync(getPresenter(), false);
+	});
+
+	// Users tap outside right before the app closes the popover, while iOS and Windows still animate the dismissal
+	[Fact]
+	public Task CloseAsyncRightAfterTheUserDismissedThePopoverCompletes() => RunWithAnchorAsync(async (_, anchor) =>
+	{
+		// Arrange
+		var popover = CreatePopover(out var getPresenter, new Label { Text = "Popover content" });
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		var showTask = await ShowAndWaitUntilOpenedAsync(popover, anchor);
+		var presenter = getPresenter();
+
+		// Act
+		StartNativeDismissal(presenter);
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync during the native dismissal");
+		await WaitForStepAsync(showTask, "ShowAsync after the native dismissal");
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync after the popover closed");
+
+		// Assert
+		Assert.Equal(1, closedCount);
+		Assert.False(popover.IsOpen);
+		await AssertNativePopoverIsShownAsync(presenter, false);
 	});
 
 	[Fact]

@@ -32,6 +32,7 @@ public partial class Popover : ContentView
 	static readonly ConditionalWeakTable<Window, Popover> openPopoverByWindow = new();
 
 	Presentation? presentation;
+	IPopoverResult? closedResult;
 
 	/// <summary>
 	/// Occurs when the <see cref="Popover"/> has appeared next to its anchor. Not raised when the popover closes before it finishes appearing.
@@ -95,20 +96,28 @@ public partial class Popover : ContentView
 	/// <summary>
 	/// Closes the <see cref="Popover"/>. The <see cref="Task"/> completes when the native popover has closed.
 	/// </summary>
-	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <param name="token">Cancels this call until it starts to close the popover. A close that has already started is not stopped.</param>
 	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover"/> has closed.</returns>
 	/// <remarks>
-	/// The <see cref="Task"/> faults with <see cref="InvalidPopoverOperationException"/> when the popover is not open or is already closing,
-	/// with <see cref="OperationCanceledException"/> when <paramref name="token"/> was canceled first,
+	/// <para>
+	/// It is safe to call this method more than once, for example when the user taps a close button twice, or taps outside of the popover right before the app closes it.
+	/// While the popover is closing, this method waits until it has closed. After the popover has closed, this method does nothing.
+	/// The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowAsync</c> returned completes.
+	/// </para>
+	/// <para>
+	/// The <see cref="Task"/> faults with <see cref="InvalidPopoverOperationException"/> when the popover has not been shown or could not be shown,
+	/// with <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled,
 	/// and with the platform's exception when the native popover fails to close (the popover is closed anyway).
+	/// </para>
 	/// </remarks>
 	public Task CloseAsync(CancellationToken token = default) => CloseAndGetResultAsync(null, token);
 
 	/// <summary>
 	/// Closes the <see cref="Popover"/> and returns a <see cref="PopoverResultOrException"/>: the <see cref="IPopoverResult"/> of the closed popover, or the exception that kept it from closing, instead of throwing it.
 	/// </summary>
-	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <param name="token">Cancels this call until it starts to close the popover. A close that has already started is not stopped.</param>
 	/// <returns>The <see cref="IPopoverResult"/> of the closed popover, or the exception that the operation failed with.</returns>
+	/// <remarks>When the popover is already closing, this method waits until it has closed. It then returns the result that the popover closed with, as it does when the popover has already closed. The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowAsync</c> returned completes.</remarks>
 	public Task<PopoverResultOrException> TryCloseAsync(CancellationToken token = default) => TryCloseCoreAsync(null, token);
 
 	internal Color? GetSolidBackgroundColor() => Background is SolidColorBrush { Color: Color color } ? color : BackgroundColor;
@@ -170,6 +179,9 @@ public partial class Popover : ContentView
 
 	async Task<IPopoverResult> ShowAndWaitUntilClosedAsync(View anchor, PopoverOptions options, CancellationToken token)
 	{
+		// Cleared before the checks below, so that a close after a show that fails them does not return the result of an earlier show
+		closedResult = null;
+
 		token.ThrowIfCancellationRequested();
 
 		if (presentation is not null)
@@ -254,7 +266,16 @@ public partial class Popover : ContentView
 		}
 		catch
 		{
-			ReleaseAnchorAndWindow(current);
+			try
+			{
+				ReleaseAnchorAndWindow(current);
+			}
+			finally
+			{
+				// Ends the wait of every CloseAsync that was called while the popover was being shown
+				current.ClosedSource.TrySetResult(null);
+			}
+
 			throw;
 		}
 
@@ -264,8 +285,11 @@ public partial class Popover : ContentView
 		}
 
 		// Like ShowPopupAsync, a canceled token stops the wait only: the popover stays open until it is closed
-		return await current.ClosedSource.Task.WaitAsync(token);
+		return await WaitUntilClosedAsync(current, token);
 	}
+
+	static async Task<IPopoverResult> WaitUntilClosedAsync(Presentation current, CancellationToken token) =>
+		await current.ClosedSource.Task.WaitAsync(token) ?? throw new InvalidPopoverOperationException("The popover closed because it could not be shown.");
 
 	static void ThrowIfAnchorUnavailable(View anchor, IPopoverPresenter popoverPresenter)
 	{
@@ -315,14 +339,15 @@ public partial class Popover : ContentView
 	{
 		token.ThrowIfCancellationRequested();
 
+		// Closing a popover again is not an error: users tap a button twice, or tap outside right before the app closes the popover, and an exception would crash an async void caller
 		if (presentation is not Presentation current)
 		{
-			throw new InvalidPopoverOperationException("The popover is not open.");
+			return closedResult ?? throw new InvalidPopoverOperationException("The popover is not open.");
 		}
 
 		if (current.CloseReason is not null)
 		{
-			throw new InvalidPopoverOperationException("The popover is already closing.");
+			return await WaitUntilClosedAsync(current, token);
 		}
 
 		current.CloseReason = PopoverCloseReason.ClosedByApp;
@@ -332,18 +357,13 @@ public partial class Popover : ContentView
 		{
 			// Nothing is shown yet, so there is nothing to hide
 			Complete(current, PopoverCloseReason.ClosedByApp);
-			return await current.ClosedSource.Task;
 		}
-
-		await HideAndCompleteAsync(current);
-
-		// ShowAndWaitUntilClosedAsync releases a popover whose show failed without completing it
-		if (!current.ClosedSource.Task.IsCompleted)
+		else
 		{
-			throw new InvalidPopoverOperationException("The popover closed because it could not be shown.");
+			await HideAndCompleteAsync(current);
 		}
 
-		return await current.ClosedSource.Task;
+		return await WaitUntilClosedAsync(current, CancellationToken.None);
 	}
 
 	async Task HideAndCompleteAsync(Presentation current)
@@ -408,6 +428,9 @@ public partial class Popover : ContentView
 		}
 
 		var result = CreateResult(closeReason, closeReason is PopoverCloseReason.ClosedByApp ? current.CloseResult : null);
+
+		// Before the IsOpen and Closed handlers run, so that a CloseAsync in one of them finds the popover closed
+		closedResult = result;
 
 		try
 		{
@@ -524,7 +547,8 @@ public partial class Popover : ContentView
 
 		public IPopoverPresenter Presenter { get; } = presenter;
 
-		public TaskCompletionSource<IPopoverResult> ClosedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		// The result is null when the popover could not be shown
+		public TaskCompletionSource<IPopoverResult?> ClosedSource { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public Task ShowTask { get; set; } = Task.CompletedTask;
 
@@ -593,36 +617,45 @@ public partial class Popover<T> : Popover
 	/// Closes the <see cref="Popover{T}"/> with <paramref name="result"/>.
 	/// </summary>
 	/// <param name="result">The value that <see cref="IPopoverResult{T}.Result"/> returns.</param>
-	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <param name="token">Cancels this call until it starts to close the popover. A close that has already started is not stopped.</param>
 	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover{T}"/> has closed.</returns>
 	/// <remarks>
-	/// The <see cref="Task"/> faults with <see cref="InvalidPopoverOperationException"/> when the popover is not open or is already closing,
-	/// with <see cref="OperationCanceledException"/> when <paramref name="token"/> was canceled first,
+	/// <para>
+	/// It is safe to call this method more than once, for example when the user taps a close button twice, or taps outside of the popover right before the app closes it.
+	/// While the popover is closing, this method waits until it has closed. After the popover has closed, this method does nothing. The popover returns the result of the call that closed it, and ignores <paramref name="result"/> of the other calls.
+	/// The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowAsync</c> returned completes.
+	/// </para>
+	/// <para>
+	/// The <see cref="Task"/> faults with <see cref="InvalidPopoverOperationException"/> when the popover has not been shown or could not be shown,
+	/// with <see cref="OperationCanceledException"/> when <paramref name="token"/> is canceled,
 	/// and with the platform's exception when the native popover fails to close (the popover is closed anyway).
+	/// </para>
 	/// </remarks>
 	public Task CloseAsync(T result, CancellationToken token = default) => CloseAndGetResultAsync(result, token);
 
 	/// <summary>
 	/// Closes the <see cref="Popover{T}"/> without a value: <see cref="IPopoverResult{T}.Result"/> is <see langword="default"/>.
 	/// </summary>
-	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <param name="token">Cancels this call until it starts to close the popover. A close that has already started is not stopped.</param>
 	/// <returns>A <see cref="Task"/> that completes when the <see cref="Popover{T}"/> has closed.</returns>
-	/// <remarks>Declared on <see cref="Popover{T}"/> so that a call with only a <see cref="CancellationToken"/>, for example on a <c>Popover&lt;object&gt;</c>, uses it as the token, not as the result.</remarks>
+	/// <remarks>It is safe to call this method more than once, as <see cref="Popover.CloseAsync(CancellationToken)"/> describes. Declared on <see cref="Popover{T}"/> so that a call with only a <see cref="CancellationToken"/>, for example on a <c>Popover&lt;object&gt;</c>, uses it as the token, not as the result.</remarks>
 	public new Task CloseAsync(CancellationToken token = default) => base.CloseAsync(token);
 
 	/// <summary>
 	/// Closes the <see cref="Popover{T}"/> with <paramref name="result"/> and returns a <see cref="PopoverResultOrException{T}"/> instead of throwing.
 	/// </summary>
 	/// <param name="result">The value that <see cref="IPopoverResult{T}.Result"/> returns.</param>
-	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <param name="token">Cancels this call until it starts to close the popover. A close that has already started is not stopped.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> of the closed popover, or the exception that the operation failed with.</returns>
+	/// <remarks>When the popover is already closing, this method waits until it has closed. It then returns the result that the popover closed with, as it does when the popover has already closed, and ignores <paramref name="result"/>. The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowAsync</c> returned completes.</remarks>
 	public Task<PopoverResultOrException<T>> TryCloseAsync(T result, CancellationToken token = default) => TryCloseCoreAsync(result, token);
 
 	/// <summary>
 	/// Closes the <see cref="Popover{T}"/> without a value and returns a <see cref="PopoverResultOrException{T}"/> instead of throwing.
 	/// </summary>
-	/// <param name="token">Cancels the close only if it is canceled before the close starts; the popover then stays open.</param>
+	/// <param name="token">Cancels this call until it starts to close the popover. A close that has already started is not stopped.</param>
 	/// <returns>The <see cref="IPopoverResult{T}"/> of the closed popover, or the exception that the operation failed with.</returns>
+	/// <remarks>When the popover is already closing, this method waits until it has closed. It then returns the result that the popover closed with, as it does when the popover has already closed. The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowAsync</c> returned completes.</remarks>
 	public new Task<PopoverResultOrException<T>> TryCloseAsync(CancellationToken token = default) => TryCloseCoreAsync(null, token);
 
 	private protected override IPopoverResult CreateResult(PopoverCloseReason closeReason, object? closeResult) =>
