@@ -220,7 +220,7 @@ public partial class RangeSliderTests
 
 			// Assert
 			await AssertEventually(() => !view.IsFocused && !IsFocused(lowerSlider) && !IsFocused(upperSlider), message: "The RangeSlider kept the focus.");
-			Assert.True(lowerSlider.IsEnabled && upperSlider.IsEnabled);
+			Assert.True(lowerSlider.IsEnabled && upperSlider.IsEnabled && lowerSlider.IsTabStop && upperSlider.IsTabStop);
 		});
 	}
 

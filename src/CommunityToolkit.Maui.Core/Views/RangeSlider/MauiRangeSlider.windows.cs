@@ -222,9 +222,12 @@ public partial class MauiRangeSlider : WGrid
 			return;
 		}
 
-		// WinUI has no method for it, but it moves the focus on from a disabled control. With one of them enabled, the other thumb would get it
+		// WinUI has no method for it, but it moves the focus on from a disabled control. With one of them enabled, the other thumb would get it.
+		// When nothing else can take the focus, WinUI gives it back to the first tab stop that gets enabled.
+		lowerSlider.IsTabStop = upperSlider.IsTabStop = false;
 		lowerSlider.IsEnabled = upperSlider.IsEnabled = false;
 		lowerSlider.IsEnabled = upperSlider.IsEnabled = true;
+		lowerSlider.IsTabStop = upperSlider.IsTabStop = true;
 	}
 
 	internal bool IsAnyThumbFocused(object? ignoredSlider = null)
