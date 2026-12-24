@@ -44,6 +44,7 @@ public partial class RangeSliderHandler : ViewHandler<IRangeSlider, PlatformView
 	{
 #if WINDOWS
 		[nameof(IView.Focus)] = MapFocus,
+		[nameof(IView.Unfocus)] = MapUnfocus,
 #endif
 	};
 

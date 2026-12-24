@@ -39,6 +39,9 @@ public partial class RangeSliderHandler
 	// .NET MAUI waits for an answer to its focus request, and a Grid can't take the focus itself
 	static void MapFocus(RangeSliderHandler handler, IRangeSlider view, object? args) => (args as FocusRequest)?.TrySetResult(handler.PlatformView.FocusLowerThumb());
 
+	// .NET MAUI takes the focus only from a platform view that is a WinUI Control, and a Grid isn't one
+	static void MapUnfocus(RangeSliderHandler handler, IRangeSlider view, object? args) => handler.PlatformView.RemoveFocus();
+
 	static string GetThumbName(string? description, string thumbDescription) =>
 		string.Join(", ", new[] { description, thumbDescription }.Where(static text => !string.IsNullOrEmpty(text)));
 

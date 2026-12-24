@@ -543,6 +543,30 @@ public partial class RangeSliderTests
 		});
 	}
 
+	[Theory]
+	[InlineData(MetaKeyStates.CtrlOn)]
+	[InlineData(MetaKeyStates.AltOn)]
+	[InlineData(MetaKeyStates.MetaOn)]
+	public async Task KeyWithAModifier_IsLeftToTheApp(MetaKeyStates modifier)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, handler =>
+		{
+			var now = SystemClock.UptimeMillis();
+			using var down = new KeyEvent(now, now, KeyEventActions.Down, Keycode.DpadRight, 0, modifier);
+
+			// Act
+			var isHandled = handler.PlatformView.DispatchKeyEvent(down);
+
+			// Assert
+			Assert.False(isHandled);
+			AotSafeAssert.Equal((25d, 75d), (view.LowerValue, view.UpperValue));
+		});
+	}
+
 	// Material ignores a change under one ten-thousandth of the range
 	[Theory]
 	[InlineData(100, 25, 75, 30)]

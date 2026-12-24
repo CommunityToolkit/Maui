@@ -132,6 +132,12 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	/// <inheritdoc/>
 	public override bool OnKeyDown(Keycode keyCode, KeyEvent e)
 	{
+		// Material doesn't look at these keys, so a shortcut such as Ctrl+Plus would move a thumb
+		if (e.IsCtrlPressed || e.IsAltPressed || e.IsMetaPressed)
+		{
+			return false;
+		}
+
 		RangeSliderMove? move = keyCode switch
 		{
 			Keycode.DpadLeft => IsRightToLeft ? RangeSliderMove.Increase : RangeSliderMove.Decrease,

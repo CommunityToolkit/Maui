@@ -215,6 +215,18 @@ public partial class MauiRangeSlider : WGrid
 
 	internal bool FocusLowerThumb() => lowerSlider.Focus(FocusState.Programmatic);
 
+	internal void RemoveFocus()
+	{
+		if (!AreSlidersEnabled)
+		{
+			return;
+		}
+
+		// WinUI has no method for it, but it moves the focus on from a disabled control. With one of them enabled, the other thumb would get it
+		lowerSlider.IsEnabled = upperSlider.IsEnabled = false;
+		lowerSlider.IsEnabled = upperSlider.IsEnabled = true;
+	}
+
 	internal bool IsAnyThumbFocused(object? ignoredSlider = null)
 	{
 		return IsFocused(lowerSlider) || IsFocused(upperSlider);

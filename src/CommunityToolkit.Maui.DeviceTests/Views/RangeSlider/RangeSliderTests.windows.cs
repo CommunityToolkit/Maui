@@ -200,6 +200,30 @@ public partial class RangeSliderTests
 		});
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Unfocus_TakesTheFocusFromBothThumbs(bool isLowerThumb)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider();
+
+		await AttachAsync(view, async handler =>
+		{
+			var (lowerSlider, upperSlider) = (GetSlider(handler, true), GetSlider(handler, false));
+			GetSlider(handler, isLowerThumb).Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
+			await AssertEventually(() => view.IsFocused, message: "The RangeSlider does not have the focus.");
+
+			// Act
+			view.Unfocus();
+
+			// Assert
+			await AssertEventually(() => !view.IsFocused && !IsFocused(lowerSlider) && !IsFocused(upperSlider), message: "The RangeSlider kept the focus.");
+			Assert.True(lowerSlider.IsEnabled && upperSlider.IsEnabled);
+		});
+	}
+
 	[Fact]
 	public async Task LeavingTheWindow_TakesTheFocusFromTheControl()
 	{
