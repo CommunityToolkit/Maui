@@ -183,6 +183,13 @@ partial class CameraManager
 		mediaCapture.VideoDeviceController.ZoomControl.Value = zoomLevel;
 	}
 
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		mediaElement?.Stretch = IsPreviewCropped
+			? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
+			: Microsoft.UI.Xaml.Media.Stretch.Uniform;
+	}
+
 	public async partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
 	{
 		await PlatformUpdateResolution(resolution, token);

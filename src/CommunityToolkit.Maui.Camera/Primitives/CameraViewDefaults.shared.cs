@@ -37,4 +37,9 @@ static class CameraViewDefaults
 	/// Default value for <see cref="ICameraView.CameraFlashMode"/>
 	/// </summary>
 	public static CameraFlashMode CameraFlashMode { get; } = CameraFlashMode.Off;
+
+	/// <summary>
+	/// Default value for <see cref="ICameraView.PreviewAspect"/>
+	/// </summary>
+	public const Aspect PreviewAspect = Aspect.AspectFit;
 }

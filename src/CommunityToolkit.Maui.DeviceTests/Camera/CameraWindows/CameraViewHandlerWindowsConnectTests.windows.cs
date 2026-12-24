@@ -236,6 +236,38 @@ public class CameraViewHandlerWindowsConnectTests : CameraHandlerTestBase
 		});
 	}
 
+	// AspectFit is also the default: setting it shows that the property wins because the app set it, not because of its value
+	[Fact]
+	public async Task PreviewAspectThatTheAppSetsReplacesTheStretchOfItsOwnMediaPlayerElement()
+	{
+		SetupBuilder();
+		var provider = new WindowsFakeCameraProvider { AvailableCameras = [] };
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var view = new CameraView { PreviewAspect = Aspect.AspectFit };
+			var mediaElementOfTheApp = new MediaPlayerElement { Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill };
+
+			// Act
+			var (handler, exception, unhandled) = CreateHandlerWithThePlatformViewFactoryOfTheApp(view, provider, mediaElementOfTheApp);
+
+			try
+			{
+				// Assert
+				Assert.Null(exception);
+				Assert.Empty(unhandled);
+				Assert.NotNull(handler);
+				Assert.Same(mediaElementOfTheApp, handler.PlatformView);
+				Assert.Equal(Microsoft.UI.Xaml.Media.Stretch.Uniform, mediaElementOfTheApp.Stretch);
+			}
+			finally
+			{
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
 	// Only a MediaPlayerElement can show the preview: with another element of an app's factory the camera works without a preview, and that element
 	// stays as the app made it
 	[Fact]

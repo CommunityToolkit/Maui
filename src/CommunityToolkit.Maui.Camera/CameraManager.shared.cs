@@ -1,4 +1,6 @@
-﻿namespace CommunityToolkit.Maui.Core;
+﻿using CommunityToolkit.Maui.Views;
+
+namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
 /// A class that manages the camera functionality.
@@ -37,6 +39,9 @@ sealed partial class CameraManager(
 	bool connectionReportedFailure;
 
 	bool isInitialized;
+
+	// Stays true when the app clears the property again, as a trigger or a visual state does: the preview then goes back to the default
+	bool hasAppSetPreviewAspect;
 
 	/// <summary>
 	/// Connects to the camera.
@@ -212,6 +217,20 @@ sealed partial class CameraManager(
 	public partial void UpdatePreviewEffect();
 
 	/// <summary>
+	/// Scales the preview the way the view's <see cref="ICameraView.PreviewAspect"/> asks for now, also while the preview runs. Does nothing until the
+	/// app sets the property: the default must not undo the scaling that an app gave the native preview itself, for example in its own handler.
+	/// </summary>
+	public void UpdatePreviewAspect()
+	{
+		hasAppSetPreviewAspect = hasAppSetPreviewAspect || cameraView is not BindableObject view || view.IsSet(CameraView.PreviewAspectProperty);
+
+		if (hasAppSetPreviewAspect)
+		{
+			PlatformUpdatePreviewAspect();
+		}
+	}
+
+	/// <summary>
 	/// Updates the capture resolution of the camera.
 	/// </summary>
 	/// <param name="resolution">The <see cref="Size" /> resolution to use when capturing an image from the current camera.</param>
@@ -270,6 +289,11 @@ sealed partial class CameraManager(
 	/// <param name="token">A cancellation token that can be used to cancel the stop operation.</param>
 	/// <returns>A task that represents the asynchronous stop operation.</returns>
 	private partial Task<Stream> PlatformStopVideoRecording(CancellationToken token);
+
+	// CameraX's PreviewView can't stretch the picture out of shape, so Fill crops like AspectFill on every platform
+	bool IsPreviewCropped => cameraView.PreviewAspect is Aspect.AspectFill or Aspect.Fill;
+
+	private partial void PlatformUpdatePreviewAspect();
 
 	// The handler restarts the preview for a camera switch, and on Android for a new capture resolution, in an async void mapper that reports
 	// every exception through ErrorOccurred: a restart that StopCameraPreview cancelled ends quietly instead

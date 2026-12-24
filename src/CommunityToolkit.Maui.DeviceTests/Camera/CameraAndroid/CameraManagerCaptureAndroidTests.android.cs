@@ -7,6 +7,7 @@ using AndroidX.Camera.Core.ResolutionSelector;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
 using AImage = Android.Media.Image;
+using CameraInfo = CommunityToolkit.Maui.Core.CameraInfo;
 using ImageReader = Android.Media.ImageReader;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -62,6 +63,13 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 	{
 		var type = typeof(CameraManager).GetNestedType("ResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ResolutionFilter");
 		return (IResolutionFilter)Activator.CreateInstance(type, new Android.Util.Size(width, height))!;
+	}
+
+	static IResolutionFilter CreatePreviewResolutionFilter(int width, int height, params Size[] photoSizes)
+	{
+		var type = typeof(CameraManager).GetNestedType("PreviewResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.PreviewResolutionFilter");
+		var view = new CameraView { SelectedCamera = new CameraInfo("Test Camera", "test-camera", CameraPosition.Rear, false, 1, 1, photoSizes, null!) };
+		return (IResolutionFilter)Activator.CreateInstance(type, CreateResolutionFilter(width, height), view)!;
 	}
 
 	static byte[] ReadPlane(AImage image)
@@ -701,5 +709,81 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		var filter = CreateResolutionFilter(640, 480);
 
 		AotSafeAssert.SequenceEqual(new[] { (640, 480) }, Dimensions(filter.Filter(Sizes((1280, 960), (640, 480)), 90)!));
+	}
+
+	[Fact]
+	public void PreviewSizesWithTheAspectRatioOfThePhotoComeFirst()
+	{
+		// Arrange
+		SetupBuilder();
+		var filter = CreatePreviewResolutionFilter(3264, 2448, new Size(3264, 2448), new Size(1920, 1080));
+		var supported = Sizes((1920, 1080), (1600, 1200), (1280, 720), (640, 480));
+
+		// Act
+		var filtered = filter.Filter(supported, 0)!;
+
+		// Assert
+		AotSafeAssert.SequenceEqual(new[] { (1600, 1200), (640, 480), (1920, 1080), (1280, 720) }, Dimensions(filtered));
+	}
+
+	[Fact]
+	public void APreviewOfA16By9PhotoStays16By9()
+	{
+		// Arrange
+		SetupBuilder();
+		var filter = CreatePreviewResolutionFilter(1920, 1080, new Size(1920, 1080), new Size(1440, 1080));
+		var supported = Sizes((1440, 1080), (1920, 1080), (1280, 720));
+
+		// Act
+		var filtered = filter.Filter(supported, 0)!;
+
+		// Assert
+		AotSafeAssert.SequenceEqual(new[] { (1920, 1080), (1280, 720), (1440, 1080) }, Dimensions(filtered));
+	}
+
+	[Fact]
+	public void RoundedSizesCountAsTheSameAspectRatio()
+	{
+		// Arrange
+		SetupBuilder();
+		var filter = CreatePreviewResolutionFilter(4208, 3120, new Size(4208, 3120));
+		var supported = Sizes((1920, 1080), (1440, 1080));
+
+		// Act
+		var filtered = filter.Filter(supported, 0)!;
+
+		// Assert
+		AotSafeAssert.SequenceEqual(new[] { (1440, 1080), (1920, 1080) }, Dimensions(filtered));
+	}
+
+	[Fact]
+	public void ASquareLimitStillFollowsThePhoto()
+	{
+		// Arrange
+		SetupBuilder();
+		var filter = CreatePreviewResolutionFilter(2000, 2000, new Size(1920, 1440));
+		var supported = Sizes((1440, 1440), (1440, 1080));
+
+		// Act
+		var filtered = filter.Filter(supported, 0)!;
+
+		// Assert
+		AotSafeAssert.SequenceEqual(new[] { (1440, 1080), (1440, 1440) }, Dimensions(filtered));
+	}
+
+	[Fact]
+	public void WithoutACaptureResolutionThePreviewKeepsTheOrderOfCameraX()
+	{
+		// Arrange
+		SetupBuilder();
+		var filter = CreatePreviewResolutionFilter(0, 0, new Size(3264, 2448));
+		var supported = Sizes((1440, 1080), (1920, 1080));
+
+		// Act
+		var filtered = filter.Filter(supported, 0)!;
+
+		// Assert
+		Assert.Same(supported, filtered);
+		AotSafeAssert.SequenceEqual(new[] { (1440, 1080), (1920, 1080) }, Dimensions(filtered));
 	}
 }
