@@ -538,8 +538,8 @@ public partial class RangeSliderTests
 			var changedStates = GetEnabledStates();
 
 			// Assert
-			Assert.All(states, state => Assert.Equal(isEnabled, state));
-			Assert.All(changedStates, state => Assert.Equal(!isEnabled, state));
+			AotSafeAssert.All(states, state => Assert.Equal(isEnabled, state));
+			AotSafeAssert.All(changedStates, state => Assert.Equal(!isEnabled, state));
 		});
 	}
 
