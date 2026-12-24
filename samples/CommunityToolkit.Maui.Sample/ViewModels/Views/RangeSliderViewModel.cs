@@ -16,7 +16,7 @@ public partial class RangeSliderViewModel : BaseViewModel
 	public partial double UpperValueWithStep { get; set; } = 375;
 
 	[ObservableProperty]
-	public partial string LastPriceSearch { get; set; } = "Release a price thumb to search";
+	public partial string LastPriceSearch { get; set; } = "Release a price thumb or press the button to search";
 
 	[ObservableProperty]
 	public partial double SimpleLowerValue { get; set; } = 125;

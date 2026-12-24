@@ -358,6 +358,23 @@ public partial class MauiRangeSlider : WGrid
 		}
 	}
 
+	// A screen reader steps by setting the value plus or minus the slider's change. From a value between two stops, or from a maximum
+	// after a shorter last step, the stop nearest to that can be one too far
+	static RangeSliderMove? GetRequestedMove(ThumbSlider slider, double difference)
+	{
+		return (IsDifference(slider.SmallChange), IsDifference(slider.LargeChange), difference > 0) switch
+		{
+			(true, _, true) => RangeSliderMove.Increase,
+			(true, _, false) => RangeSliderMove.Decrease,
+			(_, true, true) => RangeSliderMove.IncreaseByLargeStep,
+			(_, true, false) => RangeSliderMove.DecreaseByLargeStep,
+			_ => null
+		};
+
+		// The native slider rounds what it is set to
+		bool IsDifference(double change) => Math.Abs(Math.Abs(difference) - change) <= slider.StepFrequency;
+	}
+
 	void KeepTakingThePointer()
 	{
 		if (Background is null)
@@ -381,7 +398,9 @@ public partial class MauiRangeSlider : WGrid
 			// Screen readers set the value of the native slider
 			if (!isUpdatingSliders)
 			{
-				ThumbMoved?.Invoke(this, new(isLowerThumb ? RangeSliderThumb.Lower : RangeSliderThumb.Upper, newValue));
+				var thumb = isLowerThumb ? RangeSliderThumb.Lower : RangeSliderThumb.Upper;
+				var value = GetRequestedMove(slider, newValue - values.GetValue(thumb)) is RangeSliderMove move ? values.GetNextValue(thumb, move) : newValue;
+				ThumbMoved?.Invoke(this, new(thumb, value));
 			}
 		};
 	}

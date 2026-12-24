@@ -63,6 +63,11 @@
                     Text="{Binding UpperValueWithStep, StringFormat='{}{0:C0}'}"
                     VerticalOptions="Center" />
             </Grid>
+            <!--  Keys and screen readers move a thumb without a drag, so they need a button  -->
+            <Button
+                Command="{Binding SearchPricesCommand}"
+                HorizontalOptions="Center"
+                Text="Search prices" />
             <Label HorizontalOptions="Center" Text="{Binding LastPriceSearch}" />
 
             <Line Style="{StaticResource HR}" />

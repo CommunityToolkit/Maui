@@ -498,6 +498,27 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	// A maximum after a shorter last step, and values that the app put between two steps
+	[Theory]
+	[InlineData(10, 3, 1, 10, 3, 9)]
+	[InlineData(100, 5, 23, 77, 25, 75)]
+	public async Task ScreenReader_SkipsNoStep(double maximum, double stepSize, double lowerValue, double upperValue, double expectedLowerValue, double expectedUpperValue)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = maximum, StepSize = stepSize, LowerValue = lowerValue, UpperValue = upperValue };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			IncreaseWithScreenReader(handler, true);
+			DecreaseWithScreenReader(handler, false);
+
+			// Assert
+			AotSafeAssert.Equal((expectedLowerValue, expectedUpperValue), (view.LowerValue, view.UpperValue));
+		});
+	}
+
 	[Fact]
 	public async Task EmptyThumbDescription_LeavesOnlyTheControlsDescription()
 	{
