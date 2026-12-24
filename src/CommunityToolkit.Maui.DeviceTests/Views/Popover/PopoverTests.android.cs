@@ -19,6 +19,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopoverTests
 {
+	static void StartNativeDismissal(PopoverPresenter presenter) => TouchOutsideOfThePopover(presenter);
+
 	[Fact]
 	public Task TouchingOutsideOfThePopoverCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{

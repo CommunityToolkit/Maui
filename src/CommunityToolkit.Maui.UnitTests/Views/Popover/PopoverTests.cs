@@ -665,20 +665,185 @@ public class PopoverTests : BasePopoverTest
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
-	public async Task CloseAsync_WhileClosing_FaultsWithInvalidPopoverOperationException()
+	public async Task CloseAsync_WhileClosing_WaitsUntilThePopoverHasClosedAndHidesItOnce()
 	{
 		// Arrange
 		var presenter = new FakePopoverPresenter { HideCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
 		var popover = CreatePopover(presenter);
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
 		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
 		var firstCloseTask = popover.CloseAsync(TestContext.Current.CancellationToken);
 
+		// Act
+		var secondCloseTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+		var didSecondCloseWait = !secondCloseTask.IsCompleted;
+		presenter.HideCompletionSource.SetResult();
+		await Task.WhenAll(firstCloseTask, secondCloseTask);
+
+		// Assert
+		didSecondCloseWait.Should().BeTrue();
+		(await showTask).CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		presenter.HideCount.Should().Be(1);
+		closedCount.Should().Be(1);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_WhileClosingWithAnotherResult_KeepsTheResultOfTheFirstCall()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter { HideCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+		var popover = CreatePopover<string>(presenter);
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		var firstCloseTask = popover.CloseAsync("First", TestContext.Current.CancellationToken);
+		var secondCloseTask = popover.CloseAsync("Second", TestContext.Current.CancellationToken);
+		presenter.HideCompletionSource.SetResult();
+		await Task.WhenAll(firstCloseTask, secondCloseTask);
+
+		// Assert
+		(await showTask).Result.Should().Be("First");
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_DismissedByUserWhileClosing_KeepsTheResultOfTheCallAndClosesOnce()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter { HideCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+		var popover = CreatePopover<string>(presenter);
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		var closeTask = popover.CloseAsync("Result", TestContext.Current.CancellationToken);
+
+		// Act
+		presenter.DismissByUser();
+		presenter.HideCompletionSource.SetResult();
+		await closeTask;
+		var result = await showTask;
+
+		// Assert
+		result.CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		result.Result.Should().Be("Result");
+		closedCount.Should().Be(1);
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task CloseAsync_AlreadyClosed_DoesNothing(bool wasDismissedByUser)
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover(presenter);
+		var closedCount = 0;
+		popover.Closed += (_, _) => closedCount++;
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		if (wasDismissedByUser)
+		{
+			presenter.DismissByUser();
+		}
+		else
+		{
+			await popover.CloseAsync(TestContext.Current.CancellationToken);
+		}
+
+		var hideCount = presenter.HideCount;
+
+		// Act
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+
+		// Assert
+		(await showTask).CloseReason.Should().Be(wasDismissedByUser ? PopoverCloseReason.DismissedByUser : PopoverCloseReason.ClosedByApp);
+		presenter.HideCount.Should().Be(hideCount);
+		closedCount.Should().Be(1);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_InTheIsOpenAndClosedHandlersOfAClosingPopover_Completes()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var closeTasks = new List<Task>();
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		popover.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(Popover.IsOpen))
+			{
+				closeTasks.Add(popover.CloseAsync(CancellationToken.None));
+			}
+		};
+		popover.Closed += (_, _) => closeTasks.Add(popover.CloseAsync(CancellationToken.None));
+
+		// Act
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await showTask;
+
+		// Assert
+		closeTasks.Should().HaveCount(2);
+		await Task.WhenAll(closeTasks);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_ShownAgainAfterItClosed_ClosesThePopoverAgain()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter();
+		var popover = CreatePopover<string>(presenter);
+		var firstShowTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		await popover.CloseAsync("First", TestContext.Current.CancellationToken);
+		await firstShowTask;
+		var secondShowTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+
+		// Act
+		await popover.CloseAsync("Second", TestContext.Current.CancellationToken);
+
+		// Assert
+		(await secondShowTask).Result.Should().Be("Second");
+		presenter.HideCount.Should().Be(2);
+		popover.IsOpen.Should().BeFalse();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_ShownAgainWithAHiddenAnchor_FaultsWithInvalidPopoverOperationException()
+	{
+		// Arrange
+		var popover = CreatePopover(new FakePopoverPresenter());
+		var firstShowTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		await popover.CloseAsync(TestContext.Current.CancellationToken);
+		await firstShowTask;
+		Anchor.IsVisible = false;
+		await Assert.ThrowsAsync<PopoverAnchorUnavailableException>(() => popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken));
+
 		// Act & Assert
 		await Assert.ThrowsAsync<InvalidPopoverOperationException>(() => popover.CloseAsync(TestContext.Current.CancellationToken));
+	}
 
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_TokenCanceledWhileAnotherCallCloses_FaultsAndStillCloses()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter { HideCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+		var popover = CreatePopover(presenter);
+		using var cancellationTokenSource = new CancellationTokenSource();
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		var firstCloseTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+		var secondCloseTask = popover.CloseAsync(cancellationTokenSource.Token);
+
+		// Act
+		await cancellationTokenSource.CancelAsync();
+
+		// Assert
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => secondCloseTask);
+
+		// Act
 		presenter.HideCompletionSource.SetResult();
 		await firstCloseTask;
-		await showTask;
+
+		// Assert
+		(await showTask).CloseReason.Should().Be(PopoverCloseReason.ClosedByApp);
+		popover.IsOpen.Should().BeFalse();
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -784,6 +949,25 @@ public class PopoverTests : BasePopoverTest
 		await Assert.ThrowsAsync<InvalidPopoverOperationException>(() => closeTask);
 		presenter.HideCount.Should().Be(0);
 		popover.IsOpen.Should().BeFalse();
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CloseAsync_CalledTwiceWhileOpeningAndShowFails_FaultsBothCalls()
+	{
+		// Arrange
+		var presenter = new FakePopoverPresenter { ShowCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+		var popover = CreatePopover(presenter);
+		var showTask = popover.ShowAsync(Anchor, token: TestContext.Current.CancellationToken);
+		var firstCloseTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+		var secondCloseTask = popover.CloseAsync(TestContext.Current.CancellationToken);
+
+		// Act
+		presenter.ShowCompletionSource.SetException(new InvalidOperationException("Show failed"));
+
+		// Assert
+		await Assert.ThrowsAsync<InvalidOperationException>(() => showTask);
+		await Assert.ThrowsAsync<InvalidPopoverOperationException>(() => firstCloseTask);
+		await Assert.ThrowsAsync<InvalidPopoverOperationException>(() => secondCloseTask);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Maui.Extensions;
 
 namespace CommunityToolkit.Maui.Views;
@@ -28,6 +29,7 @@ namespace CommunityToolkit.Maui.Views;
 public partial class Popup : ContentView, IPaddingElement, IView
 {
 	Size maximumDisplaySize = new(double.PositiveInfinity, double.PositiveInfinity);
+	bool hasBeenClosed;
 
 	/// <summary>
 	/// Event occurs when <see cref="Popup"/> is opened.
@@ -104,8 +106,17 @@ public partial class Popup : ContentView, IPaddingElement, IView
 	/// <summary>
 	/// Close the Popup.
 	/// </summary>
-	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
-	public virtual Task CloseAsync(CancellationToken token = default) => GetPopupPage().CloseAsync(new PopupResult(false), token);
+	/// <param name="token">Cancels this call until it starts to close the popup. A close that has already started is not stopped.</param>
+	/// <returns>A <see cref="Task"/> that completes when the popup has closed.</returns>
+	/// <remarks>
+	/// It is safe to call this method more than once, for example when the user taps a close button twice, or taps outside of the popup right before the app closes it.
+	/// While the popup is closing, this method waits until it has closed. After the popup has closed, this method does nothing.
+	/// The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowPopupAsync</c> returned completes.
+	/// </remarks>
+	/// <exception cref="PopupNotFoundException">Thrown when the popup has not been shown.</exception>
+	/// <exception cref="PopupBlockedException">Thrown when another page or popup is shown above the popup. The popup stays open.</exception>
+	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
+	public virtual Task CloseAsync(CancellationToken token = default) => ClosePopupPageAsync(new PopupResult(false), token);
 
 	// Padding is the inherited PaddingElement.PaddingProperty; its default value comes from IPaddingElement.PaddingDefaultValueCreator
 	// Like the default values created below, it has a lower precedence than a Style, unlike a value set in the constructor
@@ -120,6 +131,8 @@ public partial class Popup : ContentView, IPaddingElement, IView
 
 	internal void NotifyPopupIsClosed()
 	{
+		hasBeenClosed = true;
+
 		try
 		{
 			Closed?.Invoke(this, EventArgs.Empty);
@@ -153,18 +166,17 @@ public partial class Popup : ContentView, IPaddingElement, IView
 		}
 	}
 
-	private protected PopupPage GetPopupPage()
+	private protected Task ClosePopupPageAsync(PopupResult result, CancellationToken token)
 	{
-		var parent = Parent;
-
-		while (parent is not null)
+		if (TryGetPopupPage(out var popupPage))
 		{
-			if (parent.Parent is PopupPage popupPage)
-			{
-				return popupPage;
-			}
+			return popupPage.CloseAsync(result, token);
+		}
 
-			parent = parent.Parent;
+		// An Element holds its Parent weakly, so the PopupPage of a closed popup may have been garbage collected
+		if (hasBeenClosed)
+		{
+			return token.IsCancellationRequested ? Task.FromCanceled(token) : Task.CompletedTask;
 		}
 
 		throw new PopupNotFoundException();
@@ -177,6 +189,21 @@ public partial class Popup : ContentView, IPaddingElement, IView
 	static object CreateDefaultVerticalOptions(BindableObject bindable) => Options.DefaultPopupSettings.VerticalOptions;
 
 	static object CreateDefaultCanBeDismissedByTappingOutsideOfPopup(BindableObject bindable) => Options.DefaultPopupSettings.CanBeDismissedByTappingOutsideOfPopup;
+
+	bool TryGetPopupPage([NotNullWhen(true)] out PopupPage? popupPage)
+	{
+		for (var parent = Parent; parent is not null; parent = parent.Parent)
+		{
+			if (parent is PopupPage parentPopupPage)
+			{
+				popupPage = parentPopupPage;
+				return true;
+			}
+		}
+
+		popupPage = null;
+		return false;
+	}
 
 	// Same as VisualElement's IView.Width and IView.Height, but limited to maximumSize
 	double GetExplicitSize(BindableProperty sizeRequestProperty, double maximumSize)
@@ -204,13 +231,23 @@ public partial class Popup<T> : Popup
 	/// Close the Popup with a result.
 	/// </summary>
 	/// <param name="result">Popup result</param>
-	/// <param name="token"><see cref="CancellationToken"/></param>
-	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
+	/// <param name="token">Cancels this call until it starts to close the popup. A close that has already started is not stopped.</param>
+	/// <returns>A <see cref="Task"/> that completes when the popup has closed.</returns>
+	/// <exception cref="PopupNotFoundException">Thrown when the popup has not been shown.</exception>
+	/// <exception cref="PopupBlockedException">Thrown when another page or popup is shown above the popup. The popup stays open.</exception>
+	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	/// <remarks>
+	/// <para>
+	/// It is safe to call this method more than once, for example when the user taps a close button twice, or taps outside of the popup right before the app closes it.
+	/// While the popup is closing, this method waits until it has closed. After the popup has closed, this method does nothing. The popup returns the result of the call that closed it, and ignores <paramref name="result"/> of the other calls.
+	/// The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowPopupAsync</c> returned completes.
+	/// </para>
+	/// <para>
 	/// When a <see cref="CancellationToken"/> converts to <typeparamref name="T"/>, for example in a <c>Popup&lt;object&gt;</c>, <c>CloseAsync(token)</c> calls this method: the popup closes with the token as its result, and the token does not cancel the close.
 	/// To close without a result and cancel with the token, name the argument: <c>CloseAsync(token: token)</c>. Analyzer MCT005 reports this call.
+	/// </para>
 	/// </remarks>
-	public virtual Task CloseAsync(T result, CancellationToken token = default) => GetPopupPage().CloseAsync(new PopupResult<T>(result, false), token);
+	public virtual Task CloseAsync(T result, CancellationToken token = default) => ClosePopupPageAsync(new PopupResult<T>(result, false), token);
 }
 
 /// <summary>
