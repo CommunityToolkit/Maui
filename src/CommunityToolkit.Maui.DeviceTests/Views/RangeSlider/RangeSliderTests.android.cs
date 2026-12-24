@@ -54,6 +54,9 @@ public partial class RangeSliderTests
 			return;
 		}
 
+		// A system crash dialog in front would get the touch
+		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(decorView, captureTimeoutInMilliseconds);
+
 		await Task.Run(() =>
 		{
 			var automation = instrumentation.UiAutomation ?? throw new InvalidOperationException("No UiAutomation.");
