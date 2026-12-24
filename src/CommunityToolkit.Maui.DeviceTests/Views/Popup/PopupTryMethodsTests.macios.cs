@@ -153,12 +153,4 @@ public partial class PopupTryMethodsTests
 			RunInMauiWindowAsync(pageOfSecondWindow, isPagePresentedModally: false, pageOfSecondWindow, _ =>
 				PopupTryMethodsOnPageScenarios.TryClosePopupAsyncClosesOnlyThePopupOfItsOwnWindow(pageOfFirstWindow, pageOfSecondWindow)));
 	}
-
-	Task RunInContentPageAsync(Func<ContentPage, Task> scenario, Action<MauiAppBuilder>? configureBuilder = null)
-	{
-		SetupBuilder(configureBuilder);
-		var page = new ContentPage();
-
-		return RunInMauiWindowAsync(page, isPagePresentedModally: false, page, _ => scenario(page));
-	}
 }
