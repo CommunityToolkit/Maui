@@ -15,7 +15,7 @@ public partial class RangeSliderHandler
 
 		// Material always measures its own height, whatever the app requests
 		return new Size(
-			LayoutManager.ResolveConstraints(widthConstraint, VirtualView.Width, size.Width, VirtualView.MinimumWidth, VirtualView.MaximumWidth),
+			LayoutManager.ResolveConstraints(double.PositiveInfinity, VirtualView.Width, size.Width, VirtualView.MinimumWidth, VirtualView.MaximumWidth),
 			LayoutManager.ResolveConstraints(double.PositiveInfinity, VirtualView.Height, size.Height, VirtualView.MinimumHeight, VirtualView.MaximumHeight));
 	}
 

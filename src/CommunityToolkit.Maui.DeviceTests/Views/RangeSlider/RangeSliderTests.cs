@@ -543,12 +543,13 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		var filling = new RangeSlider();
 		var centered = new RangeSlider { HorizontalOptions = LayoutOptions.Center };
 		var requested = new RangeSlider { WidthRequest = 250 };
+		var requestedBeyondItsParent = new RangeSlider { WidthRequest = 400 };
 		var unlimited = new RangeSlider();
 		var unlimitedWithMinimum = new RangeSlider { MinimumWidthRequest = 250 };
 		var layout = new VerticalStackLayout
 		{
 			WidthRequest = 300,
-			Children = { filling, centered, requested, new HorizontalStackLayout { unlimited }, new HorizontalStackLayout { unlimitedWithMinimum } }
+			Children = { filling, centered, requested, requestedBeyondItsParent, new HorizontalStackLayout { unlimited }, new HorizontalStackLayout { unlimitedWithMinimum } }
 		};
 
 		// Act
@@ -558,6 +559,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		Assert.Equal(300, filling.Width, 1d);
 		Assert.Equal(300, centered.Width, 1d);
 		Assert.Equal(250, requested.Width, 1d);
+		Assert.Equal(400, requestedBeyondItsParent.Width, 1d);
 		Assert.Equal(200, unlimited.Width, 1d);
 		Assert.Equal(250, unlimitedWithMinimum.Width, 1d);
 	}

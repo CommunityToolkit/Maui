@@ -1019,7 +1019,7 @@ public class RangeSliderTests : BaseViewTest
 		? [items]
 		: items.SelectMany(first => GetPermutations([.. items.Where(item => item != first)]).Select(rest => (string[])[first, .. rest]));
 
-	// Not inlined, so that no local of the test keeps the subscriber alive
+	// Not inlined, so that no local of the test keeps the event handlers alive
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static (RangeSlider RangeSlider, List<string> CalledEvents) CreateWithCapturingEventHandlers()
 	{
@@ -1102,7 +1102,6 @@ public class RangeSliderTests : BaseViewTest
 			return true;
 		}
 	}
-
 
 	sealed class TraceRecorder : TraceListener
 	{
