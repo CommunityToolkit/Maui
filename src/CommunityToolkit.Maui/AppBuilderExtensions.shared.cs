@@ -39,6 +39,7 @@ public static class AppBuilderExtensions
 		builder.ConfigureMauiHandlers(static h =>
 		{
 			h.AddHandler<ColorPicker, ColorPickerHandler>();
+			h.AddHandler<RangeSlider, RangeSliderHandler>();
 			h.AddHandler<DrawingView, DrawingViewHandler>();
 			h.AddHandler<SemanticOrderView, SemanticOrderViewHandler>();
 			h.AddHandler<SegmentedControl, SegmentedControlHandler>();

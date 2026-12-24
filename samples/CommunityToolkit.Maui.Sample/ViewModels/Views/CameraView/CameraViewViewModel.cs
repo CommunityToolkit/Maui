@@ -21,6 +21,12 @@ public partial class CameraViewViewModel : BaseViewModel
 
 	public ICollection<CameraFlashMode> FlashModes { get; } = Enum.GetValues<CameraFlashMode>();
 
+	// Fill and Center look like these two in a camera preview
+	public IReadOnlyList<Aspect> PreviewAspects { get; } = [Aspect.AspectFit, Aspect.AspectFill];
+
+	[ObservableProperty]
+	public partial Aspect PreviewAspect { get; set; } = Aspect.AspectFit;
+
 	[ObservableProperty]
 	public partial CameraFlashMode FlashMode { get; set; }
 

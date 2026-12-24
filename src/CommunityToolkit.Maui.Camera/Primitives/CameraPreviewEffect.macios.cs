@@ -9,7 +9,7 @@ public abstract partial class CameraPreviewEffect
 	/// </summary>
 	/// <param name="frame">The frame, turned and mirrored the way the viewfinder shows it. It is borrowed: use it only during this call, and don't dispose it.</param>
 	/// <returns>The image to show; <paramref name="frame"/> itself or <see langword="null"/> shows the frame unchanged. The toolkit crops the result to the
-	/// frame's extent, scales it to fill the viewfinder the way the preview does, and disposes a returned image other than <paramref name="frame"/>.</returns>
+	/// frame's extent, scales it the way <see cref="Views.CameraView.PreviewAspect"/> scales the preview, and disposes a returned image other than <paramref name="frame"/>.</returns>
 	/// <remarks>
 	/// <para>The toolkit calls it on the main thread for each frame the viewfinder draws, up to 30 times a second. Build a Core Image filter chain here.
 	/// Don't render it or wait for anything: Core Image renders the result on the GPU after this method returns.</para>

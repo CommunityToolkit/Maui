@@ -200,6 +200,96 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
+	public async Task PreviewAspectChangesTheScaleTypeOfTheRunningPreview()
+	{
+		// Arrange
+		SetupBuilder();
+
+		await RunWithCameraViewAsync(host =>
+		{
+			foreach (var (previewAspect, expectedScaleType) in new[]
+			{
+				(Aspect.AspectFill, PreviewView.ScaleType.FillCenter),
+				(Aspect.AspectFit, PreviewView.ScaleType.FitCenter),
+				(Aspect.Fill, PreviewView.ScaleType.FillCenter),
+				(Aspect.Center, PreviewView.ScaleType.FitCenter)
+			})
+			{
+				// Act
+				host.View.PreviewAspect = previewAspect;
+
+				// Assert
+				Assert.Equal(expectedScaleType, host.PreviewView.GetScaleType());
+			}
+
+			return Task.CompletedTask;
+		});
+	}
+
+	// Setting the default value on purpose: what counts is that the app set the property, not which value it has
+	[Fact]
+	public async Task PreviewAspectThatTheAppSetsReplacesTheScaleTypeOfItsOwnPreviewView()
+	{
+		// Arrange
+		SetupBuilder();
+		EnsureCameraPermissions();
+		var view = new CameraView { PreviewAspect = Aspect.AspectFit };
+
+		// Act
+		var previewViewOfTheApp = await ConnectWithThePlatformViewFactoryOfTheAppAsync(view);
+
+		// Assert
+		await RunWithCameraViewAsync(host =>
+		{
+			Assert.Same(previewViewOfTheApp, host.Handler.PlatformView);
+			Assert.Equal(PreviewView.ScaleType.FitCenter, previewViewOfTheApp.GetScaleType());
+			return Task.CompletedTask;
+		}, view, disconnectWhenDone: false);
+	}
+
+	// Apps filled the view this way before PreviewAspect existed (#2095)
+	[Fact]
+	public async Task ScaleTypeThatTheHandlerOfTheAppSetsStaysUntilTheAppSetsPreviewAspect()
+	{
+		// Arrange
+		SetupBuilder();
+		EnsureCameraPermissions();
+		var view = new CameraView();
+
+		// Act
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var handler = new HandlerThatFillsTheView();
+			handler.SetMauiContext(MauiContext);
+			handler.SetVirtualView(view);
+		});
+
+		await RunWithCameraViewAsync(host =>
+		{
+			// Assert
+			Assert.IsType<HandlerThatFillsTheView>(host.Handler);
+			Assert.Equal(PreviewView.ScaleType.FillCenter, host.PreviewView.GetScaleType());
+
+			// Act
+			host.View.PreviewAspect = Aspect.AspectFill;
+			host.View.ClearValue(CameraView.PreviewAspectProperty);
+
+			// Assert
+			Assert.Equal(PreviewView.ScaleType.FitCenter, host.PreviewView.GetScaleType());
+			return Task.CompletedTask;
+		}, view);
+	}
+
+	sealed class HandlerThatFillsTheView : CameraViewHandler
+	{
+		protected override void ConnectHandler(PreviewView platformView)
+		{
+			base.ConnectHandler(platformView);
+			platformView.SetScaleType(PreviewView.ScaleType.FillCenter!);
+		}
+	}
+
+	[Fact]
 	public async Task HandlerUsesTheMappersItWasGiven()
 	{
 		SetupBuilder();

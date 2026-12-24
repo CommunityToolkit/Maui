@@ -210,6 +210,11 @@ partial class CameraManager
 		captureDevice.UnlockForConfiguration();
 	}
 
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		previewView?.PreviewLayer.VideoGravity = IsPreviewCropped ? AVLayerVideoGravity.ResizeAspectFill : AVLayerVideoGravity.ResizeAspect;
+	}
+
 	public partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
 	{
 		if (cameraView.SelectedCamera is null || captureDevice is null)
@@ -605,7 +610,7 @@ partial class CameraManager
 				connectionAngle = PinConnectionUnmirroredAndGetItsAngle(frameOutput.Output);
 			}
 
-			var renderer = new PreviewEffectRenderer(device, receiver, previewEffect, failureReporter, connectionAngle, () => previewView?.PreviewConnection);
+			var renderer = new PreviewEffectRenderer(device, receiver, previewEffect, failureReporter, connectionAngle, () => previewView?.PreviewLayer);
 			previewEffectRenderer = renderer;
 			renderer.Attach(previewView);
 			previewFrameOutput?.Start();
@@ -1465,18 +1470,17 @@ partial class CameraManager
 	{
 		public PreviewView()
 		{
-			PreviewLayer.VideoGravity = AVLayerVideoGravity.ResizeAspectFill;
+			// Without a color, the page behind the view would show through the bars. CameraX's PreviewView is black by default too
+			BackgroundColor = UIColor.Black;
 		}
+
+		public AVCaptureVideoPreviewLayer PreviewLayer => (AVCaptureVideoPreviewLayer)Layer;
 
 		public AVCaptureSession? Session
 		{
 			get => PreviewLayer.Session;
 			set => PreviewLayer.Session = value;
 		}
-
-		public AVCaptureConnection? PreviewConnection => PreviewLayer.Connection;
-
-		AVCaptureVideoPreviewLayer PreviewLayer => (AVCaptureVideoPreviewLayer)Layer;
 
 		[Export("layerClass")]
 		public static Class GetLayerClass()
