@@ -383,19 +383,6 @@ public partial class Popover : ContentView
 		}
 	}
 
-	// Faults are not left to SafeFireAndForget, which can't catch them on iOS and Mac Catalyst when this library is built in Debug (dotnet/runtime#137632)
-	static async Task WaitForHideAndTraceFaultAsync(Task hideTask, PopoverCloseReason closeReason)
-	{
-		try
-		{
-			await hideTask.ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			Trace.WriteLine($"The popover could not be hidden after it closed with {closeReason}: {exception}");
-		}
-	}
-
 	Task GetOrStartHideAsync(Presentation current) => current.HideTask ??= HideAfterShowAsync(current);
 
 	void WatchAnchor(Presentation current)
@@ -421,7 +408,7 @@ public partial class Popover : ContentView
 		}
 
 		current.CloseReason = closeReason;
-		WaitForHideAndTraceFaultAsync(HideAndCompleteAsync(current), closeReason).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+		HideAndCompleteAsync(current).SafeFireAndForget(exception => Trace.WriteLine($"The popover could not be hidden after it closed with {closeReason}: {exception}"));
 	}
 
 	void CompleteAfterNativePopoverClosed(Presentation current, PopoverCloseReason closeReason)
@@ -548,7 +535,7 @@ public partial class Popover : ContentView
 		// The window is going away, so complete now rather than after a hide that the platform may never finish
 		Complete(current, PopoverCloseReason.WindowDestroyed);
 
-		WaitForHideAndTraceFaultAsync(hideTask, PopoverCloseReason.WindowDestroyed).SafeFireAndForget(static exception => Trace.WriteLine(exception));
+		hideTask.SafeFireAndForget(static exception => Trace.WriteLine($"The popover could not be hidden while its window was destroyed: {exception}"));
 	}
 
 	// One per ShowAsync call: comparing it with the current one is the generation guard

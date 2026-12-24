@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using AVFoundation;
+﻿using AVFoundation;
 using AVKit;
 using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
@@ -363,7 +362,7 @@ public partial class MediaManager : IDisposable
 			var token = playerItemCancellationTokenSource.Token;
 
 			var observer = playerItem.AddObserver("status", ValueObserverOptions,
-				_ => DispatchQueue.MainQueue.DispatchAsync(() => HandlePlayerItemStatusChangeAsync(playerItem, token).SafeFireAndForget(static exception => Trace.WriteLine(exception), continueOnCapturedContext: true)));
+				_ => DispatchQueue.MainQueue.DispatchAsync(() => PlayerItemStatusChanged(playerItem, token).SafeFireAndForget(OnPlayerItemStatusChangedException, continueOnCapturedContext: true)));
 
 			// The initial notification runs before `AddObserver` returns, and an event handler it raises can change the source or disconnect the handler
 			if (Player is null || !ReferenceEquals(PlayerItem, playerItem))
@@ -1019,26 +1018,12 @@ public partial class MediaManager : IDisposable
 	}
 
 
-	// Exceptions are not left to SafeFireAndForget, which can't catch them on iOS and Mac Catalyst when this library is built in Debug (dotnet/runtime#137632)
-	internal async Task HandlePlayerItemStatusChangeAsync(AVPlayerItem playerItem, CancellationToken token)
-	{
-		try
-		{
-			await PlayerItemStatusChanged(playerItem, token);
-		}
-		catch (OperationCanceledException)
-		{
-			// Cancellation means the source changed or the player was disposed, which is expected
-		}
-		catch (Exception exception)
-		{
-			Logger.LogError(exception, "{LogMessage}", "Failed to handle AVPlayerItem status change.");
-		}
-	}
-
 	async ValueTask PlayerItemStatusChanged(AVPlayerItem playerItem, CancellationToken token)
 	{
-		token.ThrowIfCancellationRequested();
+		if (token.IsCancellationRequested)
+		{
+			return;
+		}
 
 		switch (playerItem.Status)
 		{
@@ -1058,18 +1043,25 @@ public partial class MediaManager : IDisposable
 					videoTrack = await GetTrack(playerItem.Asset, token);
 					didLoadTracks = true;
 				}
-				catch (Exception ex) when (ex is not OperationCanceledException)
+				catch (OperationCanceledException) when (token.IsCancellationRequested)
+				{
+					return;
+				}
+				catch (Exception ex)
 				{
 					Logger.LogWarning(ex, "{LogMessage}", "Failed to load the video track; using the presentation size instead.");
 				}
 
-				token.ThrowIfCancellationRequested();
+				if (token.IsCancellationRequested)
+				{
+					return;
+				}
 
 				// iOS 16.4 can make the item of media without any track ReadyToPlay, though there is nothing to play
 				var hasNoTracksToPlay = didLoadTracks && videoTrack is null && await HasNoTracksToPlay(playerItem.Asset, token);
 
 				// The item can fail while its tracks are loading
-				if (Player is null || playerItem.Status is not AVPlayerItemStatus.ReadyToPlay)
+				if (token.IsCancellationRequested || Player is null || playerItem.Status is not AVPlayerItemStatus.ReadyToPlay)
 				{
 					return;
 				}
@@ -1085,7 +1077,10 @@ public partial class MediaManager : IDisposable
 
 				// Handles CMTime.Indefinite durations (e.g. HLS/live) via the seekable range
 				PlatformUpdatePosition();
-				token.ThrowIfCancellationRequested();
+				if (token.IsCancellationRequested)
+				{
+					return;
+				}
 
 				// Start playback before raising MediaOpened so a Pause(), Stop() or SeekTo() from a MediaOpened handler isn't overridden. A Speed
 				// of 0 pauses the media (PlatformUpdateSpeed): Play() would start it at the default rate, which RateChanged would make the Speed
@@ -1094,7 +1089,10 @@ public partial class MediaManager : IDisposable
 					// Start at the requested Speed with a single rate change. Play() followed by setting Rate changes the rate twice,
 					// and RateChanged, which copies the player's rate into Speed, then keeps switching Speed between 1 and the requested value
 					PlayAtSpeed();
-					token.ThrowIfCancellationRequested();
+					if (token.IsCancellationRequested)
+					{
+						return;
+					}
 				}
 
 				MediaElement.CurrentStateChanged(Player.TimeControlStatus switch
@@ -1103,12 +1101,14 @@ public partial class MediaManager : IDisposable
 					AVPlayerTimeControlStatus.WaitingToPlayAtSpecifiedRate => MediaElementState.Buffering,
 					_ => MediaElementState.Paused
 				});
-				token.ThrowIfCancellationRequested();
+				if (token.IsCancellationRequested)
+				{
+					return;
+				}
 
 				MediaElement.MediaOpened();
-				token.ThrowIfCancellationRequested();
 
-				if (didLoadTracks && videoTrack is null)
+				if (!token.IsCancellationRequested && didLoadTracks && videoTrack is null)
 				{
 					showsArtworkPoster = true;
 					await SetPoster(playerItem);
@@ -1130,7 +1130,7 @@ public partial class MediaManager : IDisposable
 				// would be neither opened nor failed. The tracks of media that cannot be read fail to load instead, and its item fails.
 				var hasNoTracks = await HasNoTracksToPlay(playerItem.Asset, token);
 
-				if (Player is not null && playerItem.Status is AVPlayerItemStatus.Unknown && hasNoTracks)
+				if (!token.IsCancellationRequested && Player is not null && playerItem.Status is AVPlayerItemStatus.Unknown && hasNoTracks)
 				{
 					ReportMediaFailure(noTracksToPlayMessage);
 				}
@@ -1141,8 +1141,14 @@ public partial class MediaManager : IDisposable
 
 	static async Task<bool> HasNoTracksToPlay(AVAsset asset, CancellationToken token)
 	{
-		await asset.LoadValuesTaskAsync([playableKey, tracksKey]).WaitAsync(token);
-		token.ThrowIfCancellationRequested();
+		try
+		{
+			await asset.LoadValuesTaskAsync([playableKey, tracksKey]).WaitAsync(token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			return false;
+		}
 
 		// Playable is read first: reading Tracks creates the managed wrappers of the tracks, which only an asset that cannot play may get
 		// here (the video track of playable media is loaded with LoadTracksWithMediaTypeAsync once it is ready)
@@ -1161,6 +1167,11 @@ public partial class MediaManager : IDisposable
 
 		MediaElement.MediaFailed(new MediaFailedEventArgs(message));
 		Logger.LogError(exception, "{LogMessage}", message);
+	}
+
+	void OnPlayerItemStatusChangedException(Exception exception)
+	{
+		Logger.LogError(exception, "{LogMessage}", "Failed to handle AVPlayerItem status change.");
 	}
 
 	void StatusChanged(NSObservedChange obj)

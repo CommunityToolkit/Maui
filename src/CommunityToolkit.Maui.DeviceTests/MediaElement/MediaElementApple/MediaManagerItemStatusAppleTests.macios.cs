@@ -170,36 +170,10 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			// A status that the handler would report, of an item whose token a newer source has cancelled.
 			var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.Failed, ErrorOverride = ItemError("The item failed.") };
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.RunItemStatusHandler(item, replaced.Token));
+			await manager.RunItemStatusHandler(item, replaced.Token);
 
 			Assert.Empty(events.Failures);
 			Assert.NotEqual(MediaElementState.Failed, mediaElement.CurrentState);
-		});
-	}
-
-	// In Debug builds an exception that reaches SafeFireAndForget crashes the app (dotnet/runtime#137632)
-	[Fact]
-	public async Task CanceledItemStatusChangeEndsWithoutAnExceptionOrALog()
-	{
-		// Arrange
-		SetupApple();
-		var mediaElement = CreateMediaElement();
-
-		await InvokeOnMainThreadAsync(async () =>
-		{
-			using var manager = CreateManager(mediaElement);
-			manager.CreatePlatformView();
-			using var replaced = new CancellationTokenSource();
-			replaced.Cancel();
-			var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
-			var logsBefore = Logs.Entries.Count;
-
-			// Act
-			var exception = await Record.ExceptionAsync(() => manager.HandlePlayerItemStatusChangeAsync(item, replaced.Token));
-
-			// Assert
-			Assert.Null(exception);
-			Assert.Equal(logsBefore, Logs.Entries.Count);
 		});
 	}
 
@@ -352,7 +326,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 						break;
 				}
 
-				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.RunItemStatusHandler(item, replaced.Token));
+				await manager.RunItemStatusHandler(item, replaced.Token);
 
 				Assert.Equal(0, fake.PlayCount);
 				Assert.Equal(replacedOn is "Duration" ? 0 : 1, fake.RatesSet.Count);
@@ -541,7 +515,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			Assert.Equal(1, asset.TrackLoads);
 			replaced.Cancel();
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+			await opening;
 			Assert.Equal(0, events.Opened);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Warning or LogLevel.Error);
 		});
@@ -567,7 +541,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			asset.CompleteTrackLoad();
 			asset.DuringTrackLoad = replaced.Cancel;
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.RunItemStatusHandler(item, replaced.Token));
+			await manager.RunItemStatusHandler(item, replaced.Token);
 
 			Assert.Equal(1, asset.TrackLoads);
 			Assert.Equal(0, events.Opened);
