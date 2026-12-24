@@ -307,13 +307,14 @@ public partial class MauiRangeSlider : UIControl
 
 	double GetPosition(RangeSliderThumb thumb) => thumb is RangeSliderThumb.Lower ? values.LowerPosition : values.UpperPosition;
 
-	// UIKit mirrors the thumb rectangles in right-to-left, so this needs no direction
+	// Can lie beyond the track: a finger that holds the thumb beside its center has to go past the end to bring the thumb there.
+	// UIKit mirrors the thumb rectangles in right-to-left, so this needs no direction.
 	double GetPosition(UITouch touch)
 	{
 		var centerAtMinimum = GetThumbRectangle(0).GetMidX();
 		var centerAtMaximum = GetThumbRectangle(1).GetMidX();
 
-		return Math.Clamp((double)((touch.LocationInView(this).X - centerAtMinimum) / (centerAtMaximum - centerAtMinimum)), 0, 1);
+		return (touch.LocationInView(this).X - centerAtMinimum) / (centerAtMaximum - centerAtMinimum);
 	}
 
 	CGRect GetThumbRectangle(double position) => lowerSlider.ThumbRectForBounds(lowerSlider.Bounds, NativeTrackRectangle, (float)position);

@@ -166,8 +166,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			Drag(handler, position, position);
 
 			// Assert
-			Assert.Equal((25, 75), (view.LowerValue, view.UpperValue));
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((25d, 75d), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 		});
 	}
 
@@ -189,7 +189,26 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			// Assert
 			Assert.Equal(expectedLowerValue, view.LowerValue, 0.5);
 			Assert.Equal(expectedUpperValue, view.UpperValue, 0.5);
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
+		});
+	}
+
+	[Theory]
+	[InlineData(0.22, -0.1, 0, 75)]
+	[InlineData(0.78, 1.1, 25, 100)]
+	public async Task ThumbGrabbedBesideItsCenter_ReachesTheEnd(double pressedPosition, double releasedPosition, double expectedLowerValue, double expectedUpperValue)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			Drag(handler, pressedPosition, releasedPosition);
+
+			// Assert
+			AotSafeAssert.Equal((expectedLowerValue, expectedUpperValue), (view.LowerValue, view.UpperValue));
 		});
 	}
 
@@ -207,8 +226,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			Drag(handler, 0.5, 0.5);
 
 			// Assert
-			Assert.Equal((50, 50), (view.LowerValue, view.UpperValue));
-			Assert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal((50d, 50d), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -275,7 +294,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 
 			// Assert
 			AssertPositions(0, 1, emptyPositions);
-			Assert.Equal((0, 100), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((0d, 100d), (view.LowerValue, view.UpperValue));
 			AssertPositions(0, 1, GetThumbPositions(handler));
 		});
 	}
@@ -298,20 +317,20 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			PressKey(handler, false, increaseKey);
 
 			// Assert
-			Assert.Equal((20, 70), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((20d, 70d), (view.LowerValue, view.UpperValue));
 
 			// Act
 			PressKey(handler, true, TestKey.End);
 
 			// Assert
-			Assert.Equal((70, 70), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((70d, 70d), (view.LowerValue, view.UpperValue));
 
 			// Act
 			PressKey(handler, true, TestKey.Home);
 
 			// Assert
-			Assert.Equal((0, 70), (view.LowerValue, view.UpperValue));
-			Assert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal((0d, 70d), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -337,8 +356,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			PressKey(handler, false, key);
 
 			// Assert
-			Assert.Equal((20, expectedUpperValue), (view.LowerValue, view.UpperValue));
-			Assert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal((20d, expectedUpperValue), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -383,11 +402,11 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			view.ClearValue(SemanticProperties.DescriptionProperty);
 
 			// Assert
-			Assert.Equal(("Price, Range start", "25", "Swipe up or down"), lowerText);
-			Assert.Equal(("Price, Highest price", "30", "Swipe up or down"), upperText);
+			AotSafeAssert.Equal(("Price, Range start", "25", "Swipe up or down"), lowerText);
+			AotSafeAssert.Equal(("Price, Highest price", "30", "Swipe up or down"), upperText);
 			Assert.Equal(30, view.LowerValue);
 			Assert.Equal("Highest price", GetScreenReaderText(handler, false).Name);
-			Assert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -487,8 +506,8 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			Drag(handler, 0.25, 0.5);
 
 			// Assert
-			Assert.Equal((25, 75), (view.LowerValue, view.UpperValue));
-			Assert.Equal((0, 0), (events.Started, events.Completed));
+			AotSafeAssert.Equal((25d, 75d), (view.LowerValue, view.UpperValue));
+			AotSafeAssert.Equal((0, 0), (events.Started, events.Completed));
 		});
 	}
 
@@ -509,7 +528,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			((IElementHandler)handler).DisconnectHandler();
 
 			// Assert
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 			Assert.Equal(40, view.LowerValue, 0.5);
 		});
 	}
@@ -532,7 +551,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 			Release(handler);
 
 			// Assert
-			Assert.Equal((1, 1), (events.Started, events.Completed));
+			AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 			Assert.Equal(40, view.LowerValue, 0.5);
 
 			// Act
@@ -567,7 +586,7 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		});
 
 		// Assert
-		Assert.Equal((1, 1), (events.Started, events.Completed));
+		AotSafeAssert.Equal((1, 1), (events.Started, events.Completed));
 	}
 
 	[Fact]

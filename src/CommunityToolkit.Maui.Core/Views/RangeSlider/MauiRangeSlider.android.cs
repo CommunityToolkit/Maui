@@ -46,7 +46,6 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	ColorStateList? trackColors, selectedRangeColors, lowerHaloColors, upperHaloColors;
 
 	string? description, lowerThumbDescription, upperThumbDescription, hint;
-	(RangeSliderThumb Thumb, double Value)? screenReaderValue;
 	ThumbNodeProvider? nodeProvider;
 	AccessibilityNodeProvider? wrappedNodeProvider;
 
@@ -149,7 +148,8 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 
 		if (Enabled && move is RangeSliderMove requestedMove)
 		{
-			MoveFocusedThumb(requestedMove);
+			var focusedThumb = (RangeSliderThumb)FocusedThumbIndex;
+			TryMoveThumb(focusedThumb, values.GetNextValue(focusedThumb, requestedMove));
 			return true;
 		}
 
@@ -364,12 +364,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 
 		var thumb = (RangeSliderThumb)FocusedThumbIndex;
 
-		// The position is a float, which would turn 110 into 110.00000238418579
-		var value = screenReaderValue is (RangeSliderThumb readerThumb, double readerValue) && readerThumb == thumb
-			? readerValue
-			: values.GetValueAtPosition(e.P1);
-
-		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs(thumb, value));
+		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs(thumb, values.GetValueAtPosition(e.P1)));
 	}
 
 	void OnNativeStartTrackingTouch(object? sender, StartTrackingTouchEventArgs e)
@@ -389,18 +384,21 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		DragCompleted?.Invoke(this, EventArgs.Empty);
 	}
 
-	// Not through the native value: Material ignores changes under 0.0001, and one step of a long range can be smaller
-	void MoveFocusedThumb(RangeSliderMove move)
+	// Not through the native value: Material ignores changes under 0.0001, and one step of a long range can be smaller.
+	// Its float would also turn 110 into 110.00000238418579.
+	bool TryMoveThumb(RangeSliderThumb thumb, double value)
 	{
-		var thumb = (RangeSliderThumb)FocusedThumbIndex;
 		var previousValue = values.GetValue(thumb);
 
-		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs(thumb, values.GetNextValue(thumb, move)));
+		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs(thumb, value));
 
-		if (!values.GetValue(thumb).Equals(previousValue))
+		if (values.GetValue(thumb).Equals(previousValue))
 		{
-			AnnounceValue(thumb);
+			return false;
 		}
+
+		AnnounceValue(thumb);
+		return true;
 	}
 
 	// SetValues sends no accessibility event, unlike Material's own key path
@@ -528,7 +526,6 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		return node;
 	}
 
-	// Through Material's set-progress, so that it moves the thumb, tells TalkBack and raises Change as for any other user change
 	bool PerformThumbAction(AccessibilityNodeProvider nativeProvider, int virtualViewId, AAction action, Bundle? arguments)
 	{
 		var isSetProgress = (int)action == Android.Resource.Id.AccessibilityActionSetProgress;
@@ -551,20 +548,8 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 			AAction.ScrollBackward => values.GetNextValue(thumb, RangeSliderMove.DecreaseByLargeStep),
 			_ => values.GetSelectableValue(thumb, ToShortestDouble(arguments?.GetFloat(AccessibilityNodeInfoCompat.ActionArgumentProgressValue) ?? float.NaN))
 		};
-		var targetPosition = (float)((target - values.Minimum) / (values.Maximum - values.Minimum));
 
-		using var progress = new Bundle();
-		progress.PutFloat(AccessibilityNodeInfoCompat.ActionArgumentProgressValue, targetPosition);
-
-		screenReaderValue = (thumb, target);
-		try
-		{
-			return nativeProvider.PerformAction(virtualViewId, (AAction)Android.Resource.Id.AccessibilityActionSetProgress, progress);
-		}
-		finally
-		{
-			screenReaderValue = null;
-		}
+		return TryMoveThumb(thumb, target);
 	}
 
 	sealed record NativeColors(ColorStateList TrackInactive, ColorStateList TrackActive, ColorStateList TickInactive, ColorStateList Thumb, ColorStateList Halo);

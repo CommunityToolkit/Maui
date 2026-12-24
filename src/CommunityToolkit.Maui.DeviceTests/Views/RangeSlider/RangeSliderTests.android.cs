@@ -195,6 +195,8 @@ public partial class RangeSliderTests
 	[InlineData(0, 1, 0.1, 0.9, null!, true, 0.3f, 0.3)]
 	[InlineData(0, 1, 0.1, 0.9, null!, false, 0.7f, 0.7)]
 	[InlineData(0, 100, 20, 80, 10d, false, 63f, 60)]
+	[InlineData(0, 100_000, 49_995, 50_000, 1d, true, null!, 50_000)]
+	[InlineData(0, 100_000, 49_995, 50_000, 1d, true, 49_996f, 49_996)]
 	public async Task TalkBackSetProgress_LandsOnAStep(double minimum, double maximum, double lowerValue, double upperValue, double? stepSize, bool isLowerThumb, float? progress, double expectedValue)
 	{
 		// Arrange
@@ -511,6 +513,27 @@ public partial class RangeSliderTests
 			await AssertEventually(() => events.Any(static e => e.Type is EventTypes.ViewSelected), message: "The new value was not told.");
 			var focusedNode = GetNodeProvider(handler.PlatformView).FindFocus(NodeFocus.Input) ?? throw new InvalidOperationException("No focused node.");
 			Assert.Equal((float)expectedValue, AccessibilityNodeInfoCompat.Wrap(focusedNode)?.RangeInfo?.Current ?? float.NaN);
+		});
+	}
+
+	// Material ignores a change under one ten-thousandth of the range
+	[Theory]
+	[InlineData(100, 25, 75, 30)]
+	[InlineData(100_000, 49_995, 50_000, 50_000)]
+	public async Task TalkBackChange_IsToldToAScreenReader(double maximum, double lowerValue, double upperValue, double expectedLowerValue)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = maximum, LowerValue = lowerValue, UpperValue = upperValue };
+
+		await AttachWithAccessibilityAsync(view, async (handler, events) =>
+		{
+			// Act
+			IncreaseWithScreenReader(handler, true);
+
+			// Assert
+			await AssertEventually(() => events.Any(static e => e.Type is EventTypes.ViewSelected), message: "The new value was not told.");
+			Assert.Equal(expectedLowerValue, view.LowerValue);
 		});
 	}
 

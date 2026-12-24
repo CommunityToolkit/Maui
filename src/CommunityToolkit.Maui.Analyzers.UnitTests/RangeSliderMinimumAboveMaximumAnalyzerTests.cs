@@ -39,7 +39,11 @@ public class RangeSliderMinimumAboveMaximumAnalyzerTests
 	[InlineData("""<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"><toolkit:RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""", "100", "0")]
 	[InlineData("""<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:views="clr-namespace:CommunityToolkit.Maui.Views;assembly=CommunityToolkit.Maui"><views:RangeSlider Maximum="0" {|#0:Minimum|}="100" /></ContentPage>""", "100", "0")]
 	[InlineData("""<ContentPage x:Class="App.Page"><toolkit:RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""", "100", "0")]
-	[InlineData("""<RangeSlider {|#0:Minimum|}="1.5" Maximum="-1.5" />""", "1.5", "-1.5")]
+	[InlineData("""<toolkit:RangeSlider {|#0:Minimum|}="1.5" Maximum="-1.5" />""", "1.5", "-1.5")]
+	[InlineData("""<ContentPage xmlns:views="using:CommunityToolkit.Maui.Views"><views:RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""", "100", "0")]
+	[InlineData("""<ContentPage><RangeSlider xmlns="http://schemas.microsoft.com/dotnet/2022/maui/toolkit" {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""", "100", "0")]
+	[InlineData("""<ContentPage xmlns:controls="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"><Grid xmlns:controls="clr-namespace:App.Controls" /><controls:RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""", "100", "0")]
+	[InlineData("""<ContentPage xmlns:controls="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"><Grid xmlns:controls="clr-namespace:App.Controls"><Label /></Grid><controls:RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""", "100", "0")]
 	[InlineData("""<CollectionView><CollectionView.ItemTemplate><DataTemplate><toolkit:RangeSlider {|#0:Minimum|}="1,000" Maximum="999.5"></toolkit:RangeSlider></DataTemplate></CollectionView.ItemTemplate></CollectionView>""", "1000", "999.5")]
 	[InlineData("<ContentPage>\r\n\t<!-- ı İ -->\r\n\t<toolkit:RangeSlider\r\n\t\tMaximum=\"0\"\r\n\t\t{|#0:Minimum|}=\"5\" />\r\n</ContentPage>", "5", "0")]
 	public async Task XamlWithReversedNumbers_ReportsOnMinimum(string xaml, string minimum, string maximum)
@@ -92,6 +96,39 @@ public class RangeSliderMinimumAboveMaximumAnalyzerTests
 	{
 		// Act & Assert
 		await VerifyXaml(xaml);
+	}
+
+	[Theory]
+	[InlineData("""<ContentPage xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit" xmlns:local="clr-namespace:App.Controls"><local:RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("""<ContentPage xmlns:local="using:App.Controls"><local:RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("""<ContentPage xmlns:views="clr-namespace:CommunityToolkit.Maui.Views.Custom;assembly=App"><views:RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("""<ContentPage xmlns:toolkit="http://schemas.syncfusion.com/maui/toolkit"><toolkit:RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("""<ContentPage xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"><Grid xmlns:toolkit="clr-namespace:App.Controls"><toolkit:RangeSlider Minimum="100" Maximum="0" /></Grid></ContentPage>""")]
+	[InlineData("""<ContentPage><local:RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("""<ContentPage><RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("""<ContentPage xmlns="http://schemas.microsoft.com/dotnet/maui/global"><RangeSlider Minimum="100" Maximum="0" /></ContentPage>""")]
+	public async Task AnotherLibrarysRangeSliderInXaml_ReportsNothing(string xaml)
+	{
+		// Act & Assert
+		await VerifyXaml(xaml);
+	}
+
+	[Theory]
+	[InlineData("http://schemas.microsoft.com/dotnet/2022/maui/toolkit", """<ContentPage><RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("http://schemas.microsoft.com/dotnet/2022/maui/toolkit", """<ContentPage xmlns="http://schemas.microsoft.com/dotnet/maui/global"><RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""")]
+	[InlineData("CommunityToolkit.Maui.Views", """<ContentPage><RangeSlider {|#0:Minimum|}="100" Maximum="0" /></ContentPage>""")]
+	public async Task XamlWithoutAPrefix_ReportsOnceTheAppAddsTheToolkitToTheGlobalNamespace(string addedNamespace, string xaml)
+	{
+		// Arrange
+		var source =
+			$"""
+			[assembly: Microsoft.Maui.Controls.XmlnsDefinition("http://schemas.microsoft.com/dotnet/maui/global", "{addedNamespace}")]
+
+			{rangeSliderSource}
+			""";
+
+		// Act & Assert
+		await VerifyAnalyzerAsync(source, [], [("Page.xaml", xaml)], CreateExpectedDiagnostic("100", "0"));
 	}
 
 	[Fact]
