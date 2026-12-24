@@ -72,6 +72,7 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 
 	AppCompatActivity? runnerActivity;
 	bool isLaunchCompleted;
+	bool isPictureInPictureStartReported;
 
 	protected PictureInPictureTestActivity()
 	{
@@ -103,6 +104,12 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	public Java.Lang.RuntimeException? PictureInPictureRequestException { get; set; }
 
 	public int PictureInPictureRequestCount { get; private set; }
+
+	/// <summary>
+	/// Whether Android 8 or 9 put the activity in picture-in-picture and hasn't told it so. <see cref="Activity.IsInPictureInPictureMode"/> asks Android itself there, so it's
+	/// <see langword="true"/> without that report. The report was never seen missing on Android 10.
+	/// </summary>
+	public bool IsPictureInPictureStartUnreported => !OperatingSystem.IsAndroidVersionAtLeast(29) && !isPictureInPictureStartReported && IsInPictureInPictureMode;
 
 	protected static async Task<TActivity> StartInOwnTaskAsync<TActivity>(AppCompatActivity runnerActivity, int timeout)
 		where TActivity : PictureInPictureTestActivity
@@ -208,6 +215,8 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 
 	public override void OnPictureInPictureModeChanged(bool isInPictureInPictureMode, Configuration? newConfig)
 	{
+		isPictureInPictureStartReported |= isInPictureInPictureMode;
+
 		// Before the base class, which tells the listeners of the library
 		HandlePictureInPictureModeChange?.Invoke(isInPictureInPictureMode);
 		base.OnPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
