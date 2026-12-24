@@ -1,11 +1,9 @@
 using System.Runtime.Versioning;
 using Android.Graphics;
-using Android.OS;
 using Android.Views;
 using AndroidX.Camera.View;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
-using Microsoft.Maui.ApplicationModel;
 using Color = Android.Graphics.Color;
 using Rect = Android.Graphics.Rect;
 
@@ -94,7 +92,6 @@ public partial class CameraPreviewEffectTests
 
 	static async Task<bool> IsPreviewMagentaAsync(PreviewView previewView)
 	{
-		var activity = Platform.CurrentActivity ?? throw new InvalidOperationException("No activity.");
 		var area = await InvokeOnMainThreadAsync(() =>
 		{
 			var location = new int[2];
@@ -106,14 +103,9 @@ public partial class CameraPreviewEffectTests
 			return false;
 		}
 
-		using var bitmap = Bitmap.CreateBitmap(area.Width, area.Height, Bitmap.Config.Argb8888 ?? throw new InvalidOperationException("No ARGB bitmap config."))
-			?? throw new InvalidOperationException("No bitmap.");
-		var copyFinished = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-		using var listener = new PixelCopyListener(copyFinished);
 		using var rectangle = new Rect(area.Left, area.Top, area.Left + area.Width, area.Top + area.Height);
-		using var handler = new Handler(Looper.MainLooper ?? throw new InvalidOperationException("No main looper."));
-		PixelCopy.Request(activity.Window ?? throw new InvalidOperationException("No window."), rectangle, bitmap, listener, handler);
-		if (await copyFinished.Task.WaitAsync(TimeSpan.FromSeconds(5)) != (int)PixelCopyResult.Success)
+		using var bitmap = await CopyWindowAreaAsync(rectangle);
+		if (bitmap is null)
 		{
 			return false;
 		}
@@ -131,11 +123,6 @@ public partial class CameraPreviewEffectTests
 		}
 
 		return true;
-	}
-
-	sealed class PixelCopyListener(TaskCompletionSource<int> copyFinished) : Java.Lang.Object, PixelCopy.IOnPixelCopyFinishedListener
-	{
-		public void OnPixelCopyFinished(int copyResult) => copyFinished.TrySetResult(copyResult);
 	}
 
 	sealed partial class RecordingPreviewEffect

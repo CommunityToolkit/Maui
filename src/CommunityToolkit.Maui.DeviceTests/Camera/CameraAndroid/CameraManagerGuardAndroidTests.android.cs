@@ -150,7 +150,7 @@ public class CameraManagerGuardAndroidTests : CameraAndroidTestBase
 
 		var exception = await InvokeOnMainThreadAsync(() => Assert.Throws<ArgumentNullException>(() => InvokePrivate(session.Manager, "RebuildCameraPreview")));
 
-		Assert.Equal("resolutionSelector", exception.ParamName);
+		Assert.Equal("previewResolutionSelector", exception.ParamName);
 		Assert.Null(session.Native<Preview>("cameraPreview"));
 	}
 

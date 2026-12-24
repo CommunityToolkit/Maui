@@ -219,6 +219,37 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(Aspect.AspectFit)]
+	[InlineData(Aspect.AspectFill)]
+	public async Task PreviewEffectScalesThePictureLikeThePreviewBehindIt(Aspect previewAspect)
+	{
+		await RunWithFakeSessionAsync((scope, session, previewView) =>
+		{
+			// Arrange
+			previewView.BackgroundColor = UIColor.Green;
+			scope.View.PreviewEffect = new TestPreviewEffect();
+			scope.View.PreviewAspect = previewAspect is Aspect.AspectFit ? Aspect.AspectFill : Aspect.AspectFit;
+			scope.Manager.UpdatePreviewAspect();
+			AttachPreviewEffect(scope.Manager, session);
+			var renderer = GetPreviewEffectRenderer(scope.Manager) ?? throw new InvalidOperationException("The manager has no renderer.");
+			using var bluePixels = CreateBgraPixelBuffer(4, 2);
+			using var frame = CIImage.FromImageBuffer(bluePixels);
+			var viewfinder = new CGRect(0, 0, 4, 4);
+
+			// Act
+			scope.View.PreviewAspect = previewAspect;
+			scope.Manager.UpdatePreviewAspect();
+			using var image = renderer.CreateViewfinderImage(frame, frame.Extent, viewfinder);
+
+			// Assert
+			// A 4 x 2 picture leaves the first and the last row of a 4 x 4 viewfinder to the bars, unless it fills the viewfinder
+			string[] expectedRows = previewAspect is Aspect.AspectFit ? ["green", "blue", "blue", "green"] : ["blue", "blue", "blue", "blue"];
+			AotSafeAssert.SequenceEqual(expectedRows, GetRowColors(image, viewfinder));
+			DetachPreviewEffect(scope.Manager);
+		});
+	}
+
 	static int CountConfigurations(FakeCaptureSession session) => session.Calls.Count(static call => call is "begin");
 
 	[Fact]
@@ -455,19 +486,49 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 		return CMSampleBuffer.CreateForImageBuffer(pixels, true, description, timing, out var bufferError) ?? throw new InvalidOperationException($"No sample buffer: {bufferError}");
 	}
 
-	// The pixels of the rendered image, with row 0 at the top
-	static (int Column, int Row) FindRedPixel(CIImage image)
+	// RGBA bytes of the area, with row 0 at the top
+	static byte[] RenderPixels(CIImage image, CGRect area)
 	{
 		using var context = new CIContext();
-		var width = (int)image.Extent.Width;
-		var height = (int)image.Extent.Height;
-		using var cgImage = context.CreateCGImage(image, image.Extent) ?? throw new InvalidOperationException("No CGImage.");
+		var width = (int)area.Width;
+		var height = (int)area.Height;
+		using var cgImage = context.CreateCGImage(image, area) ?? throw new InvalidOperationException("No CGImage.");
 		var bytes = new byte[width * height * 4];
 		using var colorSpace = CGColorSpace.CreateDeviceRGB();
 		using (var bitmap = new CGBitmapContext(bytes, width, height, 8, width * 4, colorSpace, CGImageAlphaInfo.PremultipliedLast))
 		{
 			bitmap.DrawImage(new CGRect(0, 0, width, height), cgImage);
 		}
+
+		return bytes;
+	}
+
+	// The dominant color of each row of the area, read away from its left and right edges
+	static string[] GetRowColors(CIImage image, CGRect area)
+	{
+		var bytes = RenderPixels(image, area);
+		var width = (int)area.Width;
+
+		return [.. Enumerable.Range(0, (int)area.Height).Select(row =>
+		{
+			var offset = (row * width + width / 2) * 4;
+			var (red, green, blue) = (bytes[offset], bytes[offset + 1], bytes[offset + 2]);
+
+			// Core Image blends the outermost row of a scaled picture with what is behind it, so only the stronger channel tells them apart
+			return (red < 60, green > 200 && green > blue, blue > 200 && blue > green) switch
+			{
+				(true, true, _) => "green",
+				(true, _, true) => "blue",
+				_ => $"({red}, {green}, {blue})"
+			};
+		})];
+	}
+
+	static (int Column, int Row) FindRedPixel(CIImage image)
+	{
+		var width = (int)image.Extent.Width;
+		var height = (int)image.Extent.Height;
+		var bytes = RenderPixels(image, image.Extent);
 
 		for (var row = 0; row < height; row++)
 		{
@@ -517,6 +578,9 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "previewFrameReceiver")]
 	static extern ref PreviewFrameReceiver? GetPreviewFrameReceiver(CameraManager manager);
+
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "previewEffectRenderer")]
+	static extern ref PreviewEffectRenderer? GetPreviewEffectRenderer(CameraManager manager);
 
 	sealed class TestPreviewEffect : CameraPreviewEffect
 	{

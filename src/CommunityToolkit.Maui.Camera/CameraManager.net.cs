@@ -26,6 +26,8 @@ sealed partial class CameraManager
 	private partial Task<Stream> PlatformStopVideoRecording(CancellationToken token) => throw new NotSupportedException(notSupportedMessage);
 	private partial Task PlatformStartCameraPreview(CancellationToken token) => throw new NotSupportedException(notSupportedMessage);
 
+	private partial void PlatformUpdatePreviewAspect() => throw new NotSupportedException(notSupportedMessage);
+
 	private partial void PlatformStopCameraPreview() => throw new NotSupportedException(notSupportedMessage);
 
 	private partial void PlatformStopCameraPreviewForCameraSwitch() => throw new NotSupportedException(notSupportedMessage);
