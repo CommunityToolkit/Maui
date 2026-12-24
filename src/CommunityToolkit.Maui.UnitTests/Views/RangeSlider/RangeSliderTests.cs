@@ -636,20 +636,71 @@ public class RangeSliderTests : BaseViewTest
 	}
 
 	[Fact]
-	public void EventsDoNotKeepTheSubscriberAlive()
+	public void EventHandlersThatCaptureALocal_KeepRunningAfterAGarbageCollection()
 	{
 		// Arrange
-		var rangeSlider = new RangeSlider();
-		var subscriberReference = Subscribe(rangeSlider);
+		var (rangeSlider, calledEvents) = CreateWithCapturingEventHandlers();
 
 		// Act
 		GC.Collect();
 		GC.WaitForPendingFinalizers();
 		GC.Collect();
+		rangeSlider.LowerValue = 0.2;
+		rangeSlider.UpperValue = 0.8;
+		((IRangeSlider)rangeSlider).DragStarted();
+		((IRangeSlider)rangeSlider).DragCompleted();
 
 		// Assert
-		subscriberReference.TryGetTarget(out _).Should().BeFalse();
-		GC.KeepAlive(rangeSlider);
+		calledEvents.Should().Equal(nameof(RangeSlider.LowerValueChanged), nameof(RangeSlider.UpperValueChanged), nameof(RangeSlider.DragStarted), nameof(RangeSlider.DragCompleted));
+	}
+
+	[Theory]
+	[InlineData(nameof(RangeSlider.LowerValue), 100, 50)]
+	[InlineData(nameof(RangeSlider.UpperValue), 500, 600)]
+	public void ValueWhoseDataTriggerEnds_FollowsTheRangeAgain(string valueName, double expectedValue, double expectedValueOfNewRange)
+	{
+		// Arrange
+		var valueProperty = GetValueProperty(valueName);
+		var rangeSlider = new RangeSlider { Minimum = 100, Maximum = 500, BindingContext = true };
+		rangeSlider.Triggers.Add(new DataTrigger(typeof(RangeSlider))
+		{
+			Binding = Binding.Create(static (bool isBudgetOnly) => isBudgetOnly),
+			Value = true,
+			Setters = { new Setter { Property = valueProperty, Value = 300d } }
+		});
+		var valueWhileTriggered = rangeSlider.GetValue(valueProperty);
+
+		// Act
+		rangeSlider.BindingContext = false;
+		var valueAfterTrigger = rangeSlider.GetValue(valueProperty);
+		(rangeSlider.Minimum, rangeSlider.Maximum) = (50, 600);
+
+		// Assert
+		valueWhileTriggered.Should().Be(300d);
+		valueAfterTrigger.Should().Be(expectedValue);
+		rangeSlider.GetValue(valueProperty).Should().Be(expectedValueOfNewRange);
+	}
+
+	[Theory]
+	[InlineData(nameof(RangeSlider.LowerValue), 300, 100, 50)]
+	[InlineData(nameof(RangeSlider.UpperValue), 300, 500, 600)]
+	[InlineData(nameof(RangeSlider.LowerValue), 0, 0, 50)]
+	[InlineData(nameof(RangeSlider.UpperValue), 1, 1, 600)]
+	public void ClearedValue_FollowsTheRangeAgain(string valueName, double value, double expectedValue, double expectedValueOfNewRange)
+	{
+		// Arrange
+		var valueProperty = GetValueProperty(valueName);
+		var rangeSlider = new RangeSlider { Minimum = 100, Maximum = 500 };
+		rangeSlider.SetValue(valueProperty, value);
+
+		// Act
+		rangeSlider.ClearValue(valueProperty);
+		var clearedValue = rangeSlider.GetValue(valueProperty);
+		(rangeSlider.Minimum, rangeSlider.Maximum) = (50, 600);
+
+		// Assert
+		clearedValue.Should().Be(expectedValue);
+		rangeSlider.GetValue(valueProperty).Should().Be(expectedValueOfNewRange);
 	}
 
 	[Fact]
@@ -970,16 +1021,19 @@ public class RangeSliderTests : BaseViewTest
 
 	// Not inlined, so that no local of the test keeps the subscriber alive
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	static WeakReference<Subscriber> Subscribe(RangeSlider rangeSlider)
+	static (RangeSlider RangeSlider, List<string> CalledEvents) CreateWithCapturingEventHandlers()
 	{
-		var subscriber = new Subscriber();
-		rangeSlider.LowerValueChanged += subscriber.OnValueChanged;
-		rangeSlider.UpperValueChanged += subscriber.OnValueChanged;
-		rangeSlider.DragStarted += subscriber.OnDrag;
-		rangeSlider.DragCompleted += subscriber.OnDrag;
+		var rangeSlider = new RangeSlider();
+		var calledEvents = new List<string>();
+		rangeSlider.LowerValueChanged += (_, _) => calledEvents.Add(nameof(RangeSlider.LowerValueChanged));
+		rangeSlider.UpperValueChanged += (_, _) => calledEvents.Add(nameof(RangeSlider.UpperValueChanged));
+		rangeSlider.DragStarted += (_, _) => calledEvents.Add(nameof(RangeSlider.DragStarted));
+		rangeSlider.DragCompleted += (_, _) => calledEvents.Add(nameof(RangeSlider.DragCompleted));
 
-		return new(subscriber);
+		return (rangeSlider, calledEvents);
 	}
+
+	static BindableProperty GetValueProperty(string valueName) => valueName is nameof(RangeSlider.LowerValue) ? RangeSlider.LowerValueProperty : RangeSlider.UpperValueProperty;
 
 	// Queues what the control dispatches, so that the test decides when the trace delay has passed
 	RangeSlider CreateAttachedRangeSlider()
@@ -1049,14 +1103,6 @@ public class RangeSliderTests : BaseViewTest
 		}
 	}
 
-	sealed class Subscriber
-	{
-		int callCount;
-
-		public void OnValueChanged(object? sender, ValueChangedEventArgs e) => callCount++;
-
-		public void OnDrag(object? sender, EventArgs e) => callCount++;
-	}
 
 	sealed class TraceRecorder : TraceListener
 	{

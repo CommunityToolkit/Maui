@@ -213,6 +213,74 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 	}
 
 	[Fact]
+	public async Task DragThatSlowsDownAtTheEnd_ReachesIt()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100_000, StepSize = 1, LowerValue = 25_000, UpperValue = 75_000 };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			Press(handler, 0.75);
+			DragTo(handler, 0.99995);
+			DragTo(handler, 1.05);
+			Release(handler);
+			Press(handler, 0.25);
+			DragTo(handler, 0.00005);
+			DragTo(handler, -0.05);
+			Release(handler);
+
+			// Assert
+			AotSafeAssert.Equal((0d, 100_000d), (view.LowerValue, view.UpperValue));
+		});
+	}
+
+	[Theory]
+	[InlineData(0.499, 0.8, 50, 80)]
+	[InlineData(0.501, 0.2, 20, 50)]
+	public async Task TremblingFingerOnThumbsAtOnePlace_DoesNotPickTheWrongOne(double tremblingPosition, double releasedPosition, double expectedLowerValue, double expectedUpperValue)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 50, UpperValue = 50 };
+
+		await AttachAsync(view, handler =>
+		{
+			// Act
+			Press(handler, 0.5);
+			DragTo(handler, tremblingPosition);
+			DragTo(handler, releasedPosition);
+			Release(handler);
+
+			// Assert
+			Assert.Equal(expectedLowerValue, view.LowerValue, 0.5);
+			Assert.Equal(expectedUpperValue, view.UpperValue, 0.5);
+		});
+	}
+
+	// For example a filter list that builds its rows again when a value changes
+	[Fact]
+	public async Task RemovingTheSliderWhileItsValueChanges_KeepsTheNewValue()
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+
+		await AttachAsync(view, handler =>
+		{
+			view.LowerValueChanged += (_, _) => ((IElementHandler)handler).DisconnectHandler();
+
+			// Act
+			Press(handler, 0.25);
+			DragTo(handler, 0.4);
+
+			// Assert
+			Assert.Equal(40, view.LowerValue, 0.5);
+		});
+	}
+
+	[Fact]
 	public async Task TappingTwoThumbsAtOnePlace_PicksNeither()
 	{
 		// Arrange
@@ -476,20 +544,22 @@ public partial class RangeSliderTests : CommunityToolkitHandlerTestBase
 		var centered = new RangeSlider { HorizontalOptions = LayoutOptions.Center };
 		var requested = new RangeSlider { WidthRequest = 250 };
 		var unlimited = new RangeSlider();
+		var unlimitedWithMinimum = new RangeSlider { MinimumWidthRequest = 250 };
 		var layout = new VerticalStackLayout
 		{
 			WidthRequest = 300,
-			Children = { filling, centered, requested, new HorizontalStackLayout { unlimited } }
+			Children = { filling, centered, requested, new HorizontalStackLayout { unlimited }, new HorizontalStackLayout { unlimitedWithMinimum } }
 		};
 
 		// Act
-		await AttachAndRun(layout, async _ => await unlimited.OnLoadedAsync());
+		await AttachAndRun(layout, async _ => await unlimitedWithMinimum.OnLoadedAsync());
 
 		// Assert
 		Assert.Equal(300, filling.Width, 1d);
 		Assert.Equal(300, centered.Width, 1d);
 		Assert.Equal(250, requested.Width, 1d);
 		Assert.Equal(200, unlimited.Width, 1d);
+		Assert.Equal(250, unlimitedWithMinimum.Width, 1d);
 	}
 
 	[Fact]

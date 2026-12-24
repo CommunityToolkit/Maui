@@ -86,6 +86,26 @@ public class RangeSliderDragTests : BaseTest
 		thumbPosition.Position.Should().BeApproximately(expectedPosition, precision);
 	}
 
+	[Theory]
+	[InlineData(0.499, 0.7, (int)RangeSliderThumb.Upper)]
+	[InlineData(0.501, 0.3, (int)RangeSliderThumb.Lower)]
+	public void ThumbsAtOnePlace_TremblingFingerPicksNoThumb(double tremblingPosition, double pointerPosition, int expectedThumb)
+	{
+		// Arrange
+		var drag = new RangeSliderDrag(0.5, 0.5, 0.5, thumbRadius);
+
+		// Act
+		var didTremblingMoveAThumb = drag.TryGetThumbPosition(tremblingPosition, out _);
+		var thumbAfterTrembling = drag.Thumb;
+		var didDragMoveAThumb = drag.TryGetThumbPosition(pointerPosition, out var thumbPosition);
+
+		// Assert
+		didTremblingMoveAThumb.Should().BeFalse();
+		thumbAfterTrembling.Should().BeNull();
+		didDragMoveAThumb.Should().BeTrue();
+		thumbPosition.Should().Be(new RangeSliderThumbPosition((RangeSliderThumb)expectedThumb, pointerPosition));
+	}
+
 	[Fact]
 	public void PressOnThumbsLessThanTheToleranceApart_PicksNoThumbUntilThePointerMoves()
 	{

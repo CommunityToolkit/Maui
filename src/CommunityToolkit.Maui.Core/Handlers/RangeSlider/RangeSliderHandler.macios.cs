@@ -104,10 +104,12 @@ public partial class RangeSliderHandler
 
 		void OnThumbMoved(object? sender, RangeSliderThumbMovedEventArgs e)
 		{
-			if (TryGetHandler(out var handler, out var view))
+			if (sender is MauiRangeSlider platformView && TryGetHandler(out var handler, out var view))
 			{
 				handler.UserInput.MoveThumb(view, e.Thumb, e.Value);
-				handler.UpdateRange(view);
+
+				// Not through the handler, which an app disconnects when it removes the control in its change handler
+				platformView.UpdateRange(RangeSliderValues.Create(view));
 			}
 		}
 
@@ -121,10 +123,10 @@ public partial class RangeSliderHandler
 
 		void OnThumbDragCanceled(object? sender, EventArgs e)
 		{
-			if (TryGetHandler(out var handler, out var view))
+			if (sender is MauiRangeSlider platformView && TryGetHandler(out var handler, out var view))
 			{
 				handler.UserInput.CancelDrag(view);
-				handler.UpdateRange(view);
+				platformView.UpdateRange(RangeSliderValues.Create(view));
 			}
 		}
 

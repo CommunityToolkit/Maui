@@ -14,7 +14,9 @@ public partial class RangeSliderHandler
 		var size = base.GetDesiredSize(double.IsInfinity(widthConstraint) ? RangeSliderDefaults.WidthWithoutLimit : widthConstraint, heightConstraint);
 
 		// Material always measures its own height, whatever the app requests
-		return new Size(size.Width, LayoutManager.ResolveConstraints(double.PositiveInfinity, VirtualView.Height, size.Height, VirtualView.MinimumHeight, VirtualView.MaximumHeight));
+		return new Size(
+			LayoutManager.ResolveConstraints(widthConstraint, VirtualView.Width, size.Width, VirtualView.MinimumWidth, VirtualView.MaximumWidth),
+			LayoutManager.ResolveConstraints(double.PositiveInfinity, VirtualView.Height, size.Height, VirtualView.MinimumHeight, VirtualView.MaximumHeight));
 	}
 
 	/// <inheritdoc/>
@@ -93,6 +95,7 @@ public partial class RangeSliderHandler
 		}
 
 		PlatformView.Enabled = view.IsEnabled;
+		PlatformView.InvalidateThumbNodes();
 		UpdateRange(view);
 	}
 

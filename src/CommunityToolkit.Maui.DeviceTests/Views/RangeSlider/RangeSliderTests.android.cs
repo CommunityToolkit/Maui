@@ -516,6 +516,30 @@ public partial class RangeSliderTests
 		});
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ScreenReader_IsToldWhetherTheThumbsAreEnabled(bool isEnabled)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { IsEnabled = isEnabled };
+
+		await AttachAsync(view, handler =>
+		{
+			bool[] GetEnabledStates() => [.. new[] { 0, 1 }.Select(thumbId => GetNodeProvider(handler.PlatformView).CreateAccessibilityNodeInfo(thumbId)?.Enabled ?? throw new InvalidOperationException("No thumb node."))];
+
+			// Act
+			var states = GetEnabledStates();
+			view.IsEnabled = !isEnabled;
+			var changedStates = GetEnabledStates();
+
+			// Assert
+			Assert.All(states, state => Assert.Equal(isEnabled, state));
+			Assert.All(changedStates, state => Assert.Equal(!isEnabled, state));
+		});
+	}
+
 	// Material ignores a change under one ten-thousandth of the range
 	[Theory]
 	[InlineData(100, 25, 75, 30)]
@@ -638,17 +662,8 @@ public partial class RangeSliderTests
 	{
 		var node = GetNodeProvider(handler.PlatformView).CreateAccessibilityNodeInfo(isLowerThumb ? 0 : 1) ?? throw new InvalidOperationException("No thumb node.");
 		var compatNode = AccessibilityNodeInfoCompat.Wrap(node) ?? throw new InvalidOperationException("The node can't be wrapped.");
-		var description = compatNode.ContentDescription?.ToString() ?? string.Empty;
-		var hint = compatNode.HintText?.ToString() ?? string.Empty;
 
-		if (OperatingSystem.IsAndroidVersionAtLeast(30))
-		{
-			return (description, compatNode.StateDescription?.ToString() ?? string.Empty, hint);
-		}
-
-		var separator = description.LastIndexOf(", ", StringComparison.Ordinal);
-
-		return (description[..separator], description[(separator + 2)..], hint);
+		return (compatNode.ContentDescription?.ToString() ?? string.Empty, compatNode.StateDescription?.ToString() ?? string.Empty, compatNode.HintText?.ToString() ?? string.Empty);
 	}
 
 	private static partial void IncreaseWithScreenReader(RangeSliderHandler handler, bool isLowerThumb) =>

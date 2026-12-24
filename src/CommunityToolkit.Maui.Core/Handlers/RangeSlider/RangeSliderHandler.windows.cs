@@ -52,18 +52,27 @@ public partial class RangeSliderHandler
 
 	void OnPlatformThumbMoved(object? sender, RangeSliderThumbMovedEventArgs e)
 	{
-		UserInput.MoveThumb(VirtualView, e.Thumb, e.Value);
+		if (sender is MauiRangeSlider platformView)
+		{
+			var view = VirtualView;
+			UserInput.MoveThumb(view, e.Thumb, e.Value);
 
-		// Also when nothing was written, so that the thumb goes back to its place
-		UpdateRange(VirtualView);
+			// Also when nothing was written, so that the thumb goes back to its place.
+			// Not through the handler, which an app disconnects when it removes the control in its change handler.
+			platformView.SetRange(RangeSliderValues.Create(view));
+		}
 	}
 
 	void OnPlatformDragCompleted(object? sender, EventArgs e) => UserInput.CompleteDrag(VirtualView);
 
 	void OnPlatformDragCanceled(object? sender, EventArgs e)
 	{
-		UserInput.CancelDrag(VirtualView);
-		UpdateRange(VirtualView);
+		if (sender is MauiRangeSlider platformView)
+		{
+			var view = VirtualView;
+			UserInput.CancelDrag(view);
+			platformView.SetRange(RangeSliderValues.Create(view));
+		}
 	}
 
 	partial void UpdateRange(IRangeSlider view)

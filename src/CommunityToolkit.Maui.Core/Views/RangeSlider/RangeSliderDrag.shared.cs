@@ -10,6 +10,7 @@ sealed class RangeSliderDrag
 	readonly double pressedPosition;
 	readonly double lowerPosition;
 	readonly double upperPosition;
+	readonly double shortestPickingMovement;
 
 	double grabOffset;
 	bool isWaitingForMovement;
@@ -19,6 +20,7 @@ sealed class RangeSliderDrag
 		this.pressedPosition = pressedPosition;
 		this.lowerPosition = lowerPosition;
 		this.upperPosition = upperPosition;
+		shortestPickingMovement = thumbRadius / 2;
 
 		var distanceToLower = Math.Abs(pressedPosition - lowerPosition);
 		var distanceToUpper = Math.Abs(pressedPosition - upperPosition);
@@ -71,6 +73,12 @@ sealed class RangeSliderDrag
 
 	RangeSliderThumb? PickThumbByDirection(double pointerPosition)
 	{
+		// A finger trembles as it presses, which must not decide between two thumbs at one place
+		if (Math.Abs(pointerPosition - pressedPosition) < shortestPickingMovement)
+		{
+			return null;
+		}
+
 		RangeSliderThumb? thumb = null;
 
 		if (pointerPosition < pressedPosition && lowerPosition > 0)

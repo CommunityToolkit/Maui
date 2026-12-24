@@ -28,6 +28,7 @@ public partial class MauiRangeSlider : UIControl
 
 	UIColor? trackColor;
 	UIColor? selectedRangeColor;
+	UIColor? nativeSelectedRangeColor;
 	UIColor? lowerThumbColor;
 	UIColor? upperThumbColor;
 	UIColor? shownLowerThumbColor;
@@ -103,7 +104,8 @@ public partial class MauiRangeSlider : UIControl
 	public override void TintColorDidChange()
 	{
 		base.TintColorDidChange();
-		selectedRange.BackgroundColor = selectedRangeColor ?? TintColor;
+		nativeSelectedRangeColor = null;
+		ShowSelectedRangeColor();
 	}
 
 	/// <inheritdoc/>
@@ -435,11 +437,19 @@ public partial class MauiRangeSlider : UIControl
 
 		// The glass thumb comes with a fainter track than the round one
 		track.BackgroundColor = trackColor ?? (IsGlassThumb(GetThumbRectangle(0)) ? UIColor.Label.ColorWithAlpha(0.1f) : UIColor.SystemFill);
-		selectedRange.BackgroundColor = selectedRangeColor ?? TintColor;
+		ShowSelectedRangeColor();
 
 		SetCornerRadius(track, shapes.TrackCornerRadius);
 		SetCornerRadius(selectedRange, shapes.SelectedRangeCornerRadius);
 	}
+
+	void ShowSelectedRangeColor() =>
+		selectedRange.BackgroundColor = selectedRangeColor ?? (nativeSelectedRangeColor ??= CreateNativeSelectedRangeColor(TintColor));
+
+	// UISlider turns gray in an inactive Mac window, unless the app chose its color
+	static UIColor? CreateNativeSelectedRangeColor(UIColor? tintColor) => OperatingSystem.IsMacCatalyst() && tintColor is not null
+		? UIColor.FromDynamicProvider(traits => (traits.ActiveAppearance is UIUserInterfaceActiveAppearance.Inactive ? UIColor.SecondaryLabel : tintColor).GetResolvedColor(traits))
+		: tintColor;
 
 	// Disabled thumbs are translucent: without a hole under each one, the track and the other thumb show through
 	void UpdateDisabledMasks()

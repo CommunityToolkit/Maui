@@ -383,6 +383,40 @@ public partial class RangeSliderTests
 		});
 	}
 
+#if MACCATALYST
+	[Theory]
+	[InlineData(UIUserInterfaceActiveAppearance.Active)]
+	[InlineData(UIUserInterfaceActiveAppearance.Inactive)]
+	public async Task DefaultColors_AreTheNativeOnesInActiveAndInactiveWindows(UIUserInterfaceActiveAppearance windowAppearance)
+	{
+		// Arrange
+		SetupBuilder();
+		var view = new RangeSlider { Maximum = 100, UpperValue = 50 };
+		var platformSlider = CreatePlatformSlider(100, 50);
+		var layout = new VerticalStackLayout { WidthRequest = 300, Children = { view, platformSlider } };
+
+		await AttachAndRun(layout, async _ =>
+		{
+			await platformSlider.OnLoadedAsync();
+			var rangeSliderView = Assert.IsType<RangeSliderHandler>(view.Handler).PlatformView;
+			var sliderView = Assert.IsType<UIView>(platformSlider.Handler?.PlatformView, false);
+
+			// Act
+			rangeSliderView.TraitOverrides.ActiveAppearance = windowAppearance;
+			sliderView.TraitOverrides.ActiveAppearance = windowAppearance;
+
+			// Assert
+			await AssertEventually(async () =>
+			{
+				var image = await VisualBehaviorHelpers.GetImageAsync(rangeSliderView, MauiContext);
+				var expectedImage = await VisualBehaviorHelpers.GetImageAsync(sliderView, MauiContext);
+
+				return new[] { 0.25, 0.75 }.All(column => image.HasSameMiddlePixel(expectedImage, column));
+			}, timeout: 5000, message: $"The colors in a window that is {windowAppearance} are not the platform slider's.");
+		});
+	}
+#endif
+
 	static CGRect GetThumbRectangle(UISlider slider, double position) =>
 		slider.ThumbRectForBounds(slider.Bounds, slider.TrackRectForBounds(slider.Bounds), (float)position);
 

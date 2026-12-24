@@ -13,13 +13,13 @@ namespace CommunityToolkit.Maui.Views;
 /// is set, the control changes it only when the user moves a thumb: then both properties get the values that the thumbs show. A value that nothing has set
 /// follows its end of the range.
 /// To show the high end on the left, set <see cref="VisualElement.FlowDirection"/> to <see cref="FlowDirection.RightToLeft"/>.
+/// While it is disabled, the control has the platform's disabled look, so the colors that a Disabled visual state sets have no effect. Only iOS and
+/// Mac Catalyst keep the track colors, at half strength.
 /// </remarks>
 public partial class RangeSlider : View, IRangeSlider
 {
 	// Long enough for a Maximum that arrives from a server after a Minimum from XAML
 	internal static readonly TimeSpan ReversedRangeTraceDelay = TimeSpan.FromSeconds(5);
-
-	readonly WeakEventManager weakEventManager = new();
 
 	bool isLowerValueSet;
 	bool isUpperValueSet;
@@ -183,30 +183,18 @@ public partial class RangeSlider : View, IRangeSlider
 	/// Occurs after <see cref="LowerValue"/> changed: the user moved a thumb, the app set the property, or the property followed
 	/// <see cref="Minimum"/> because nothing has set it yet.
 	/// </summary>
-	public event EventHandler<ValueChangedEventArgs> LowerValueChanged
-	{
-		add => weakEventManager.AddEventHandler(value);
-		remove => weakEventManager.RemoveEventHandler(value);
-	}
+	public event EventHandler<ValueChangedEventArgs>? LowerValueChanged;
 
 	/// <summary>
 	/// Occurs after <see cref="UpperValue"/> changed: the user moved a thumb, the app set the property, or the property followed
 	/// <see cref="Maximum"/> because nothing has set it yet.
 	/// </summary>
-	public event EventHandler<ValueChangedEventArgs> UpperValueChanged
-	{
-		add => weakEventManager.AddEventHandler(value);
-		remove => weakEventManager.RemoveEventHandler(value);
-	}
+	public event EventHandler<ValueChangedEventArgs>? UpperValueChanged;
 
 	/// <summary>
 	/// Occurs once when the user starts to drag a thumb, before the values change. A tap on a thumb or on the track counts as a short drag.
 	/// </summary>
-	public event EventHandler DragStarted
-	{
-		add => weakEventManager.AddEventHandler(value);
-		remove => weakEventManager.RemoveEventHandler(value);
-	}
+	public event EventHandler? DragStarted;
 
 	/// <summary>
 	/// Occurs once when the user releases a thumb, after the last change of the values. It also occurs after a tap and when the system cancels the drag.
@@ -215,11 +203,7 @@ public partial class RangeSlider : View, IRangeSlider
 	/// Keyboard and screen reader changes don't raise it, so also handle <see cref="LowerValueChanged"/> and <see cref="UpperValueChanged"/>
 	/// when those users need the same result.
 	/// </remarks>
-	public event EventHandler DragCompleted
-	{
-		add => weakEventManager.AddEventHandler(value);
-		remove => weakEventManager.RemoveEventHandler(value);
-	}
+	public event EventHandler? DragCompleted;
 
 	bool IsRangeReversed => Minimum > Maximum;
 
@@ -238,13 +222,13 @@ public partial class RangeSlider : View, IRangeSlider
 
 	void IRangeSlider.DragStarted()
 	{
-		weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(DragStarted));
+		DragStarted?.Invoke(this, EventArgs.Empty);
 		ExecuteCommand(DragStartedCommand);
 	}
 
 	void IRangeSlider.DragCompleted()
 	{
-		weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(DragCompleted));
+		DragCompleted?.Invoke(this, EventArgs.Empty);
 		ExecuteCommand(DragCompletedCommand);
 	}
 
@@ -291,10 +275,9 @@ public partial class RangeSlider : View, IRangeSlider
 	static void OnMinimumPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var rangeSlider = (RangeSlider)bindable;
-		if (!rangeSlider.isLowerValueSet)
+		if (!rangeSlider.isLowerValueSet || !rangeSlider.IsSet(LowerValueProperty))
 		{
-			rangeSlider.isFollowingRange = true;
-			rangeSlider.SetValueFromRenderer(LowerValueProperty, newValue);
+			rangeSlider.FollowMinimum();
 		}
 
 		rangeSlider.TraceRangeThatStaysReversed();
@@ -303,10 +286,9 @@ public partial class RangeSlider : View, IRangeSlider
 	static void OnMaximumPropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var rangeSlider = (RangeSlider)bindable;
-		if (!rangeSlider.isUpperValueSet)
+		if (!rangeSlider.isUpperValueSet || !rangeSlider.IsSet(UpperValueProperty))
 		{
-			rangeSlider.isFollowingRange = true;
-			rangeSlider.SetValueFromRenderer(UpperValueProperty, newValue);
+			rangeSlider.FollowMaximum();
 		}
 
 		rangeSlider.TraceRangeThatStaysReversed();
@@ -315,16 +297,42 @@ public partial class RangeSlider : View, IRangeSlider
 	static void OnLowerValuePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var rangeSlider = (RangeSlider)bindable;
-		rangeSlider.weakEventManager.HandleEvent(rangeSlider, new ValueChangedEventArgs((double)oldValue, (double)newValue), nameof(LowerValueChanged));
+		rangeSlider.LowerValueChanged?.Invoke(rangeSlider, new ValueChangedEventArgs((double)oldValue, (double)newValue));
+
+		// What set the value is gone, for example a DataTrigger whose condition ended
+		if (!rangeSlider.IsSet(LowerValueProperty))
+		{
+			rangeSlider.FollowMinimum();
+		}
 	}
 
 	static void OnUpperValuePropertyChanged(BindableObject bindable, object oldValue, object newValue)
 	{
 		var rangeSlider = (RangeSlider)bindable;
-		rangeSlider.weakEventManager.HandleEvent(rangeSlider, new ValueChangedEventArgs((double)oldValue, (double)newValue), nameof(UpperValueChanged));
+		rangeSlider.UpperValueChanged?.Invoke(rangeSlider, new ValueChangedEventArgs((double)oldValue, (double)newValue));
+
+		// What set the value is gone, for example a DataTrigger whose condition ended
+		if (!rangeSlider.IsSet(UpperValueProperty))
+		{
+			rangeSlider.FollowMaximum();
+		}
 	}
 
 	partial void UpdateAppThemeSubscription();
+
+	void FollowMinimum()
+	{
+		isLowerValueSet = false;
+		isFollowingRange = true;
+		SetValueFromRenderer(LowerValueProperty, Minimum);
+	}
+
+	void FollowMaximum()
+	{
+		isUpperValueSet = false;
+		isFollowingRange = true;
+		SetValueFromRenderer(UpperValueProperty, Maximum);
+	}
 
 	void TraceRangeThatStaysReversed()
 	{

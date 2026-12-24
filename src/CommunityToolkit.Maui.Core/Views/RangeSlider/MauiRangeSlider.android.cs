@@ -247,10 +247,11 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 	internal void ShowThumbNames(string? rangeDescription, string? lowerDescription, string? upperDescription, string? rangeHint)
 	{
 		(description, lowerThumbDescription, upperThumbDescription, hint) = (rangeDescription, lowerDescription, upperDescription, rangeHint);
-
-		// A screen reader keeps the thumb nodes it has read until it is told that they changed
-		nativeAccessibilityDelegate?.JavaCast<ExploreByTouchHelper>()?.InvalidateRoot();
+		InvalidateThumbNodes();
 	}
+
+	// A screen reader keeps the thumb nodes it has read until it is told that they changed
+	internal void InvalidateThumbNodes() => nativeAccessibilityDelegate?.JavaCast<ExploreByTouchHelper>()?.InvalidateRoot();
 
 	// .NET MAUI removes the delegate of a view without semantics, and both thumb nodes go with it
 	internal void RestoreAccessibilityDelegate()
@@ -362,9 +363,16 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 			return;
 		}
 
-		var thumb = (RangeSliderThumb)FocusedThumbIndex;
+		// Material ignores a change under 0.0001, so a drag past the end can leave the thumb that close to it
+		const float smallestNativeChange = 0.0001f;
+		var position = e.P1 switch
+		{
+			< smallestNativeChange => 0,
+			> 1 - smallestNativeChange => 1,
+			_ => e.P1
+		};
 
-		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs(thumb, values.GetValueAtPosition(e.P1)));
+		ThumbMoved?.Invoke(this, new RangeSliderThumbMovedEventArgs((RangeSliderThumb)FocusedThumbIndex, values.GetValueAtPosition(position)));
 	}
 
 	void OnNativeStartTrackingTouch(object? sender, StartTrackingTouchEventArgs e)
@@ -490,7 +498,7 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 		return isThumbNarrow ? ThumbTrackGapSize - (ThumbWidth - PressedThumbWidth) / 2 : ThumbTrackGapSize;
 	}
 
-	// Material's nodes hold the native position, so the name, value and range are replaced
+	// Material's nodes hold the native position, so the name, value and range are replaced. They also say that a disabled thumb is enabled.
 	AccessibilityNodeInfo? DescribeThumbNode(int virtualViewId, AccessibilityNodeInfo? node)
 	{
 		if (node is null || virtualViewId is not (0 or 1) || Context is not Context context || AccessibilityNodeInfoCompat.Wrap(node) is not AccessibilityNodeInfoCompat compatNode)
@@ -503,18 +511,10 @@ public partial class MauiRangeSlider : MaterialRangeSlider
 			? lowerThumbDescription ?? context.GetString(Resource.String.material_slider_range_start)
 			: upperThumbDescription ?? context.GetString(Resource.String.material_slider_range_end);
 		var name = string.Join(", ", new[] { description, thumbDescription }.Where(static text => !string.IsNullOrEmpty(text)));
-		var spokenValue = values.GetSpokenValue(thumb, CultureInfo.CurrentCulture);
 
-		if (OperatingSystem.IsAndroidVersionAtLeast(30))
-		{
-			compatNode.StateDescription = spokenValue;
-			compatNode.ContentDescription = name;
-		}
-		else
-		{
-			compatNode.ContentDescription = $"{name}, {spokenValue}";
-		}
-
+		compatNode.Enabled = Enabled;
+		compatNode.ContentDescription = name;
+		compatNode.StateDescription = values.GetSpokenValue(thumb, CultureInfo.CurrentCulture);
 		compatNode.RangeInfo = AccessibilityNodeInfoCompat.RangeInfoCompat.Obtain(AccessibilityNodeInfoCompat.RangeInfoCompat.RangeTypeFloat,
 			(float)values.Minimum, (float)values.Maximum, (float)values.GetValue(thumb));
 
