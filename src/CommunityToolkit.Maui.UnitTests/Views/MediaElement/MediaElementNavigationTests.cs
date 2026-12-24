@@ -2,6 +2,7 @@ using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Handlers;
 using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Views;
@@ -890,6 +891,110 @@ public class MediaElementNavigationTests : BaseViewTest
 		Assert.Equal(1, player.PauseCount);
 	}
 
+	// On iOS and Mac Catalyst, .NET MAUI disconnects the handlers of a page when Shell switches to another flyout item
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public void PausedVideoWhoseHandlerIsCreatedAgain_StaysPausedUnlessTheAppPlaysIt(bool isPlayedByTheApp, bool isHandlerCreatedBeforeThePageIsShown)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		player.MediaElement.ShouldAutoPlay = true;
+		var shell = CreateShellWithEveryLevel(player.Page);
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+		Assert.Equal(MediaElementState.Playing, player.MediaElement.CurrentState);
+
+		// Act
+		SetCurrentItem(shell, ShellLevel.Item, 1);
+		player.MediaElement.Handler?.DisconnectHandler();
+
+		// Assert
+		Assert.Equal(MediaElementState.Paused, player.MediaElement.CurrentState);
+
+		// Act
+		if (isHandlerCreatedBeforeThePageIsShown)
+		{
+			new ReloadingMediaElementHandler().Show(player.MediaElement);
+		}
+
+		SetCurrentItem(shell, ShellLevel.Item, 0);
+		if (isPlayedByTheApp)
+		{
+			player.MediaElement.Play();
+		}
+
+		if (!isHandlerCreatedBeforeThePageIsShown)
+		{
+			new ReloadingMediaElementHandler().Show(player.MediaElement);
+		}
+
+		// Assert
+		Assert.Equal(isPlayedByTheApp ? MediaElementState.Playing : MediaElementState.Paused, player.MediaElement.CurrentState);
+	}
+
+	[Fact]
+	public void PausedVideoThatTheUserPlaysAgain_PlaysWhenItsHandlerIsCreatedAgain()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		player.MediaElement.ShouldAutoPlay = true;
+		var shell = CreateShellWithEveryLevel(player.Page);
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+		SetCurrentItem(shell, ShellLevel.Item, 1);
+		SetCurrentItem(shell, ShellLevel.Item, 0);
+
+		// Act
+		player.ReportState(MediaElementState.Playing);
+		player.MediaElement.Handler?.DisconnectHandler();
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+
+		// Assert
+		Assert.Equal(MediaElementState.Playing, player.MediaElement.CurrentState);
+	}
+
+	[Fact]
+	public void NextVideoSetBeforeTheHandlerIsCreatedAgain_Plays()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		player.MediaElement.ShouldAutoPlay = true;
+		var shell = CreateShellWithEveryLevel(player.Page);
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+		SetCurrentItem(shell, ShellLevel.Item, 1);
+		player.MediaElement.Handler?.DisconnectHandler();
+
+		// Act
+		SetCurrentItem(shell, ShellLevel.Item, 0);
+		player.MediaElement.Source = MediaSource.FromUri("https://example.com/next.mp4");
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+
+		// Assert
+		Assert.Equal(MediaElementState.Playing, player.MediaElement.CurrentState);
+	}
+
+	[Fact]
+	public async Task PoppedVideoThatIsShownAgain_PlaysWhenItsHandlerIsCreatedAgain()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		player.MediaElement.ShouldAutoPlay = true;
+		var navigation = ShowAsRoot(new ContentPage(), RootPageType.NavigationPage);
+		await navigation.PushAsync(player.Page, false);
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+		await navigation.PushAsync(new ContentPage(), false);
+		await navigation.PopToRootAsync(false);
+		player.MediaElement.Handler?.DisconnectHandler();
+
+		// Act
+		await navigation.PushAsync(player.Page, false);
+		new ReloadingMediaElementHandler().Show(player.MediaElement);
+
+		// Assert
+		Assert.Equal(MediaElementState.Playing, player.MediaElement.CurrentState);
+	}
+
 	[Fact]
 	public async Task MediaElementThatMovedToAnotherPage_IgnoresItsPreviousPage()
 	{
@@ -1118,6 +1223,44 @@ public class MediaElementNavigationTests : BaseViewTest
 				runAction();
 			}
 		}
+	}
+
+	// Like the handlers of the platforms, a new one loads the media again and plays it with ShouldAutoPlay, unless it is paused while it opens
+	sealed class ReloadingMediaElementHandler() : ViewHandler<MediaElement, object>(propertyMapper, commandMapper)
+	{
+		static readonly PropertyMapper<MediaElement, ReloadingMediaElementHandler> propertyMapper = new()
+		{
+			[nameof(IMediaElement.Source)] = static (handler, mediaElement) =>
+			{
+				handler.isAutoPlayWithdrawn = false;
+				((IMediaElement)mediaElement).CurrentStateChanged(MediaElementState.Opening);
+			}
+		};
+
+		static readonly CommandMapper<MediaElement, ReloadingMediaElementHandler> commandMapper = new()
+		{
+			[nameof(MediaElement.PlayRequested)] = static (_, mediaElement, _) => ((IMediaElement)mediaElement).CurrentStateChanged(MediaElementState.Playing),
+			[nameof(MediaElement.PauseRequested)] = static (handler, mediaElement, _) =>
+			{
+				handler.isAutoPlayWithdrawn = true;
+				if (mediaElement.CurrentState is MediaElementState.Playing)
+				{
+					((IMediaElement)mediaElement).CurrentStateChanged(MediaElementState.Paused);
+				}
+			}
+		};
+
+		bool isAutoPlayWithdrawn;
+
+		public void Show(MediaElement mediaElement)
+		{
+			mediaElement.Handler = this;
+			((IMediaElement)mediaElement).MediaWidth = 1280;
+			((IMediaElement)mediaElement).MediaHeight = 720;
+			((IMediaElement)mediaElement).CurrentStateChanged(mediaElement.ShouldAutoPlay && !isAutoPlayWithdrawn ? MediaElementState.Playing : MediaElementState.Paused);
+		}
+
+		protected override object CreatePlatformView() => new();
 	}
 
 	sealed class PlayerProbe

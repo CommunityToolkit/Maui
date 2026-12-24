@@ -45,7 +45,9 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 		await page.Navigation.PopModalAsync(false);
 
 		// Assert
-		await StaysTrueAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "Coming back resumed the video.");
+		// The video left the surface of full screen: a paused ExoPlayer can report Buffering until its decoder has a frame for the other surface
+		await StaysTrueAsync(() => GetPlayerView(mediaElement).Player is { PlayWhenReady: false } && mediaElement.CurrentState is not MediaElementState.Playing, "Coming back resumed the video.");
+		await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video did not stay paused.");
 	});
 
 	[Fact]

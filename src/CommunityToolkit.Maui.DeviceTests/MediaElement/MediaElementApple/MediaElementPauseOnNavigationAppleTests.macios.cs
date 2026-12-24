@@ -55,12 +55,27 @@ public class MediaElementPauseOnNavigationAppleTests : MauiWindowHostTestBase
 			// Assert
 			await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video did not pause.");
 
+			// Arrange
+			var hasPlayedAgain = false;
+			var hasOpenedAgain = false;
+			mediaElement.StateChanged += (_, e) => hasPlayedAgain |= e.NewState is MediaElementState.Playing;
+			mediaElement.MediaOpened += (_, _) => hasOpenedAgain = true;
+
 			// Act
 			MediaElementShellScenarios.SetCurrentItemBack(shell, destination);
 			await firstPage.OnLoadedAsync();
 
 			// Assert
+			// .NET MAUI disconnects the handlers of the page of another flyout item, so the video opens again, but keeps those of another tab
+			await AssertEventuallyAsync(() => hasOpenedAgain || destination is ShellDestination.Tab, "The video did not open again.");
 			await StaysPausedAsync(mediaElement);
+			Assert.False(hasPlayedAgain);
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Play() did not play the paused video.");
 		});
 	}
 

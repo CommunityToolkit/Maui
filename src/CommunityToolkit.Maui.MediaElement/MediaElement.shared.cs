@@ -572,6 +572,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public void Play()
 	{
 		OnPlayRequested();
+		navigationObserver?.OnPlayRequested();
 		Handler?.Invoke(nameof(PlayRequested));
 	}
 
@@ -719,6 +720,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <inheritdoc/>
+	protected override void OnHandlerChanged()
+	{
+		base.OnHandlerChanged();
+		navigationObserver?.OnHandlerChanged();
+	}
+
+	/// <inheritdoc/>
 	protected override void OnBindingContextChanged()
 	{
 		if (Source is not null)
@@ -818,6 +826,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 			// An ancestor that joins or leaves a page changes the window, but not the parent, of this element
 			case nameof(Window):
 				ObservePagesOfThisElement();
+				break;
+
+			case nameof(Source):
+				navigationObserver?.OnSourceChanged();
 				break;
 
 			case nameof(MediaWidth) or nameof(MediaHeight) or nameof(CurrentState):

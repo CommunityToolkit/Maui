@@ -18,6 +18,7 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 
 	Shell? observedShell;
 	bool shouldPauseWhenVideoStarts;
+	bool isVideoPausedByNavigation;
 	bool isPopHandled;
 
 	bool IsPageCoveredOrHidden => coveredOrHiddenPages.Count > 0;
@@ -74,14 +75,34 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		}
 	}
 
+	// On iOS and Mac Catalyst, .NET MAUI disconnects the handlers of a page when Shell switches to another flyout item. When the user comes back,
+	// the new handler has just started to load the media again, and ShouldAutoPlay would play it.
+	public void OnHandlerChanged()
+	{
+		if (isVideoPausedByNavigation && mediaElement.Handler is not null)
+		{
+			mediaElement.Pause();
+		}
+	}
+
+	public void OnPlayRequested() => isVideoPausedByNavigation = false;
+
+	public void OnSourceChanged() => isVideoPausedByNavigation = false;
+
 	public void OnMediaChanged()
 	{
+		var state = mediaElement.CurrentState;
+
+		// The user can also play the video with the playback controls
+		if (state is MediaElementState.Playing)
+		{
+			isVideoPausedByNavigation = false;
+		}
+
 		if (!IsPageCoveredOrHidden)
 		{
 			return;
 		}
-
-		var state = mediaElement.CurrentState;
 
 		// Always dispatched: MAUI calls the OnAppearing() override of a page, where apps start media, before it raises Appearing. Windows also reports
 		// the size and the states of a video on a worker thread. The next state can replace this one before the dispatch runs.
@@ -254,11 +275,17 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 
 			if (!shouldPauseWhenVideoStarts && HasVideo)
 			{
-				mediaElement.Pause();
+				PauseVideo();
 			}
 		}
 
 		ReturnToPageFromFullScreen();
+	}
+
+	void PauseVideo()
+	{
+		mediaElement.Pause();
+		isVideoPausedByNavigation = true;
 	}
 
 	void StopPoppedMedia()
@@ -269,6 +296,7 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		}
 
 		isPopHandled = true;
+		isVideoPausedByNavigation = false;
 
 		if (MediaElementOptions.ShouldPauseOnNavigation)
 		{
@@ -311,7 +339,7 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		if (shouldPauseWhenVideoStarts && HasVideo && state is (MediaElementState.Playing or MediaElementState.Buffering))
 		{
 			shouldPauseWhenVideoStarts = false;
-			mediaElement.Pause();
+			PauseVideo();
 		}
 	}
 }

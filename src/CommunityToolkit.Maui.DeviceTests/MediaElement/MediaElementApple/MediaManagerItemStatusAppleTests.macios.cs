@@ -306,7 +306,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 
 				// Assert
 				Assert.Equal(0, fake.PlayCount);
-				Assert.Empty(fake.RatesSet);
+				AotSafeAssert.Empty(fake.RatesSet);
 				Assert.Equal(1, events.Opened);
 			});
 		});
