@@ -331,45 +331,9 @@ public partial class SegmentedControl : View, ISegmentedControl
 		base.OnHandlerChanged();
 
 		appThemeChangedSubscription?.Dispose();
-		appThemeChangedSubscription = Handler is SegmentedControlHandler ? new AppThemeChangedSubscription(this) : null;
-	}
-
-	// Only Application knows the app theme, and its RequestedThemeChanged holds handlers weakly, so this control keeps the subscription
-	// alive while the subscription holds the control weakly.
-	sealed class AppThemeChangedSubscription : IDisposable
-	{
-		readonly WeakReference<SegmentedControl> segmentedControlReference;
-		readonly Application? application = Application.Current;
-
-		public AppThemeChangedSubscription(SegmentedControl segmentedControl)
-		{
-			segmentedControlReference = new WeakReference<SegmentedControl>(segmentedControl);
-
-			if (application is not null)
-			{
-				application.RequestedThemeChanged += OnRequestedThemeChanged;
-			}
-		}
-
-		public void Dispose()
-		{
-			if (application is not null)
-			{
-				application.RequestedThemeChanged -= OnRequestedThemeChanged;
-			}
-		}
-
-		void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e)
-		{
-			if (segmentedControlReference.TryGetTarget(out var segmentedControl))
-			{
-				(segmentedControl.Handler as SegmentedControlHandler)?.OnAppThemeChanged();
-			}
-			else
-			{
-				Dispose();
-			}
-		}
+		appThemeChangedSubscription = Handler is SegmentedControlHandler
+			? new AppThemeChangedSubscription(this, static handler => (handler as SegmentedControlHandler)?.OnAppThemeChanged())
+			: null;
 	}
 #endif
 
