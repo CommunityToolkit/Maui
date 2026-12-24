@@ -7,6 +7,7 @@
 //                 AssertColorsAtPoints were dropped (use the AssertionExtensions overloads on the platform view instead).
 // Toolkit change: DisposeAsync calls the virtual DisposeAsyncCore so derived test bases can restore global state, and
 //                 IsHandlerCreated tells them whether this test's MauiApp was already built.
+// Toolkit change: InitializeAsync calls the virtual InitializeAsyncCore, for per-test setup that has to await.
 // Toolkit change: also implements xUnit v2's IAsyncLifetime, whose DisposeAsync xUnit calls after every test. xUnit v2 never calls
 //                 IAsyncDisposable.DisposeAsync on a test class, so without it no test's MauiApp was disposed and the app-wide
 //                 options that derived bases restore in DisposeAsyncCore leaked into later tests. The MauiApp is disposed on the
@@ -293,7 +294,12 @@ namespace CommunityToolkit.Maui.DeviceTests
 				return result;
 			});
 
-		Task IAsyncLifetime.InitializeAsync() => Task.CompletedTask;
+		Task IAsyncLifetime.InitializeAsync() => InitializeAsyncCore().AsTask();
+
+		/// <summary>
+		/// Overrides call the base first and then set up what each test needs.
+		/// </summary>
+		protected virtual ValueTask InitializeAsyncCore() => ValueTask.CompletedTask;
 
 		// xUnit v2 calls this after every test; it never calls IAsyncDisposable.DisposeAsync.
 		Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();

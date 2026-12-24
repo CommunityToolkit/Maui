@@ -22,6 +22,10 @@ public partial class CameraView : View, ICameraView, IDisposable
 	public static readonly BindableProperty PreviewEffectProperty =
 		BindableProperty.Create(nameof(PreviewEffect), typeof(CameraPreviewEffect), typeof(CameraView), propertyChanged: OnPreviewEffectPropertyChanged);
 
+	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PreviewAspect"/> property.</summary>
+	public static readonly BindableProperty PreviewAspectProperty =
+		BindableProperty.Create(nameof(PreviewAspect), typeof(Aspect), typeof(CameraView), CameraViewDefaults.PreviewAspect);
+
 	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PhotoEffect"/> property.</summary>
 	public static readonly BindableProperty PhotoEffectProperty =
 		BindableProperty.Create(nameof(PhotoEffect), typeof(CameraPhotoEffect), typeof(CameraView), propertyChanged: OnPhotoEffectPropertyChanged);
@@ -274,6 +278,29 @@ public partial class CameraView : View, ICameraView, IDisposable
 	{
 		get => (CameraPreviewEffect?)GetValue(PreviewEffectProperty);
 		set => SetValue(PreviewEffectProperty, value);
+	}
+
+	/// <summary>
+	/// Gets or sets how the live preview (the viewfinder) fits this view when the camera picture has another shape: <see cref="Aspect.AspectFit"/> shows the
+	/// whole picture with bars next to it, and <see cref="Aspect.AspectFill"/> fills the view and cuts off the edges that don't fit.
+	/// The default is <see cref="Aspect.AspectFit"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// <para>It changes only the preview, not photos, videos or the frames that <see cref="Scenario"/> analyzes: with <see cref="Aspect.AspectFill"/>, a photo
+	/// contains more than the preview shows. A change applies at once, also while the preview runs, without restarting the camera.</para>
+	/// <para>The preview is never stretched out of shape, because Android can't do that: <see cref="Aspect.Fill"/> works like <see cref="Aspect.AspectFill"/>,
+	/// and <see cref="Aspect.Center"/> works like <see cref="Aspect.AspectFit"/>.</para>
+	/// <para>On Android, iOS and Mac Catalyst the bars are black, or have this view's <see cref="VisualElement.BackgroundColor"/> when you set it. While a
+	/// <see cref="PreviewEffect"/> runs on iOS or Mac Catalyst, a transparent or gradient background shows as black bars.</para>
+	/// <para>On Windows, some cameras use different shapes for the preview and for photos. A photo can then contain more than the preview shows, also with
+	/// <see cref="Aspect.AspectFit"/>.</para>
+	/// <para>Scaling that your app sets on the native preview itself, for example in its own <c>CameraViewHandler</c> or in <c>CameraViewHandler.PlatformViewFactory</c>,
+	/// stays until you set this property.</para>
+	/// </remarks>
+	public Aspect PreviewAspect
+	{
+		get => (Aspect)GetValue(PreviewAspectProperty);
+		set => SetValue(PreviewAspectProperty, value);
 	}
 
 	/// <summary>

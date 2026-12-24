@@ -1,0 +1,142 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage
+    x:Class="CommunityToolkit.Maui.Sample.Pages.Views.RangeSliderPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:mct="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+    xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+    xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+    Title="RangeSlider"
+    Padding="12,12,12,0"
+    x:DataType="viewModels:RangeSliderViewModel"
+    x:TypeArguments="viewModels:RangeSliderViewModel">
+
+    <ScrollView>
+        <VerticalStackLayout Spacing="10">
+            <VerticalStackLayout.Resources>
+                <ResourceDictionary>
+                    <Style x:Key="Heading" TargetType="Label">
+                        <Setter Property="VerticalTextAlignment" Value="Center" />
+                        <Setter Property="HorizontalTextAlignment" Value="Center" />
+                        <Setter Property="FontSize" Value="12" />
+                        <Setter Property="HorizontalOptions" Value="Center" />
+                        <Setter Property="LineBreakMode" Value="WordWrap" />
+                        <Setter Property="Margin" Value="10" />
+                    </Style>
+                    <Style x:Key="HR" TargetType="Line">
+                        <Setter Property="Stroke" Value="{AppThemeBinding Light=Black, Dark=White}" />
+                        <Setter Property="X2" Value="300" />
+                        <Setter Property="HorizontalOptions" Value="Center" />
+                    </Style>
+                </ResourceDictionary>
+            </VerticalStackLayout.Resources>
+
+            <Label
+                Text="RangeSlider lets you select a range of numbers with two thumbs. Drag a thumb, or press the track to move the nearest one."
+                TextColor="{StaticResource NormalLabelTextColor}" />
+
+            <HorizontalStackLayout HorizontalOptions="Center" Spacing="10">
+                <Label Text="Enable the sliders" VerticalOptions="Center" />
+                <Switch IsToggled="{Binding AreSlidersEnabled}" SemanticProperties.Description="Enable the sliders" />
+            </HorizontalStackLayout>
+
+            <Line Style="{StaticResource HR}" />
+
+            <Label Style="{StaticResource Heading}" Text="Price filter with StepSize" />
+
+            <Grid ColumnDefinitions="60,*,60" ColumnSpacing="10">
+                <Label Text="{Binding LowerValueWithStep, StringFormat='{}{0:C0}'}" VerticalOptions="Center" />
+                <mct:RangeSlider
+                    Grid.Column="1"
+                    DragCompletedCommand="{Binding SearchPricesCommand}"
+                    IsEnabled="{Binding AreSlidersEnabled}"
+                    LowerThumbDescription="Lowest price"
+                    LowerValue="{Binding LowerValueWithStep}"
+                    Maximum="500"
+                    Minimum="0"
+                    SemanticProperties.Description="Price"
+                    StepSize="5"
+                    UpperThumbDescription="Highest price"
+                    UpperValue="{Binding UpperValueWithStep}" />
+                <Label
+                    Grid.Column="2"
+                    Text="{Binding UpperValueWithStep, StringFormat='{}{0:C0}'}"
+                    VerticalOptions="Center" />
+            </Grid>
+            <!--  Keys and screen readers move a thumb without a drag, so they need a button  -->
+            <Button
+                Command="{Binding SearchPricesCommand}"
+                HorizontalOptions="Center"
+                Text="Search prices" />
+            <Label HorizontalOptions="Center" Text="{Binding LastPriceSearch}" />
+
+            <Line Style="{StaticResource HR}" />
+
+            <Label Style="{StaticResource Heading}" Text="Simple RangeSlider without steps" />
+
+            <Grid ColumnDefinitions="60,*,60" ColumnSpacing="10">
+                <Label Text="{Binding SimpleLowerValue, StringFormat='{}{0:F1}'}" VerticalOptions="Center" />
+                <mct:RangeSlider
+                    Grid.Column="1"
+                    IsEnabled="{Binding AreSlidersEnabled}"
+                    LowerValue="{Binding SimpleLowerValue}"
+                    Maximum="200"
+                    Minimum="100"
+                    UpperValue="{Binding SimpleUpperValue}" />
+                <Label
+                    Grid.Column="2"
+                    Text="{Binding SimpleUpperValue, StringFormat='{}{0:F1}'}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+            <Line Style="{StaticResource HR}" />
+
+            <Label Style="{StaticResource Heading}" Text="RangeSlider with custom thumb and track colors, thicknesses and corner radii" />
+
+            <Grid ColumnDefinitions="60,*,60" ColumnSpacing="10">
+                <Label Text="{Binding LowerValueWithCustomStyle, StringFormat='{}{0:F1}'}" VerticalOptions="Center" />
+                <mct:RangeSlider
+                    Grid.Column="1"
+                    IsEnabled="{Binding AreSlidersEnabled}"
+                    LowerThumbColor="Red"
+                    LowerValue="{Binding LowerValueWithCustomStyle}"
+                    Maximum="200"
+                    Minimum="100"
+                    SelectedRangeColor="Orange"
+                    SelectedRangeCornerRadius="5"
+                    SelectedRangeThickness="10"
+                    TrackColor="DarkGray"
+                    TrackCornerRadius="7"
+                    TrackThickness="14"
+                    UpperThumbColor="Green"
+                    UpperValue="{Binding UpperValueWithCustomStyle}" />
+                <Label
+                    Grid.Column="2"
+                    Text="{Binding UpperValueWithCustomStyle, StringFormat='{}{0:F1}'}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+            <Line Style="{StaticResource HR}" />
+
+            <Label Style="{StaticResource Heading}" Text="High to low with FlowDirection=&quot;RightToLeft&quot;" />
+
+            <!--  Right-to-left puts the lower thumb on the right, so its label goes there too  -->
+            <Grid ColumnDefinitions="60,*,60" ColumnSpacing="10">
+                <Label Text="{Binding UpperValueDescending, StringFormat='{}{0:F1}'}" VerticalOptions="Center" />
+                <mct:RangeSlider
+                    Grid.Column="1"
+                    FlowDirection="RightToLeft"
+                    IsEnabled="{Binding AreSlidersEnabled}"
+                    LowerValue="{Binding LowerValueDescending}"
+                    Maximum="200"
+                    Minimum="100"
+                    UpperValue="{Binding UpperValueDescending}" />
+                <Label
+                    Grid.Column="2"
+                    Text="{Binding LowerValueDescending, StringFormat='{}{0:F1}'}"
+                    VerticalOptions="Center" />
+            </Grid>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:BasePage>

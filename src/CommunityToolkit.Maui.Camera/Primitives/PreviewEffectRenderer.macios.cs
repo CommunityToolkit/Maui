@@ -64,7 +64,7 @@ sealed class PreviewEffectRenderer(
 	CameraPreviewEffect initialEffect,
 	CameraPreviewEffectFailureReporter initialFailureReporter,
 	int connectionAngle,
-	Func<AVCaptureConnection?> getPreviewConnection) : MTKViewDelegate
+	Func<AVCaptureVideoPreviewLayer?> getPreviewLayer) : MTKViewDelegate
 {
 	readonly IMTLCommandQueue commandQueue = device.CreateCommandQueue()
 		?? throw new CameraException("Unable to create the camera preview command queue.");
@@ -162,15 +162,10 @@ sealed class PreviewEffectRenderer(
 			using var cropped = ownedResult?.ImageByCroppingToRect(orientedFrame.Extent);
 			var image = cropped ?? orientedFrame;
 			var bounds = new CGRect(0, 0, (double)drawable.Texture.Width, (double)drawable.Texture.Height);
-			// The scale comes from the frame, not from the result, so that the filtered image lines up with the unfiltered preview layer
-			var frameExtent = orientedFrame.Extent;
-			var scale = (NFloat)Math.Max(bounds.Width / frameExtent.Width, bounds.Height / frameExtent.Height);
-			using var scaled = image.ImageByApplyingTransform(CGAffineTransform.MakeScale(scale, scale));
-			using var centered = scaled.ImageByApplyingTransform(CGAffineTransform.MakeTranslation(
-				bounds.GetMidX() - scaled.Extent.GetMidX(), bounds.GetMidY() - scaled.Extent.GetMidY()));
+			using var viewfinderImage = CreateViewfinderImage(image, orientedFrame.Extent, bounds);
 			using var commandBuffer = commandQueue.CommandBuffer()
 				?? throw new CameraException("Unable to create a camera preview command buffer.");
-			context.Render(centered, drawable.Texture, commandBuffer, bounds, colorSpace);
+			context.Render(viewfinderImage, drawable.Texture, commandBuffer, bounds, colorSpace);
 			commandBuffer.PresentDrawable(drawable);
 			commandBuffer.Commit();
 			view.Hidden = false;
@@ -186,10 +181,27 @@ sealed class PreviewEffectRenderer(
 		}
 	}
 
+	// Follows the preview layer, so that turning an effect on or off doesn't move or resize the picture. The scale comes from the frame, not from the effect's
+	// result. The bars are part of the image because the Metal view covers those of the layer, and Metal reuses its drawables
+	internal CIImage CreateViewfinderImage(CIImage image, CGRect frameExtent, CGRect bounds)
+	{
+		var previewLayer = getPreviewLayer();
+		var widthScale = bounds.Width / frameExtent.Width;
+		var heightScale = bounds.Height / frameExtent.Height;
+		var scale = (NFloat)(previewLayer?.VideoGravity is AVLayerVideoGravity.ResizeAspectFill ? Math.Max(widthScale, heightScale) : Math.Min(widthScale, heightScale));
+		using var scaled = image.ImageByApplyingTransform(CGAffineTransform.MakeScale(scale, scale));
+		using var centered = scaled.ImageByApplyingTransform(CGAffineTransform.MakeTranslation(
+			bounds.GetMidX() - scaled.Extent.GetMidX(), bounds.GetMidY() - scaled.Extent.GetMidY()));
+		using var layerColor = previewLayer?.BackgroundColor;
+		using var barColor = layerColor is null ? new CIColor(0, 0, 0) : new CIColor(layerColor);
+		using var bars = new CIImage(barColor);
+		return centered.CreateByCompositingOverImage(bars);
+	}
+
 	// The preview layer's own connection decides how the viewfinder shows the camera, so the effect's frame follows it, also on Mac Catalyst
 	(CameraFrameRotation Rotation, bool IsMirrored) GetPreviewOrientation()
 	{
-		if (getPreviewConnection() is not AVCaptureConnection connection)
+		if (getPreviewLayer()?.Connection is not AVCaptureConnection connection)
 		{
 			return (CameraFrameRotation.None, false);
 		}

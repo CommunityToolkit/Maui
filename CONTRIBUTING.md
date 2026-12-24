@@ -455,6 +455,16 @@ if (someColor is Color color && color != Colors.Transparent)
 }
 ```
 
+### Prefer native controls
+
+When a platform has a native control for the job, use it. People get the look, gestures, keyboard support, screen reader support, right-to-left layout and dark theme they know from other apps on that platform, and the platform keeps them up to date. So:
+
+* Build a new control as a `View` with an interface and a handler for each platform in `CommunityToolkit.Maui.Core`, as `ColorPicker` and `SegmentedControl` do. The handler maps the control's properties to the native control.
+* Decide for each platform separately. When only some platforms have the native control, use it there, and build the others in their handlers from that platform's own native classes. One platform without it is no reason to give up the native control on all of them.
+* The control behaves the same on every platform, even where the native controls differ: the handler makes up for the difference.
+* Draw a control, or put it together from .NET MAUI views, only when native controls can't do the job, and say why in the PR description.
+* This applies to new controls and to controls you redesign. Don't rewrite a shipped control only for this rule.
+
 ### Keep view hierarchies flat
 
 Every layout level costs a measure and an arrange pass each time the layout changes, on every platform, and lists pay it for every item. So:

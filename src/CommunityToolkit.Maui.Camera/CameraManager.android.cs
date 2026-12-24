@@ -104,6 +104,8 @@ partial class CameraManager
 	Preview? cameraPreview;
 	ResolutionSelector? resolutionSelector;
 	ResolutionFilter? resolutionFilter;
+	ResolutionSelector? previewResolutionSelector;
+	PreviewResolutionFilter? previewResolutionFilter;
 	OrientationListener? orientationListener;
 	ScreenRotationListener? screenRotationListener;
 	ActivityResumedObserver? activityResumedObserver;
@@ -227,6 +229,12 @@ partial class CameraManager
 		resolutionFilter?.Dispose();
 		resolutionFilter = null;
 
+		previewResolutionSelector?.Dispose();
+		previewResolutionSelector = null;
+
+		previewResolutionFilter?.Dispose();
+		previewResolutionFilter = null;
+
 		orientationListener?.Disable();
 		orientationListener?.Dispose();
 		orientationListener = null;
@@ -259,6 +267,10 @@ partial class CameraManager
 		{
 			platformView.SetScaleType(NativePlatformCameraPreviewView.ScaleType.FitCenter);
 		}
+
+		// A cropped picture is larger than the view, and MAUI's layouts let their children draw outside of their bounds
+		platformView.OutlineProvider = ViewOutlineProvider.Bounds;
+		platformView.ClipToOutline = true;
 
 		// Android 8.0 through 12 can crash natively when a SurfaceView is removed while its position updates run on a render thread; AOSP 2cafd8b44d0b fixed it in Android 12L
 		if (DoesRemovingASurfaceViewPreviewCrash)
@@ -304,6 +316,17 @@ partial class CameraManager
 		cameraControl?.SetZoomRatio(zoomLevel);
 	}
 
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		var scaleType = IsPreviewCropped
+			? NativePlatformCameraPreviewView.ScaleType.FillCenter
+			: NativePlatformCameraPreviewView.ScaleType.FitCenter;
+		if (scaleType is not null)
+		{
+			previewView?.SetScaleType(scaleType);
+		}
+	}
+
 	public async partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
 	{
 		if (resolutionFilter is not null)
@@ -326,16 +349,13 @@ partial class CameraManager
 			resolutionFilter.TargetSize = targetSize;
 		}
 
+		previewResolutionFilter ??= new PreviewResolutionFilter(resolutionFilter, cameraView);
+
 		resolutionSelector?.Dispose();
+		resolutionSelector = CreateResolutionSelector(resolutionFilter);
 
-		resolutionSelector = new ResolutionSelector.Builder()
-			.SetAllowedResolutionMode(ResolutionSelector.PreferHigherResolutionOverCaptureRate)?
-			.SetResolutionFilter(resolutionFilter)
-			?.Build() ?? throw new InvalidOperationException("Unable to Set Resolution Filter");
-
-		// `.SetResolutionFilter()` should never return null
-		// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
-		// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
+		previewResolutionSelector?.Dispose();
+		previewResolutionSelector = CreateResolutionSelector(previewResolutionFilter);
 
 		if (isInitialized && IsCapturePhotoSession)
 		{
@@ -344,6 +364,15 @@ partial class CameraManager
 			await RestartCameraPreview(token);
 		}
 	}
+
+	// `.SetResolutionFilter()` should never return null
+	// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
+	// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
+	static ResolutionSelector CreateResolutionSelector(IResolutionFilter filter) =>
+		new ResolutionSelector.Builder()
+			.SetAllowedResolutionMode(ResolutionSelector.PreferHigherResolutionOverCaptureRate)?
+			.SetResolutionFilter(filter)
+			?.Build() ?? throw new InvalidOperationException("Unable to Set Resolution Filter");
 
 	static int GetSurfaceRotation(int orientationDegrees) => orientationDegrees switch
 	{
@@ -430,7 +459,7 @@ partial class CameraManager
 	void RebuildCameraPreview()
 	{
 		ArgumentNullException.ThrowIfNull(cameraExecutor);
-		ArgumentNullException.ThrowIfNull(resolutionSelector);
+		ArgumentNullException.ThrowIfNull(previewResolutionSelector);
 
 		if (cameraPreview is not null)
 		{
@@ -438,7 +467,7 @@ partial class CameraManager
 			cameraPreview.Dispose();
 		}
 		var previewBuilder = new Preview.Builder();
-		previewBuilder.SetResolutionSelector(resolutionSelector);
+		previewBuilder.SetResolutionSelector(previewResolutionSelector);
 		cameraPreview = previewBuilder.Build() ?? throw new InvalidOperationException("CameraX did not build the Preview.");
 		cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
 
@@ -558,6 +587,8 @@ partial class CameraManager
 		{
 			return;
 		}
+
+		previewResolutionFilter?.IsPhotoSession = sessionMode is CaptureSessionMode.Photo;
 
 		if (sessionMode is CaptureSessionMode.Video)
 		{
@@ -1714,6 +1745,37 @@ partial class CameraManager
 			return filteredList is null || filteredList.Count is 0
 				? supportedSizes ?? []
 				: filteredList;
+		}
+	}
+
+	// CameraX applies a resolution filter after its own aspect-ratio order: sorted by area alone, a 16:9 preview comes before a 4:3 one, and a 4:3 photo then
+	// contains sides that the preview never showed. Recordings are usually 16:9, so the preview of a video session keeps the order by area
+	sealed class PreviewResolutionFilter(ResolutionFilter photoResolutionFilter, ICameraView cameraView) : Object, IResolutionFilter
+	{
+		// Cameras round their sizes: 1920 x 1088 counts as 16:9, and 4208 x 3120 as 4:3
+		const double aspectRatioTolerance = 0.02;
+
+		public bool IsPhotoSession { get; set; } = true;
+
+		public IList<Android.Util.Size> Filter(IList<Android.Util.Size>? supportedSizes, int rotationDegrees)
+		{
+			var previewSizes = photoResolutionFilter.Filter(supportedSizes, rotationDegrees);
+
+			return IsPhotoSession && TryGetPhotoAspectRatio(out var photoAspectRatio)
+				? [.. previewSizes.OrderByDescending(size => Math.Abs((double)size.Width / size.Height / photoAspectRatio - 1) <= aspectRatioTolerance)]
+				: previewSizes;
+		}
+
+		bool TryGetPhotoAspectRatio(out double aspectRatio)
+		{
+			var target = photoResolutionFilter.TargetSize;
+			var photoSize = (cameraView.SelectedCamera?.SupportedResolutions ?? [])
+				.Where(size => size.Width <= target.Width && size.Height <= target.Height)
+				.OrderByDescending(static size => size.Width * size.Height)
+				.FirstOrDefault();
+
+			aspectRatio = photoSize.IsZero ? 0 : photoSize.Width / photoSize.Height;
+			return !photoSize.IsZero;
 		}
 	}
 

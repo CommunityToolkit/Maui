@@ -18,6 +18,7 @@ static class NativeAotReflectionRoots
 	[SuppressMessage("Usage", "CA2255", Justification = "The roots must load before any test reflects over these types")]
 	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Core.CameraManager.ImageCallBack", "CommunityToolkit.Maui.Camera")]
 	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Core.CameraManager.ResolutionFilter", "CommunityToolkit.Maui.Camera")]
+	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Core.CameraManager.PreviewResolutionFilter", "CommunityToolkit.Maui.Camera")]
 	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Behaviors.TouchBehavior.AccessibilityListener", "CommunityToolkit.Maui")]
 	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Core.StreamDataSourceFactory.StreamDataSource", "CommunityToolkit.Maui.MediaElement")]
 	[DynamicDependency(constructorsMethodsFieldsAndProperties, "CommunityToolkit.Maui.Media.SpeechToTextImplementation.SpeechRecognitionListener", "CommunityToolkit.Maui.Core")]

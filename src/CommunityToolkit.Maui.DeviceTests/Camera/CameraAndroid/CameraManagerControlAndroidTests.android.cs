@@ -282,6 +282,28 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
+	public async Task ThePreviewHasTheAspectRatioOfThePhoto()
+	{
+		// Arrange
+		SetupBuilder();
+		var camera = (await GetRealCamerasAsync())[0];
+		var photoSizes = camera.SupportedResolutions.Where(size => Math.Abs(size.Width / size.Height - 4d / 3) < 0.02).ToList();
+		Skip.If(photoSizes.Count is 0, "The camera has no 4:3 capture size.");
+		var largestPhotoSize = photoSizes.MaxBy(size => size.Width * size.Height);
+
+		await RunWithStreamingSessionAsync(session =>
+		{
+			// Act
+			var (captureWidth, captureHeight) = session.CaptureResolution;
+			var (previewWidth, previewHeight) = session.PreviewResolution;
+
+			// Assert
+			Assert.InRange((double)previewWidth / previewHeight - (double)captureWidth / captureHeight, -0.03, 0.03);
+			return Task.CompletedTask;
+		}, createView: () => new CameraView { SelectedCamera = camera, ImageCaptureResolution = largestPhotoSize });
+	}
+
+	[Fact]
 	public async Task UpdateCaptureResolutionWithTheSameSizeDoesNotRebuildTheUseCases()
 	{
 		SetupBuilder();

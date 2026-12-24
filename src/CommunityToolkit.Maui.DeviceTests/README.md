@@ -138,7 +138,7 @@ test dispatcher, a `TestApplicationStub` as `IApplication`, all Controls handler
 app's package. When the test ends, xUnit calls `HandlerTestBasement`'s `IAsyncLifetime.DisposeAsync`: the `MauiApp` is disposed
 on the UI thread and `DisposeAsyncCore` restores what the base class changed. For your own per-test cleanup, override
 `DisposeAsyncCore` and call the base; do not implement `IDisposable` or `IAsyncLifetime` in a test class (xUnit v2 never calls
-`IAsyncDisposable` on a test class).
+`IAsyncDisposable` on a test class). For per-test setup that has to await, override `InitializeAsyncCore` and call the base first.
 
 Call `SetupBuilder(...)` first in every test that uses `MauiContext`, handlers or toolkit options (dotnet/maui's convention);
 without it the test's `MauiApp` is built with the defaults on first use. It throws if the test already used `MauiContext` or
