@@ -67,8 +67,6 @@ public partial class SegmentedControlTests
 		});
 
 		static int ToArgb(Color color) => color.ToPlatform().ToArgb();
-
-		static int GetColor(ColorStateList colors, int[] state) => colors.GetColorForState(state, new Android.Graphics.Color(colors.DefaultColor));
 	}
 
 	[Fact]
@@ -91,6 +89,221 @@ public partial class SegmentedControlTests
 
 			Assert.True(GetPlatformSegmentButtons(handler)[2].IsFocused, "The segment that replaced the focused segment, now third, does not have the focus.");
 		});
+	}
+
+	[Fact]
+	public async Task UnselectedSegmentsKeepTheThemeColorsWhenTheSegmentsAreReplacedWhileAttached()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+			SelectedIndex = 0,
+		};
+		var expectedColors = await GetColorsOfUnselectedSegmentAsync();
+
+		await AttachAndRun<SegmentedControlHandler>(view, handler =>
+		{
+			view.Segments = ["Hour", "Day", "Week", "Month"];
+
+			AssertUnselectedSegmentsHaveColors(handler, expectedColors);
+		});
+	}
+
+	[Fact]
+	public async Task UnselectedSegmentsKeepTheThemeColorsWhenASegmentIsAddedWhileAttached()
+	{
+		SetupBuilder();
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var view = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 0,
+		};
+		var expectedColors = await GetColorsOfUnselectedSegmentAsync();
+
+		await AttachAndRun<SegmentedControlHandler>(view, handler =>
+		{
+			segments.Add("Month");
+
+			AssertUnselectedSegmentsHaveColors(handler, expectedColors);
+		});
+	}
+
+	[Fact]
+	public async Task UnselectedSegmentsKeepTheThemeColorsAfterASelectionChange()
+	{
+		SetupBuilder();
+		ObservableCollection<string> segments = ["Day", "Week"];
+		var view = new SegmentedControl
+		{
+			Segments = segments,
+			SelectedIndex = 0,
+		};
+		var expectedColors = await GetColorsOfUnselectedSegmentAsync();
+
+		await AttachAndRun<SegmentedControlHandler>(view, handler =>
+		{
+			segments.Add("Month");
+			view.SelectedIndex = 1;
+
+			AssertUnselectedSegmentsHaveColors(handler, expectedColors);
+
+			SelectPlatformSegmentAsUser(handler, 2);
+
+			AssertUnselectedSegmentsHaveColors(handler, expectedColors);
+			Assert.Equal(2, GetPlatformSelectedIndex(handler));
+		});
+	}
+
+	[Fact]
+	public async Task SegmentsFollowTheAppThemeWhenItChangesWhileAttached()
+	{
+		SetupBuilder();
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week", "Month"],
+			SelectedIndex = 1,
+		};
+
+		await AttachAndRun<SegmentedControlHandler>(view, async handler =>
+		{
+			try
+			{
+				Assert.True(GetPlatformSegmentButtons(handler)[1].RequestFocusFromTouch(), "The segment does not take the focus.");
+				SegmentColors? lightColors = null;
+
+				foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark, AppTheme.Light })
+				{
+					Application.Current!.UserAppTheme = theme;
+					var expectedColors = await GetColorsOfUnselectedSegmentAsync();
+
+					// Without different colors for the two themes, the test would pass without any segment following the theme
+					if (theme is AppTheme.Light)
+					{
+						lightColors ??= expectedColors;
+					}
+					else
+					{
+						Assert.NotEqual(lightColors, expectedColors);
+					}
+
+					await AssertionExtensions.AssertEventually(
+						() => DoUnselectedSegmentsHaveColors(handler, expectedColors),
+						timeout: 5000,
+						message: $"The unselected segments did not take the colors of the {theme} theme.");
+					Assert.Equal(1, GetPlatformSelectedIndex(handler));
+					Assert.True(GetPlatformSegmentButtons(handler)[1].IsFocused, $"The segment that was focused before the {theme} theme did not keep the focus.");
+					await AssertSelectedSegmentFollowsTheThemeAsync(handler);
+				}
+			}
+			finally
+			{
+				Application.Current!.UserAppTheme = AppTheme.Unspecified;
+			}
+		});
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ControlAndHandlerAreCollectedAfterTheAppThemeSubscriptionIsMade(bool isHandlerDisconnected)
+	{
+		SetupBuilder();
+
+		var (viewReference, handlerReference) = await HostAndReleaseSegmentedControlAsync(isHandlerDisconnected);
+
+		// The platform view is not asserted: an Android platform view is collected whenever the Java garbage collector gets to its
+		// Java peer, which is not deterministic, so only the managed objects of the toolkit are required.
+		await VisualBehaviorHelpers.WaitForGCAsync(viewReference, handlerReference);
+	}
+
+	async Task<(WeakReference View, WeakReference Handler)> HostAndReleaseSegmentedControlAsync(bool isHandlerDisconnected)
+	{
+		var view = new SegmentedControl
+		{
+			Segments = ["Day", "Week"],
+			SelectedIndex = 0,
+		};
+		WeakReference? handlerReference = null;
+
+		await AttachAndRun<SegmentedControlHandler>(view, handler => handlerReference = new WeakReference(handler));
+
+		if (isHandlerDisconnected)
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				((IElementHandler?)view.Handler)?.DisconnectHandler();
+				view.Handler = null;
+			});
+		}
+
+		Assert.NotNull(handlerReference);
+		return (new WeakReference(view), handlerReference);
+	}
+
+	// The selected segment is checked against a checked reference button built after the switch, as the unselected ones are
+	async Task AssertSelectedSegmentFollowsTheThemeAsync(SegmentedControlHandler handler)
+	{
+		var referenceHandler = await CreateHandlerAsync<SegmentedControlHandler>(new SegmentedControl
+		{
+			Segments = ["Selected"],
+			SelectedIndex = 0,
+		});
+
+		await AssertionExtensions.AssertEventually(
+			() =>
+			{
+				var reference = GetPlatformSegmentButtons(referenceHandler)[0];
+				var selected = GetPlatformSegmentButtons(handler).Single(static button => button.Checked);
+				return selected.CurrentTextColor == reference.CurrentTextColor
+					&& GetColor(Assert.IsType<ColorStateList>(selected.BackgroundTintList), checkedEnabledState) == GetColor(Assert.IsType<ColorStateList>(reference.BackgroundTintList), checkedEnabledState);
+			},
+			timeout: 5000,
+			message: "The selected segment did not take the text color and background tint of the current theme.");
+	}
+
+	// A button that is built after the theme changed resolves the colors of the current theme, so its color lists are the reference for what a
+	// rebuilt or theme-changed unselected segment must show
+	async Task<SegmentColors> GetColorsOfUnselectedSegmentAsync()
+	{
+		var referenceHandler = await CreateHandlerAsync<SegmentedControlHandler>(new SegmentedControl
+		{
+			Segments = ["Unselected"],
+		});
+
+		return await InvokeOnMainThreadAsync(() =>
+		{
+			var button = GetPlatformSegmentButtons(referenceHandler)[0];
+			var textColors = Assert.IsType<ColorStateList>(button.TextColors);
+			var outlineColors = Assert.IsType<ColorStateList>(button.StrokeColor);
+			var unselectedColors = new SegmentColors(GetColor(textColors, uncheckedEnabledState), GetColor(outlineColors, uncheckedEnabledState));
+
+			Assert.NotEqual(GetColor(textColors, checkedEnabledState), unselectedColors.TextColor);
+			return unselectedColors;
+		});
+	}
+
+	static int GetColor(ColorStateList colors, int[] state) => colors.GetColorForState(state, new Android.Graphics.Color(colors.DefaultColor));
+
+	static void AssertUnselectedSegmentsHaveColors(SegmentedControlHandler handler, SegmentColors expectedColors)
+	{
+		foreach (var button in GetPlatformSegmentButtons(handler).Where(static button => !button.Checked))
+		{
+			var actualColors = new SegmentColors(button.CurrentTextColor, GetOutlineColor(button));
+			Assert.True(expectedColors == actualColors, $"The unselected segment '{button.Text}' has {actualColors}, not the theme's {expectedColors}.");
+		}
+	}
+
+	static bool DoUnselectedSegmentsHaveColors(SegmentedControlHandler handler, SegmentColors expectedColors) =>
+		GetPlatformSegmentButtons(handler).Where(static button => !button.Checked).All(button => expectedColors == new SegmentColors(button.CurrentTextColor, GetOutlineColor(button)));
+
+	static int GetOutlineColor(MaterialButton button) =>
+		(button.StrokeColor ?? throw new InvalidOperationException("The segment has no outline color.")).GetColorForState(button.GetDrawableState(), new Android.Graphics.Color(0));
+
+	readonly record struct SegmentColors(int TextColor, int OutlineColor)
+	{
+		public override string ToString() => $"text color {TextColor:X8} and outline color {OutlineColor:X8}";
 	}
 
 	static MaterialButton[] GetPlatformSegmentButtons(SegmentedControlHandler handler) =>

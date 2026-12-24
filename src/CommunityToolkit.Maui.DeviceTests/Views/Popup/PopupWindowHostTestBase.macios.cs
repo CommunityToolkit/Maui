@@ -12,6 +12,14 @@ public abstract partial class PopupWindowHostTestBase
 		return RunInMauiWindowAsync(shell, isPagePresentedModally: false, firstPage, host => scenario(shell, host));
 	}
 
+	protected Task RunInContentPageAsync(Func<ContentPage, Task> scenario, Action<MauiAppBuilder>? configureBuilder = null)
+	{
+		SetupBuilder(configureBuilder);
+		var page = new ContentPage();
+
+		return RunInMauiWindowAsync(page, isPagePresentedModally: false, page, _ => scenario(page));
+	}
+
 	protected static Task AssertPopupIsPresentedAsync(HostedMauiWindow host, bool isPresented) =>
 		AssertionExtensions.AssertEventually(() => isPresented != ReferenceEquals(GetDeepestPresentedViewController(host.PlatformWindow), host.PlatformWindow.RootViewController),
 			timeout: 5000, message: isPresented ? "The popup is not presented." : "The popup is still presented.");

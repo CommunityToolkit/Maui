@@ -23,12 +23,33 @@ SOURCE_NAME = 'android-system-images'
 FOUR_KB_TARGET = 'google_apis'
 SIXTEEN_KB_TARGET = 'google_apis_ps16k'
 DEVICE_TESTS_FILE = markers.PIN_FILES[1]
+# A change list entry has no empty `new` (the pull request body drops it), so a removed leg says so there.
+REMOVED_LEG_NEW_VALUE = 'removed'
+_REMOVAL_KIND = 'remove-android-leg'
 _PAGE_SIZE_LABEL = {FOUR_KB_TARGET: '4 KB', SIXTEEN_KB_TARGET: '16 KB'}
 _IMAGE_SIZE_LIMIT_IN_BYTES = 20_000_000
 
 _STABLE_IMAGE_PATH = re.compile(
     r'system-images;android-(\d+(?:\.\d+)?);(google_apis|google_apis_ps16k);x86_64', re.ASCII)
 _PLATFORM_PATH = re.compile(r'platforms;android-(\d+(?:\.\d+)?)', re.ASCII)
+
+
+def rejection_value_of(kind: Optional[str], old: Optional[str], new: str) -> str:
+    """Every removal in a major has the same `new`, so a person's no to one level must not reject the next level's removal."""
+    if kind == _REMOVAL_KIND and old:
+        return '%s-from-%s' % (new, old)
+    return new
+
+
+def is_a_four_kb_change(change: SafeChange) -> bool:
+    return change.kind in ('replace-api-level', 'insert-android-leg') and change.pin.startswith('android-leg:%s:' % FOUR_KB_TARGET)
+
+
+def is_removal_enabled_by(removal: SafeChange, four_kb_change: SafeChange) -> bool:
+    """The removal frees the level the 4 KB leg takes, or a lower one it moves past, in the same Android major."""
+    return (removal.kind == _REMOVAL_KIND and is_a_four_kb_change(four_kb_change) and removal.old is not None
+            and removal.pin.rpartition(':')[2] == four_kb_change.pin.rpartition(':')[2]
+            and parse_android_level(four_kb_change.new) >= parse_android_level(removal.old))
 
 
 def _local_name(tag: str) -> str:
@@ -197,34 +218,62 @@ class _AndroidPlanner:
             newest_four_kb = _highest(self._bootable_in_major(FOUR_KB_TARGET, major))
             newest_sixteen_kb = _highest(self._bootable_in_major(SIXTEEN_KB_TARGET, major))
 
+            retiring_sixteen_kb_leg = self._can_retire_sixteen_kb_leg(
+                four_kb_leg, sixteen_kb_leg, newest_four_kb, newest_sixteen_kb)
+            if retiring_sixteen_kb_leg:
+                # The 4 KB leg may take the level the 16 KB leg is leaving, so that level is free for it.
+                self.taken.discard(sixteen_kb_leg.level)
+            four_kb_waits_for_the_sixteen_kb_leg_to_move_up = (
+                not retiring_sixteen_kb_leg and sixteen_kb_leg is not None and newest_four_kb == sixteen_kb_leg.level
+                and self._highest_free_level(SIXTEEN_KB_TARGET, major, sixteen_kb_leg.level) is not None)
+
             if four_kb_leg is not None and newest_four_kb is not None and newest_four_kb > four_kb_leg.level:
                 level = self._highest_free_level(FOUR_KB_TARGET, major, four_kb_leg.level)
-                self._report_collision_when_not_newest(level, newest_four_kb)
+                if four_kb_waits_for_the_sixteen_kb_leg_to_move_up:
+                    # Moving both legs in one night would need two changes that rejection or a required check could split.
+                    self.plan.notes.append(
+                        'Android %s has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'
+                        % newest_four_kb.text)
+                else:
+                    self._report_collision_when_not_newest(level, newest_four_kb)
                 if level is not None:
                     self._replace_level(four_kb_leg, level)
             elif four_kb_leg is None and newest_four_kb is not None:
                 # A major that arrived with a 16 KB image only gets its 4 KB leg once Google ships a 4 KB image of it.
                 level = self._highest_free_level(FOUR_KB_TARGET, major, None)
-                self._report_collision_when_not_newest(level, newest_four_kb)
+                if four_kb_waits_for_the_sixteen_kb_leg_to_move_up:
+                    self.plan.notes.append(
+                        'Android %s has a 4 KB image now: the 4 KB leg moves there the night after the 16 KB leg leaves it.'
+                        % newest_four_kb.text)
+                else:
+                    self._report_collision_when_not_newest(level, newest_four_kb)
                 if level is not None:
                     self._insert_leg(FOUR_KB_TARGET, level)
                     self.majors_needing_trimmed_leg_note.append(major)
 
-            sixteen_kb_level_after = sixteen_kb_leg.level if sixteen_kb_leg is not None else None
-            if sixteen_kb_leg is not None and newest_sixteen_kb is not None and newest_sixteen_kb > sixteen_kb_leg.level:
+            if retiring_sixteen_kb_leg:
+                self._remove_leg(sixteen_kb_leg, newest_four_kb)
+            elif sixteen_kb_leg is not None and newest_sixteen_kb is not None and newest_sixteen_kb > sixteen_kb_leg.level:
                 level = self._highest_free_level(SIXTEEN_KB_TARGET, major, sixteen_kb_leg.level)
                 self._report_collision_when_not_newest(level, newest_sixteen_kb)
                 if level is not None:
                     self._replace_level(sixteen_kb_leg, level)
-                    sixteen_kb_level_after = level
             elif (sixteen_kb_leg is None and newest_sixteen_kb is not None
                   and (newest_four_kb is None or newest_sixteen_kb > newest_four_kb)):
                 level = self._highest_free_level(SIXTEEN_KB_TARGET, major, newest_four_kb)
                 if level is not None:
                     self._insert_leg(SIXTEEN_KB_TARGET, level)
 
-            if sixteen_kb_level_after is not None:
-                self._report_four_kb_image_at_or_above_sixteen_kb_leg(major, sixteen_kb_level_after)
+    def _can_retire_sixteen_kb_leg(self, four_kb_leg: Optional[AndroidLeg], sixteen_kb_leg: Optional[AndroidLeg],
+                                   newest_four_kb: Optional[AndroidLevel], newest_sixteen_kb: Optional[AndroidLevel]) -> bool:
+        """A 16 KB leg exists only while Google has a newer 16 KB image than 4 KB image, and the 4 KB leg must reach the newest 4 KB one."""
+        if sixteen_kb_leg is None or newest_four_kb is None or newest_four_kb < sixteen_kb_leg.level:
+            return False
+        if newest_sixteen_kb is not None and newest_sixteen_kb > newest_four_kb:
+            return False
+        four_kb_leg_is_there_already = four_kb_leg is not None and four_kb_leg.level == newest_four_kb
+        return (four_kb_leg_is_there_already or newest_four_kb == sixteen_kb_leg.level
+                or newest_four_kb not in self.taken)
 
     def _plan_new_majors(self) -> None:
         top_major = max((leg.level.major for target in self.legs_by_target for leg in self.legs_by_target[target]),
@@ -295,16 +344,6 @@ class _AndroidPlanner:
                         'The %s Android %s leg is no longer in Google\'s system image index. Remove the leg or pick '
                         'another level.' % (_PAGE_SIZE_LABEL[target], leg.level.text))
 
-    def _report_four_kb_image_at_or_above_sixteen_kb_leg(self, major: int, sixteen_kb_level: AndroidLevel) -> None:
-        released_four_kb_levels = [level for level in _in_major(self.released[FOUR_KB_TARGET], major)
-                                   if level >= sixteen_kb_level]
-        newest = _highest(released_four_kb_levels)
-        if newest is not None:
-            self._add_thing_to_check(
-                'android-16kb-leg-has-4kb-image:%s:%s' % (sixteen_kb_level.text, newest.text),
-                'The 16 KB leg Android %s now has a 4 KB image (%s). Decide whether the 16 KB leg should move to a '
-                'newer level or the 4 KB leg should take this one.' % (sixteen_kb_level.text, newest.text))
-
     def _report_collision_when_not_newest(self, level_used: Optional[AndroidLevel], newest: AndroidLevel) -> None:
         if level_used != newest:
             self._add_collision(newest)
@@ -341,6 +380,15 @@ class _AndroidPlanner:
             source=SOURCE_NAME))
         self.taken.add(level)
         self.levels_planned_for_each_target[target].append(level)
+
+    def _remove_leg(self, leg: AndroidLeg, four_kb_level: AndroidLevel) -> None:
+        self.plan.safe_changes.append(SafeChange(
+            family=FAMILY, kind='remove-android-leg', file=DEVICE_TESTS_FILE, line=leg.api_level_line,
+            old=leg.level.text, new=REMOVED_LEG_NEW_VALUE, inserted_lines=[],
+            pin='android-leg:%s:%d' % (leg.target, leg.level.major),
+            description='Remove the %s Android %s leg: Android %s now ships a 4 KB image, which the 4 KB leg runs'
+                        % (_PAGE_SIZE_LABEL[leg.target], leg.level.text, four_kb_level.text),
+            source=SOURCE_NAME))
 
     def _line_to_insert_after(self, level: AndroidLevel) -> int:
         # Only legs already in the file count: the editor orders several inserts after one line by level.

@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.UnitTests.Mocks;
 
 public class NumericValidationBehavior : Behavior<Entry>
 {
-	void OnViewPropertyChanged(Entry sender, PropertyChangedEventArgs e)
+	static void OnViewPropertyChanged(Entry sender, PropertyChangedEventArgs e)
 	{
 		if (e.PropertyName == nameof(Entry.Text))
 		{

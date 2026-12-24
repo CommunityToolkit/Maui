@@ -37,6 +37,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	const string serviceStartFailure = $"Android refused to start {nameof(MediaControlsService)}, the foreground service of the media notification, so the media plays without the notification";
 
+	const long positionUpdateIntervalMilliseconds = 200;
+
 	// Device tests swap in a context whose start or bind of the service fails, which the application context never does for the declared service
 	internal static Context? ServiceContextOverride { get; set; }
 
@@ -59,6 +61,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	TaskCompletionSource? seekToTaskCompletionSource;
 	CancellationTokenSource? cancellationTokenSource;
+
+	// Media3 raises no event while the position advances: the manager reads the position on the player's looper
+	// while the media plays (OnIsPlayingChanged). The looper holds the update only while it is posted, and Dispose removes it.
+	global::Android.OS.Handler? positionUpdateHandler;
+	Java.Lang.Runnable? positionUpdate;
+
 	MediaSession? session;
 	BoundServiceConnection? connection;
 	StreamDataSourceFactory? currentStreamDataSourceFactory;
@@ -249,8 +257,9 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 				newState = MediaElementState.Buffering;
 				break;
 			case endedState:
-				newState = MediaElementState.Stopped;
+				// MediaEnded() applies Stopped before it raises the event. A handler that sets another Source leaves it Opening
 				MediaElement.MediaEnded();
+				newState = MediaElement.CurrentState;
 				break;
 		}
 
@@ -349,6 +358,59 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		MediaElement.Volume = volume;
 	}
 
+	/// <summary>
+	/// Occurs when ExoPlayer starts or stops playing the media.
+	/// </summary>
+	/// <param name="isPlaying">Whether the player is playing.</param>
+	/// <remarks>
+	/// This is part of the <see cref="IPlayerListener"/> implementation.
+	/// While this method does not seem to have any references, it's invoked at runtime.
+	/// The position of the media is updated while it plays, and once more where it paused or ended.
+	/// </remarks>
+	public void OnIsPlayingChanged(bool isPlaying)
+	{
+		if (isDisposed)
+		{
+			return;
+		}
+
+		if (isPlaying)
+		{
+			StartPositionUpdates();
+			return;
+		}
+
+		StopPositionUpdates();
+
+		// Stop() and a new Source make the player idle and take the position back to the start themselves
+		if (Player?.PlaybackState is not idleState)
+		{
+			PlatformUpdatePosition();
+		}
+	}
+
+	/// <summary>
+	/// Occurs when the position of the media jumps: a seek (also one that did not go through <see cref="MediaElement.SeekTo"/>), or the
+	/// start of the next loop.
+	/// </summary>
+	/// <param name="oldPosition">The position before the jump.</param>
+	/// <param name="newPosition">The position after the jump.</param>
+	/// <param name="reason">Why the position jumped.</param>
+	/// <remarks>
+	/// This is part of the <see cref="IPlayerListener"/> implementation.
+	/// While this method does not seem to have any references, it's invoked at runtime.
+	/// </remarks>
+	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
+	{
+		// An emptied player waits for its new media: a handler that seeks on this report would seek a player without that media
+		if (Player?.MediaItemCount is 0)
+		{
+			return;
+		}
+
+		PlatformUpdatePosition();
+	}
+
 	#region PlayerListener implementation method stubs
 
 	public void OnAudioAttributesChanged(AudioAttributes? audioAttributes)
@@ -383,10 +445,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	{
 	}
 
-	public void OnIsPlayingChanged(bool isPlaying)
-	{
-	}
-
 	public void OnLoadingChanged(bool isLoading)
 	{
 	}
@@ -401,6 +459,13 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnMediaMetadataChanged(MediaMetadata? mediaMetadata)
 	{
+		// The artwork of an element that is not playing can arrive late: it must not take the notification from another element. The tags of
+		// media that loads still do: they arrive before the media plays, and another element can have connected to the service since.
+		if (isApplyingArtworkChange && Player?.IsPlaying is not true && session is not null && connection?.Binder?.Service.IsShowingAnotherSession(session) is true)
+		{
+			return;
+		}
+
 		// The notification carries the title and artist (MediaControlsService.UpdateNotifications), so it must follow every later change of the metadata
 		UpdateNotifications();
 	}
@@ -411,10 +476,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
 	{
-	}
-
-	public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
-	{
+		// Pausing a video that buffers leaves CurrentState at Buffering, and a paused video must not enter picture-in-picture by itself
+		if (MediaElement.Handler?.PlatformView is MauiMediaElement platformView)
+		{
+			platformView.RefreshPictureInPicture();
+		}
 	}
 
 	public void OnPlaybackSuppressionReasonChanged(int playbackSuppressionReason)
@@ -579,6 +645,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		cancellationTokenSource?.Cancel();
 		cancellationTokenSource?.Dispose();
 		cancellationTokenSource = null;
+		isSourceLoaded = false;
 
 		// The media of the previous source no longer opens. The player is emptied once Opening is raised, before that media can become ready, so
 		// this only guards against that order changing
@@ -589,6 +656,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			Player.ClearMediaItems();
 			MediaElement.Duration = TimeSpan.Zero;
+			MediaElement.Position = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
 			currentStreamDataSourceFactory?.Dispose();
@@ -713,6 +781,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			// A source without data (a Uri, File, Resource or Stream source with nothing in it) loads nothing, like a null Source. The player
 			// has been idle and empty since Opening
 			MediaElement.Duration = TimeSpan.Zero;
+			MediaElement.Position = TimeSpan.Zero;
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
 			currentStreamDataSourceFactory?.Dispose();
@@ -724,6 +793,22 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		if (isAndroidForegroundServiceEnabled)
 		{
 			UpdateNotifications();
+		}
+
+		// A MediaOpened handler can set another Source, whose update replaces this one
+		if (token.IsCancellationRequested)
+		{
+			return;
+		}
+
+		isSourceLoaded = true;
+
+		// Once the player has the new media: a handler that seeks on this report seeks that media
+		PlatformUpdatePosition();
+
+		if (hasUnreadMetadataArtworkChange)
+		{
+			await UpdateMetadataArtwork().ConfigureAwait(true);
 		}
 	}
 
@@ -769,6 +854,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			previousSpeed = 0;
 			Player.Pause();
 		}
+	}
+
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture()
+	{
+		// The platform view follows the setting itself (MauiMediaElement.RefreshPictureInPicture), with the video size and the playback state
 	}
 
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls()
@@ -850,6 +940,10 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			isDisposed = true;
 
+			StopPositionUpdates();
+			positionUpdateHandler?.Dispose();
+			positionUpdateHandler = null;
+
 			// A seek that waits for the ready state of the released player would only end after its two minute timeout. It ends like a cancelled
 			// seek, once the handler has finished disconnecting: no continuation of SeekTo may run in the middle of the disconnection
 			if (seekToTaskCompletionSource is { Task.IsCompleted: false } pendingSeek)
@@ -871,6 +965,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			cancellationTokenSource?.Cancel();
 			cancellationTokenSource?.Dispose();
 			cancellationTokenSource = null;
+			CancelMetadataArtworkUpdate();
+			isSourceLoaded = false;
 			isWaitingForMediaToOpen = false;
 			isMediaOpenWaitingForPlayWhenReady = false;
 
@@ -956,78 +1052,44 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 	}
 
+	void StartPositionUpdates()
+	{
+		if (isDisposed || positionUpdate is not null)
+		{
+			return;
+		}
+
+		positionUpdateHandler ??= new(global::Android.OS.Looper.MainLooper ?? throw new InvalidOperationException($"{nameof(global::Android.OS.Looper.MainLooper)} cannot be null"));
+		positionUpdate = new(UpdatePositionWhilePlaying);
+		positionUpdateHandler.PostDelayed(positionUpdate, positionUpdateIntervalMilliseconds);
+	}
+
+	void StopPositionUpdates()
+	{
+		if (positionUpdate is null)
+		{
+			return;
+		}
+
+		positionUpdateHandler?.RemoveCallbacks(positionUpdate);
+		positionUpdate.Dispose();
+		positionUpdate = null;
+	}
+
+	void UpdatePositionWhilePlaying()
+	{
+		PlatformUpdatePosition();
+
+		// A PositionChanged handler can pause or stop the media, or disconnect the handler, which stops the updates
+		if (positionUpdate is Java.Lang.Runnable update && positionUpdateHandler is global::Android.OS.Handler handler)
+		{
+			handler.PostDelayed(update, positionUpdateIntervalMilliseconds);
+		}
+	}
+
 	[MemberNotNullWhen(true, nameof(Player))]
 	bool IsMediaStillOpening(CancellationTokenSource sourceTokenSource) =>
 		!sourceTokenSource.IsCancellationRequested && isWaitingForMediaToOpen && Player?.PlaybackState is readyState;
-
-	async Task<byte[]> GetBytesFromMetadataArtworkUrl(string url, CancellationToken cancellationToken = default)
-	{
-		if (string.IsNullOrWhiteSpace(url))
-		{
-			return [];
-		}
-
-		Stream? stream = null;
-		Uri.TryCreate(url, UriKind.Absolute, out var uri);
-
-		try
-		{
-			byte[] artworkData = [];
-			long? contentLength = null;
-
-			// HTTP or HTTPS URL
-			if (uri is not null &&
-				(uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-			{
-				var request = new HttpRequestMessage(HttpMethod.Head, url);
-				var contentLengthResponse = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-				contentLength = contentLengthResponse.Content.Headers.ContentLength;
-
-				var response = await client.GetAsync(url, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
-				stream = response.IsSuccessStatusCode ? await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false) : null;
-			}
-			else if (uri is not null && uri.Scheme == Uri.UriSchemeFile)
-			{
-				// An absolute path parses as a file URI too: a file URI names its file by its local path, an absolute path is the path itself
-				var normalizedFilePath = url.StartsWith($"{Uri.UriSchemeFile}:", StringComparison.OrdinalIgnoreCase) ? uri.LocalPath : NormalizeFilePath(url);
-
-				stream = File.OpenRead(normalizedFilePath);
-			}
-			// Relative File Path
-			else if (Uri.TryCreate(url, UriKind.Relative, out _))
-			{
-				var normalizedFilePath = NormalizeFilePath(url);
-
-				stream = Platform.AppContext.Assets?.Open(normalizedFilePath) ?? throw new InvalidOperationException("Assets cannot be null");
-			}
-
-			if (stream is not null)
-			{
-				// A length announced by the server only sizes the buffer at first: a server can announce none (a chunked response) or a wrong one,
-				// and the length of an asset stream (which cannot seek) is only known once it has been read
-				using var memoryStream = new MemoryStream(contentLength is > 0 and <= int.MaxValue ? (int)contentLength.Value : 0);
-				await stream.CopyToAsync(memoryStream, cancellationToken).ConfigureAwait(false);
-				artworkData = memoryStream.ToArray();
-			}
-
-			return artworkData;
-		}
-		catch (Exception e)
-		{
-			Trace.WriteLine($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for {url}.{e}\n");
-			return [];
-		}
-		finally
-		{
-			if (stream is not null)
-			{
-				stream.Close();
-				await stream.DisposeAsync();
-			}
-		}
-
-		static string NormalizeFilePath(string filePath) => filePath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
-	}
 
 	void StartService()
 	{
@@ -1172,7 +1234,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		MediaMetadata.Builder mediaMetaData = new();
 		mediaMetaData.SetArtist(MediaElement.MetadataArtist);
 		mediaMetaData.SetTitle(MediaElement.MetadataTitle);
-		var data = await GetBytesFromMetadataArtworkUrl(MediaElement.MetadataArtworkUrl, cancellationToken).ConfigureAwait(true);
+		var data = await GetMetadataArtworkBytes(cancellationToken).ConfigureAwait(true);
 		if (data is not null && data.Length > 0)
 		{
 			mediaMetaData.SetArtworkData(data, (Java.Lang.Integer)MediaMetadata.PictureTypeFrontCover);
@@ -1191,7 +1253,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		MediaMetadata.Builder mediaMetaData = new();
 		mediaMetaData.SetArtist(MediaElement.MetadataArtist);
 		mediaMetaData.SetTitle(MediaElement.MetadataTitle);
-		var data = await GetBytesFromMetadataArtworkUrl(MediaElement.MetadataArtworkUrl, cancellationToken).ConfigureAwait(true);
+		var data = await GetMetadataArtworkBytes(cancellationToken).ConfigureAwait(true);
 		if (data is not null && data.Length > 0)
 		{
 			mediaMetaData.SetArtworkData(data, (Java.Lang.Integer)MediaMetadata.PictureTypeFrontCover);

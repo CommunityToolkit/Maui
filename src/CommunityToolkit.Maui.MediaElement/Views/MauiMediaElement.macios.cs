@@ -13,6 +13,7 @@ public class MauiMediaElement : UIView
 {
 	readonly AVPlayerViewController playerViewController;
 	readonly UIView playerView;
+	bool isPlayerAppearing;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="MauiMediaElement"/> class.
@@ -57,6 +58,19 @@ public class MauiMediaElement : UIView
 		// and throw UIViewControllerHierarchyInconsistency otherwise. That check runs after this method and before MovedToWindow, so a parent that
 		// is not the view controller of these views anymore (Shell shows a page in a new view controller when the user comes back to it) goes here.
 		DetachFromStaleParentViewController();
+
+		if (window is not null && playerViewController.ParentViewController is null)
+		{
+			TryAttachToParentViewController();
+
+			if (playerViewController.ParentViewController is not null)
+			{
+				// AVKit (before iOS 27) loads the playback controls in viewWillAppear. UIKit doesn't send it to a player that joins a page which is
+				// already appearing, as in a navigation or tab bar controller.
+				playerViewController.BeginAppearanceTransition(true, false);
+				isPlayerAppearing = true;
+			}
+		}
 	}
 
 	/// <inheritdoc/>
@@ -64,6 +78,12 @@ public class MauiMediaElement : UIView
 	{
 		base.MovedToWindow();
 		TryAttachToParentViewController();
+
+		if (isPlayerAppearing)
+		{
+			isPlayerAppearing = false;
+			playerViewController.EndAppearanceTransition();
+		}
 	}
 
 	/// <summary>

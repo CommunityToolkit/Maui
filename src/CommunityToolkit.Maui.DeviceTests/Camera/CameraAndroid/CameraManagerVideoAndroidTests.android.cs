@@ -4,6 +4,7 @@ using System.Reflection;
 using Android.Runtime;
 using Android.Views;
 using AndroidX.Camera.Core;
+using AndroidX.Camera.Core.ResolutionSelector;
 using AndroidX.Camera.Extensions;
 using AndroidX.Camera.Video;
 using CommunityToolkit.Maui.Core;
@@ -102,7 +103,7 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 
 	// CameraX finalizes a recording whose VideoCapture was unbound within about half a second, so a recording that is still running after
 	// this window of two seconds was kept.
-	static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
+	internal static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
 	{
 		var window = Stopwatch.StartNew();
 		await AssertionExtensions.AssertEventually(() => recordingState.Finalized.IsCompleted || window.ElapsedMilliseconds >= 2000, 30000, 50, "The observation window did not end.");
@@ -116,6 +117,12 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 		var (_, durationMilliseconds, _, _) = ReadVideoInfo(mp4);
 		var expected = sinceTheRecordingHadData.ElapsedMilliseconds - 1000;
 		Assert.True(durationMilliseconds >= expected, $"The video lasts {durationMilliseconds} ms, but the recording ran for at least {expected} ms: it was cut short.");
+	}
+
+	static (int Width, int Height) GetPreferredPreviewSize(IResolutionFilter previewResolutionFilter)
+	{
+		var size = previewResolutionFilter.Filter([new Android.Util.Size(640, 480), new Android.Util.Size(1280, 720)], 0)![0];
+		return (size.Width, size.Height);
 	}
 
 	[Fact]
@@ -238,16 +245,17 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 			var listener = GetPrivateField<OrientationEventListener>(session.Manager, "orientationListener")!;
 			listener.Disable();
 			listener.OnOrientationChanged(90);
-			var expectedRotation = session.CameraPreview.TargetRotation;
 			var preview = session.CameraPreview;
 			var imageCapture = session.ImageCapture;
+			var expectedPreviewRotation = preview.TargetRotation;
+			var expectedCaptureRotation = imageCapture.TargetRotation;
 
 			await session.Manager.UpdateCaptureResolution(SmallResolution, CancellationToken.None).AsTask().WaitAsync(CameraTimeout);
 
 			Assert.NotSame(preview, session.CameraPreview);
 			Assert.NotSame(imageCapture, session.ImageCapture);
-			Assert.Equal(expectedRotation, session.CameraPreview.TargetRotation);
-			Assert.Equal(expectedRotation, session.ImageCapture.TargetRotation);
+			Assert.Equal(expectedPreviewRotation, session.CameraPreview.TargetRotation);
+			Assert.Equal(expectedCaptureRotation, session.ImageCapture.TargetRotation);
 		});
 	}
 
@@ -650,6 +658,45 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 			Assert.True(await IsNativelyBoundAsync(session.CameraPreview));
 			await WaitUntilCameraIsStreamingAsync(session);
 		}, includeRecordAudio: true);
+	}
+
+	// A page that closes during a recording can stop the preview without StopVideoRecording: when it comes back, the preview starts again for photos
+	[Fact]
+	public async Task ThePreviewFollowsThePhotoAgainWhenItRestartsAfterARecording()
+	{
+		// Arrange
+		SetupBuilder();
+		RequireVideoRecording();
+		var camera = (await GetRealCamerasAsync())[0];
+		var photoSize = camera.SupportedResolutions
+			.Where(size => size.Width >= 1280 && Math.Abs(size.Width / size.Height - 4d / 3) < 0.02)
+			.OrderByDescending(size => size.Width)
+			.FirstOrDefault();
+		Skip.If(photoSize.IsZero, "The camera has no 4:3 capture size that is larger than the preview sizes of this test.");
+		var before = ListRecordingFiles();
+		var stream = new MemoryStream();
+
+		await RunWithStreamingSessionAsync(async session =>
+		{
+			// Arrange
+			var filter = GetPrivateField<IResolutionFilter>(session.Manager, "previewResolutionFilter")!;
+
+			// Act
+			var sizeBeforeTheRecording = GetPreferredPreviewSize(filter);
+			await session.Manager.StartVideoRecording(stream, CancellationToken.None).WaitAsync(CameraTimeout);
+			await WaitForRecordedVideoAsync(before);
+			var sizeDuringTheRecording = GetPreferredPreviewSize(filter);
+			session.Manager.StopCameraPreview();
+			await WaitForCameraClosedAsync(camera.DeviceId);
+			await session.Manager.StartCameraPreview(CancellationToken.None).WaitAsync(CameraTimeout);
+			var sizeAfterTheRestart = GetPreferredPreviewSize(filter);
+			await StopAndReadAsync(session, stream);
+
+			// Assert
+			AotSafeAssert.Equal((640, 480), sizeBeforeTheRecording);
+			AotSafeAssert.Equal((1280, 720), sizeDuringTheRecording);
+			AotSafeAssert.Equal((640, 480), sizeAfterTheRestart);
+		}, includeRecordAudio: true, createView: () => new CameraView { SelectedCamera = camera, ImageCaptureResolution = photoSize });
 	}
 
 	[Fact]

@@ -76,11 +76,18 @@ partial class CameraManager
 	readonly SemaphoreSlim cameraPreviewSemaphoreSlim = new(1, 1);
 
 	NativePlatformCameraPreviewView? previewView;
+	PreviewEffectAdapter? previewEffectAdapter;
+	CameraPreviewEffectFailureReporter? previewEffectFailureReporter;
+	(CameraPreviewEffectFailureReporter Reporter, System.Exception Failure)? pendingPreviewEffectFailure;
+
+	// Set while the toolkit switched the viewfinder to the Compatible mode in this session, so that the session end gives back the mode it found
+	NativePlatformCameraPreviewView.ImplementationMode? viewfinderModeToRestore;
 	IExecutorService? cameraExecutor;
 	IExecutorService? frameAnalysisExecutor;
 	PlatformCameraScenario? activeScenario;
 	UseCase? scenarioUseCase;
 	CameraScenarioFailureReporter? scenarioFailureReporter;
+	CameraScenario? claimedScenario;
 	IExecutorService? focusAndMeteringExecutor;
 	ProcessCameraProvider? processCameraProvider;
 	ImageCapture? imageCapture;
@@ -97,7 +104,10 @@ partial class CameraManager
 	Preview? cameraPreview;
 	ResolutionSelector? resolutionSelector;
 	ResolutionFilter? resolutionFilter;
+	ResolutionSelector? previewResolutionSelector;
+	PreviewResolutionFilter? previewResolutionFilter;
 	OrientationListener? orientationListener;
+	ScreenRotationListener? screenRotationListener;
 	ActivityResumedObserver? activityResumedObserver;
 	Java.IO.File? videoRecordingFile;
 	CameraConsumer? videoRecordingConsumer;
@@ -219,9 +229,22 @@ partial class CameraManager
 		resolutionFilter?.Dispose();
 		resolutionFilter = null;
 
+		previewResolutionSelector?.Dispose();
+		previewResolutionSelector = null;
+
+		previewResolutionFilter?.Dispose();
+		previewResolutionFilter = null;
+
 		orientationListener?.Disable();
 		orientationListener?.Dispose();
 		orientationListener = null;
+
+		if (screenRotationListener is not null)
+		{
+			GetDisplayManager()?.UnregisterDisplayListener(screenRotationListener);
+			screenRotationListener.Dispose();
+			screenRotationListener = null;
+		}
 
 		if (activityResumedObserver is not null && context is ILifecycleOwner lifecycleOwner)
 		{
@@ -234,6 +257,8 @@ partial class CameraManager
 		videoRecordingStream = null;
 	}
 
+	static bool DoesRemovingASurfaceViewPreviewCrash => OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(32);
+
 	// IN the future change the return type to be an alias
 	public NativePlatformCameraPreviewView CreatePlatformView()
 	{
@@ -243,8 +268,12 @@ partial class CameraManager
 			platformView.SetScaleType(NativePlatformCameraPreviewView.ScaleType.FitCenter);
 		}
 
-		// Android 8.0 and 8.1 can crash natively when a SurfaceView is removed while its position updates run on a render thread (AOSP 2cafd8b44d0b)
-		if (OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(28))
+		// A cropped picture is larger than the view, and MAUI's layouts let their children draw outside of their bounds
+		platformView.OutlineProvider = ViewOutlineProvider.Bounds;
+		platformView.ClipToOutline = true;
+
+		// Android 8.0 through 12 can crash natively when a SurfaceView is removed while its position updates run on a render thread; AOSP 2cafd8b44d0b fixed it in Android 12L
+		if (DoesRemovingASurfaceViewPreviewCrash)
 		{
 			platformView.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
 		}
@@ -287,6 +316,17 @@ partial class CameraManager
 		cameraControl?.SetZoomRatio(zoomLevel);
 	}
 
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		var scaleType = IsPreviewCropped
+			? NativePlatformCameraPreviewView.ScaleType.FillCenter
+			: NativePlatformCameraPreviewView.ScaleType.FitCenter;
+		if (scaleType is not null)
+		{
+			previewView?.SetScaleType(scaleType);
+		}
+	}
+
 	public async partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
 	{
 		if (resolutionFilter is not null)
@@ -309,16 +349,13 @@ partial class CameraManager
 			resolutionFilter.TargetSize = targetSize;
 		}
 
+		previewResolutionFilter ??= new PreviewResolutionFilter(resolutionFilter, cameraView);
+
 		resolutionSelector?.Dispose();
+		resolutionSelector = CreateResolutionSelector(resolutionFilter);
 
-		resolutionSelector = new ResolutionSelector.Builder()
-			.SetAllowedResolutionMode(ResolutionSelector.PreferHigherResolutionOverCaptureRate)?
-			.SetResolutionFilter(resolutionFilter)
-			?.Build() ?? throw new InvalidOperationException("Unable to Set Resolution Filter");
-
-		// `.SetResolutionFilter()` should never return null
-		// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
-		// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
+		previewResolutionSelector?.Dispose();
+		previewResolutionSelector = CreateResolutionSelector(previewResolutionFilter);
 
 		if (isInitialized && IsCapturePhotoSession)
 		{
@@ -327,6 +364,15 @@ partial class CameraManager
 			await RestartCameraPreview(token);
 		}
 	}
+
+	// `.SetResolutionFilter()` should never return null
+	// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
+	// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
+	static ResolutionSelector CreateResolutionSelector(IResolutionFilter filter) =>
+		new ResolutionSelector.Builder()
+			.SetAllowedResolutionMode(ResolutionSelector.PreferHigherResolutionOverCaptureRate)?
+			.SetResolutionFilter(filter)
+			?.Build() ?? throw new InvalidOperationException("Unable to Set Resolution Filter");
 
 	static int GetSurfaceRotation(int orientationDegrees) => orientationDegrees switch
 	{
@@ -345,6 +391,9 @@ partial class CameraManager
 		focusAndMeteringExecutor = Executors.NewSingleThreadExecutor() ?? throw new CameraException($"Unable to retrieve {nameof(IExecutorService)}");
 		orientationListener = new OrientationListener(OnOrientationChanged, context);
 		orientationListener.Enable();
+
+		screenRotationListener = new ScreenRotationListener(OnScreenChanged);
+		GetDisplayManager()?.RegisterDisplayListener(screenRotationListener, new Android.OS.Handler(Android.OS.Looper.MainLooper ?? throw new InvalidOperationException("Android has no main looper.")));
 
 		// Observed for the lifetime of the manager rather than only while a start waits for the camera permission: a lifecycle accepts
 		// observers only on the main thread, on which the platform view is created and disposed, while a start can fail on any thread
@@ -410,7 +459,7 @@ partial class CameraManager
 	void RebuildCameraPreview()
 	{
 		ArgumentNullException.ThrowIfNull(cameraExecutor);
-		ArgumentNullException.ThrowIfNull(resolutionSelector);
+		ArgumentNullException.ThrowIfNull(previewResolutionSelector);
 
 		if (cameraPreview is not null)
 		{
@@ -418,13 +467,13 @@ partial class CameraManager
 			cameraPreview.Dispose();
 		}
 		var previewBuilder = new Preview.Builder();
-		previewBuilder.SetResolutionSelector(resolutionSelector);
+		previewBuilder.SetResolutionSelector(previewResolutionSelector);
 		cameraPreview = previewBuilder.Build() ?? throw new InvalidOperationException("CameraX did not build the Preview.");
 		cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
 
 		if (targetRotation is int rotation)
 		{
-			cameraPreview.TargetRotation = rotation;
+			cameraPreview.TargetRotation = GetPreviewTargetRotation(rotation);
 		}
 	}
 
@@ -518,7 +567,18 @@ partial class CameraManager
 			return;
 		}
 
-		BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		try
+		{
+			BindSession(sessionMode ?? currentSessionMode, cameraSelector, selectedCamera);
+		}
+		catch
+		{
+			// A failed bind must not leave the viewfinder in the effect's TextureView mode until the next unbind
+			DetachPreviewEffect();
+			RestoreViewfinderMode();
+			DetachScenario();
+			throw;
+		}
 	}
 
 	void BindSession(CaptureSessionMode sessionMode, CameraSelector cameraSelector, CameraInfo selectedCamera)
@@ -528,17 +588,22 @@ partial class CameraManager
 			return;
 		}
 
+		previewResolutionFilter?.IsPhotoSession = sessionMode is CaptureSessionMode.Photo;
+
 		if (sessionMode is CaptureSessionMode.Video)
 		{
 			if (videoCapture is not null)
 			{
 				UnbindUseCases();
+				AttachPreviewEffect();
 				OnCameraBound(BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, videoCapture));
+				ReportPendingPreviewEffectFailure();
 			}
 			return;
 		}
 
 		UnbindUseCases();
+		AttachPreviewEffect();
 		var scenario = cameraView.Scenario;
 		CameraScenarioFailureReporter? attachFailureReporter = null;
 		System.Exception? attachFailure = null;
@@ -550,6 +615,8 @@ partial class CameraManager
 			scenarioFailureReporter = failureReporter;
 			try
 			{
+				scenario.ClaimFor(this);
+				claimedScenario = scenario;
 				frameAnalysisExecutor ??= Executors.NewSingleThreadExecutor()
 					?? throw new CameraException("Unable to create the frame analysis executor.");
 				var scenarioToAttach = scenario is FrameAnalysisCameraScenario processor
@@ -565,6 +632,7 @@ partial class CameraManager
 				var boundCamera = BindCamera(processCameraProvider, cameraSelector, cameraPreview, imageCapture, scenarioUseCase);
 				OnCameraBound(boundCamera);
 				scenarioToAttach.AttachToSession();
+				ReportPendingPreviewEffectFailure();
 				return;
 			}
 			catch (System.Exception exception)
@@ -583,6 +651,116 @@ partial class CameraManager
 		{
 			attachFailureReporter.ReportAttachFailure(attachFailure);
 		}
+
+		ReportPendingPreviewEffectFailure();
+	}
+
+	// Runs on the main thread, before the bind, so that the bind's surface request already uses the viewfinder mode that the effect needs
+	void AttachPreviewEffect()
+	{
+		pendingPreviewEffectFailure = null;
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		previewEffectFailureReporter = failureReporter;
+		try
+		{
+			if (!OperatingSystem.IsAndroidVersionAtLeast(31))
+			{
+				throw new PlatformNotSupportedException("Preview effects need Android 12 (API 31) or later.");
+			}
+
+			var viewfinder = previewView ?? throw new CameraException("The camera has no viewfinder.");
+			UseCompatibleViewfinder(viewfinder);
+			previewEffectAdapter = new PreviewEffectAdapter(viewfinder, previewEffect, failureReporter);
+		}
+		catch (System.Exception exception)
+		{
+			DetachPreviewEffect();
+			pendingPreviewEffectFailure = (failureReporter, exception);
+		}
+	}
+
+	// An ErrorOccurred handler can stop the preview, which must not be undone by the bind that this report follows
+	void ReportPendingPreviewEffectFailure()
+	{
+		var pending = pendingPreviewEffectFailure;
+		pendingPreviewEffectFailure = null;
+		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
+	}
+
+	void DetachPreviewEffect()
+	{
+		previewEffectFailureReporter?.StopReporting();
+		previewEffectFailureReporter = null;
+		if (OperatingSystem.IsAndroidVersionAtLeast(31))
+		{
+			previewEffectAdapter?.Dispose();
+		}
+
+		previewEffectAdapter = null;
+	}
+
+	void UseCompatibleViewfinder(NativePlatformCameraPreviewView viewfinder)
+	{
+		if (viewfinderModeToRestore is not null)
+		{
+			return;
+		}
+
+		var currentMode = viewfinder.GetImplementationMode() ?? throw new CameraException("Unable to determine the camera preview mode.");
+		if (currentMode == NativePlatformCameraPreviewView.ImplementationMode.Compatible)
+		{
+			return;
+		}
+
+		viewfinderModeToRestore = currentMode;
+		// A SurfaceView composes outside the view's RenderNode, so a RenderEffect would not see the camera pixels
+		viewfinder.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
+		if (targetRotation is int deviceRotation)
+		{
+			cameraPreview?.TargetRotation = GetPreviewTargetRotation(deviceRotation);
+		}
+	}
+
+	// A TextureView viewfinder turns the image by the Preview's target rotation, so it has to follow the screen:
+	// following the device would draw it sideways on a page that doesn't rotate. A SurfaceView viewfinder uses the screen's rotation by itself
+	int GetPreviewTargetRotation(int deviceRotation) =>
+		previewView is NativePlatformCameraPreviewView viewfinder
+		&& viewfinder.GetImplementationMode() == NativePlatformCameraPreviewView.ImplementationMode.Compatible
+		&& viewfinder.Display is Android.Views.Display screen
+			? (int)screen.Rotation
+			: deviceRotation;
+
+	void RestoreViewfinderMode()
+	{
+		if (viewfinderModeToRestore is NativePlatformCameraPreviewView.ImplementationMode modeToRestore)
+		{
+			viewfinderModeToRestore = null;
+			previewView?.SetImplementationMode(modeToRestore);
+		}
+	}
+
+	public partial void UpdatePreviewEffect()
+	{
+		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
+		{
+			return;
+		}
+
+		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
+		DetachPreviewEffect();
+		var wasModeSwitched = viewfinderModeToRestore is not null;
+		AttachPreviewEffect();
+		if (!wasModeSwitched && viewfinderModeToRestore is not null)
+		{
+			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
+		ReportPendingPreviewEffectFailure();
 	}
 
 	void DetachScenario()
@@ -610,6 +788,11 @@ partial class CameraManager
 			{
 				failureReporter?.ReportDetachFailure(exception);
 			}
+		}
+		finally
+		{
+			claimedScenario?.ReleaseClaim(this);
+			claimedScenario = null;
 		}
 	}
 
@@ -691,6 +874,8 @@ partial class CameraManager
 	{
 		UseCase[] useCases = [.. new UseCase?[] { cameraPreview, imageCapture, videoCapture }.OfType<UseCase>()];
 		processCameraProvider?.Unbind(useCases);
+		DetachPreviewEffect();
+		RestoreViewfinderMode();
 		DetachScenario();
 	}
 
@@ -885,7 +1070,7 @@ partial class CameraManager
 		isInitialized = false;
 	}
 
-	private partial void PlatformDisconnect()
+	private static partial void PlatformDisconnect()
 	{
 	}
 
@@ -1403,6 +1588,18 @@ partial class CameraManager
 		return provider.BindToLifecycle((ILifecycleOwner)context, cameraSelector, useCases);
 	}
 
+	Android.Hardware.Display.DisplayManager? GetDisplayManager() => context.GetSystemService(Context.DisplayService) as Android.Hardware.Display.DisplayManager;
+
+	// OrientationEventListener reports only turns of the device, and the screen often turns after its last report,
+	// so a TextureView viewfinder on a device lying still would keep the old screen rotation
+	void OnScreenChanged()
+	{
+		if (cameraPreview is Preview preview)
+		{
+			preview.TargetRotation = GetPreviewTargetRotation(targetRotation ?? preview.TargetRotation);
+		}
+	}
+
 	void OnOrientationChanged(int orientationDegrees)
 	{
 		var rotation = GetSurfaceRotation(orientationDegrees);
@@ -1410,7 +1607,7 @@ partial class CameraManager
 
 		imageCapture?.TargetRotation = rotation;
 		videoCapture?.TargetRotation = rotation;
-		cameraPreview?.TargetRotation = rotation;
+		cameraPreview?.TargetRotation = GetPreviewTargetRotation(rotation);
 		if (scenarioUseCase is ImageAnalysis analysis)
 		{
 			analysis.TargetRotation = rotation;
@@ -1548,6 +1745,50 @@ partial class CameraManager
 			return filteredList is null || filteredList.Count is 0
 				? supportedSizes ?? []
 				: filteredList;
+		}
+	}
+
+	// CameraX applies a resolution filter after its own aspect-ratio order: sorted by area alone, a 16:9 preview comes before a 4:3 one, and a 4:3 photo then
+	// contains sides that the preview never showed. Recordings are usually 16:9, so the preview of a video session keeps the order by area
+	sealed class PreviewResolutionFilter(ResolutionFilter photoResolutionFilter, ICameraView cameraView) : Object, IResolutionFilter
+	{
+		// Cameras round their sizes: 1920 x 1088 counts as 16:9, and 4208 x 3120 as 4:3
+		const double aspectRatioTolerance = 0.02;
+
+		public bool IsPhotoSession { get; set; } = true;
+
+		public IList<Android.Util.Size> Filter(IList<Android.Util.Size>? supportedSizes, int rotationDegrees)
+		{
+			var previewSizes = photoResolutionFilter.Filter(supportedSizes, rotationDegrees);
+
+			return IsPhotoSession && TryGetPhotoAspectRatio(out var photoAspectRatio)
+				? [.. previewSizes.OrderByDescending(size => Math.Abs((double)size.Width / size.Height / photoAspectRatio - 1) <= aspectRatioTolerance)]
+				: previewSizes;
+		}
+
+		bool TryGetPhotoAspectRatio(out double aspectRatio)
+		{
+			var target = photoResolutionFilter.TargetSize;
+			var photoSize = (cameraView.SelectedCamera?.SupportedResolutions ?? [])
+				.Where(size => size.Width <= target.Width && size.Height <= target.Height)
+				.OrderByDescending(static size => size.Width * size.Height)
+				.FirstOrDefault();
+
+			aspectRatio = photoSize.IsZero ? 0 : photoSize.Width / photoSize.Height;
+			return !photoSize.IsZero;
+		}
+	}
+
+	sealed class ScreenRotationListener(Action handleScreenChange) : Object, Android.Hardware.Display.DisplayManager.IDisplayListener
+	{
+		public void OnDisplayAdded(int displayId)
+		{
+		}
+
+		public void OnDisplayChanged(int displayId) => handleScreenChange();
+
+		public void OnDisplayRemoved(int displayId)
+		{
 		}
 	}
 

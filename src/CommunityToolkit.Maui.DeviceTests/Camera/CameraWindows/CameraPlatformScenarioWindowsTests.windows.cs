@@ -50,6 +50,22 @@ public class CameraPlatformScenarioWindowsTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task ScenarioThatAnotherViewHasAttachedIsReportedAndKeepsItsSession()
+	{
+		var scenario = new MediaCaptureScenario();
+		scenario.ClaimFor(new object());
+		scenario.AttachToSession();
+
+		await RunWithScenarioAsync(scenario, (manager, _, _) =>
+		{
+			Assert.IsType<CameraScenarioException>(Assert.Single(scenario.ReportedErrors));
+			manager.StopCameraPreview();
+			AssertCalls(scenario, "attached");
+			return Task.CompletedTask;
+		});
+	}
+
 	static void AssertCalls(MediaCaptureScenario scenario, params string[] expectedCalls) => Assert.Equal(expectedCalls, scenario.Calls);
 
 	async Task RunWithScenarioAsync(MediaCaptureScenario scenario, Func<CameraManager, CameraView, CancellationToken, Task> verify)

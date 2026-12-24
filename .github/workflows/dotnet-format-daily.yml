@@ -27,11 +27,17 @@ jobs:
       - name: Load shared environment variables
         uses: ./.github/actions/load-shared-env
 
-      - name: Install .NET SDK v${{ env.LATEST_NET_VERSION }}
+      - name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+        id: sdk-band
+        uses: ./.github/actions/pin-dotnet-sdk-band
+        with:
+          workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+      - name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: ${{ env.LATEST_NET_VERSION }}
-          dotnet-quality: 'ga'
+          dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+          dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -39,9 +45,7 @@ jobs:
           java-version: '21'
 
       - name: Install .NET MAUI Workload
-        run: |
-          dotnet workload install maui
-          dotnet workload update
+        run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
       - name: Build solution
         run: dotnet build samples/CommunityToolkit.Maui.Sample.slnx
@@ -49,6 +53,10 @@ jobs:
       - name: Run dotnet format
         shell: pwsh
         run: ./eng/format.ps1
+
+      # create-pull-request commits every changed file, and the SDK band pin is for this run only.
+      - name: Undo the CI-only global.json edit
+        run: git checkout -- global.json
 
       # Explicit: create-pull-request's default author is github.actor, which for a schedule is whoever last edited the cron.
       - name: Read the token owner's commit identity
@@ -62,7 +70,7 @@ jobs:
 
       - name: Create Pull Request
         id: create-pull-request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
         with:
           # Not GITHUB_TOKEN: its pull requests start no CI until a maintainer approves the runs, and GitHub Actions can't approve its own pull request.
           token: ${{ secrets.ENSURE_CI_ALWAYS_TESTS_LATEST_OPERATING_SYSTEMS_TOKEN }}

@@ -18,6 +18,14 @@ public partial class CameraView : View, ICameraView, IDisposable
 	public static readonly BindableProperty ScenarioProperty =
 		BindableProperty.Create(nameof(Scenario), typeof(CameraScenario), typeof(CameraView), propertyChanged: OnScenarioPropertyChanged);
 
+	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PreviewEffect"/> property.</summary>
+	public static readonly BindableProperty PreviewEffectProperty =
+		BindableProperty.Create(nameof(PreviewEffect), typeof(CameraPreviewEffect), typeof(CameraView), propertyChanged: OnPreviewEffectPropertyChanged);
+
+	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PreviewAspect"/> property.</summary>
+	public static readonly BindableProperty PreviewAspectProperty =
+		BindableProperty.Create(nameof(PreviewAspect), typeof(Aspect), typeof(CameraView), CameraViewDefaults.PreviewAspect);
+
 	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PhotoEffect"/> property.</summary>
 	public static readonly BindableProperty PhotoEffectProperty =
 		BindableProperty.Create(nameof(PhotoEffect), typeof(CameraPhotoEffect), typeof(CameraView), propertyChanged: OnPhotoEffectPropertyChanged);
@@ -155,12 +163,16 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// connection reported, and the failures of <see cref="StartCameraPreviewCommand"/> and <see cref="StopCameraPreviewCommand"/>, which
 	/// let no exception escape. A start that <see cref="StopCameraPreview"/> cancels before the preview started is not a failure and is not
 	/// reported.
+	/// On Android, it also reports a failure to switch the camera back to taking photos at the end of <see cref="StopVideoRecording(CancellationToken)"/>,
+	/// whether or not the video could be saved.
 	/// It also reports an exception that a <see cref="MediaCaptureFailed"/> handler throws, with the exception of the handler. An exception that an
 	/// <see cref="ErrorOccurred"/> handler throws while it reports that is written to <see cref="System.Diagnostics.Trace"/> and ignored; handlers that
 	/// subscribed after the one that threw are not called for that report.
 	/// It also reports a <see cref="CameraScenarioException"/> when the <see cref="Scenario"/> fails: when it can't be attached to the camera
 	/// (once per failed start), when its <c>OnAttached</c> or <c>OnDetached</c> method throws, and, once per preview session, when its frames can't be read or
 	/// <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> throws. Those reports are raised on the main thread.
+	/// It reports a <see cref="CameraPreviewEffectException"/> when <see cref="PreviewEffect"/> can't be shown (each time a preview session starts with it,
+	/// and when you set it while the preview runs), and once per preview session when one of the effect's methods throws. Those reports are raised on the main thread.
 	/// </remarks>
 	public event EventHandler<ErrorOccurredEventArgs> ErrorOccurred
 	{
@@ -234,7 +246,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// applies the next time a session starts: at the next preview start or camera switch; on Android, also when the capture resolution or
 	/// the extension mode changes or a video recording starts or stops; on iOS 15, also when a recording that paused frame analysis stops. To apply it now, call <see cref="StopCameraPreview"/> and then
 	/// <see cref="StartCameraPreview(CancellationToken)"/>.</para>
-	/// <para>To change still photos, use <see cref="PhotoEffect"/>. Both can be set at the same time.</para>
+	/// <para>To change still photos, use <see cref="PhotoEffect"/>. To change what the viewfinder shows, use <see cref="PreviewEffect"/>. All three can be set at the same time.</para>
 	/// <para>Some cameras or modes can't run a scenario. The preview then runs without it, and <see cref="ErrorOccurred"/> reports why.
 	/// On Android, while the app hasn't called <c>SetExtensionMode</c>, a session that runs the scenario binds without the default Auto extension
 	/// when that extension can't run the scenario. A mode that the app sets with <c>SetExtensionMode</c> is kept even when it can't run the scenario:
@@ -245,6 +257,50 @@ public partial class CameraView : View, ICameraView, IDisposable
 	{
 		get => (CameraScenario?)GetValue(ScenarioProperty);
 		set => SetValue(ScenarioProperty, value);
+	}
+
+	/// <summary>
+	/// Gets or sets the effect that changes what the live preview (the viewfinder) shows, for example a grayscale filter.
+	/// The default is <see langword="null"/>: the preview shows the camera unchanged. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// <para>A change applies at once, also while the preview runs, without restarting the camera or the <see cref="Scenario"/>.
+	/// On Android, setting the first effect while the preview runs switches the viewfinder to a <c>TextureView</c>, which makes the preview blink once. After you set
+	/// <see langword="null"/>, it stays a <c>TextureView</c> until the session ends, so turning an effect off and on again doesn't blink.</para>
+	/// <para>It works next to <see cref="Scenario"/> and <see cref="PhotoEffect"/>: a view can scan barcodes, show a filtered preview and change photos at the same time.
+	/// The effect changes neither the frames that the scenario analyzes nor photos and videos.</para>
+	/// <para>It needs Android 12 (API 31) or later, iOS or Mac Catalyst. Where it can't run, the preview runs without it and <see cref="ErrorOccurred"/>
+	/// reports a <see cref="CameraPreviewEffectException"/>. It stays on while a video records, except on iOS 15, where it pauses until the recording ends.
+	/// On iOS and Mac Catalyst, an effect that you turn on during a recording starts when the recording ends, unless <see cref="Scenario"/> is a <see cref="FrameAnalysisCameraScenario"/>. Turning it off or swapping it for another effect applies at once.</para>
+	/// <para>It inherits this view's <see cref="BindableObject.BindingContext"/>. Set it on the main thread, like the other properties of a view.</para>
+	/// </remarks>
+	public CameraPreviewEffect? PreviewEffect
+	{
+		get => (CameraPreviewEffect?)GetValue(PreviewEffectProperty);
+		set => SetValue(PreviewEffectProperty, value);
+	}
+
+	/// <summary>
+	/// Gets or sets how the live preview (the viewfinder) fits this view when the camera picture has another shape: <see cref="Aspect.AspectFit"/> shows the
+	/// whole picture with bars next to it, and <see cref="Aspect.AspectFill"/> fills the view and cuts off the edges that don't fit.
+	/// The default is <see cref="Aspect.AspectFit"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// <para>It changes only the preview, not photos, videos or the frames that <see cref="Scenario"/> analyzes: with <see cref="Aspect.AspectFill"/>, a photo
+	/// contains more than the preview shows. A change applies at once, also while the preview runs, without restarting the camera.</para>
+	/// <para>The preview is never stretched out of shape, because Android can't do that: <see cref="Aspect.Fill"/> works like <see cref="Aspect.AspectFill"/>,
+	/// and <see cref="Aspect.Center"/> works like <see cref="Aspect.AspectFit"/>.</para>
+	/// <para>On Android, iOS and Mac Catalyst the bars are black, or have this view's <see cref="VisualElement.BackgroundColor"/> when you set it. While a
+	/// <see cref="PreviewEffect"/> runs on iOS or Mac Catalyst, a transparent or gradient background shows as black bars.</para>
+	/// <para>On Windows, some cameras use different shapes for the preview and for photos. A photo can then contain more than the preview shows, also with
+	/// <see cref="Aspect.AspectFit"/>.</para>
+	/// <para>Scaling that your app sets on the native preview itself, for example in its own <c>CameraViewHandler</c> or in <c>CameraViewHandler.PlatformViewFactory</c>,
+	/// stays until you set this property.</para>
+	/// </remarks>
+	public Aspect PreviewAspect
+	{
+		get => (Aspect)GetValue(PreviewAspectProperty);
+		set => SetValue(PreviewAspectProperty, value);
 	}
 
 	/// <summary>
@@ -601,11 +657,15 @@ public partial class CameraView : View, ICameraView, IDisposable
 	}
 
 	// Frame failures arrive on the analysis thread, attach and detach failures on the main thread
-	void ICameraView.ReportScenarioFailure(CameraScenarioException exception)
+	void ICameraView.ReportScenarioFailure(CameraScenarioException exception) => ReportFailureOnMainThread(exception, "a scenario failure");
+
+	void ICameraView.ReportPreviewEffectFailure(CameraPreviewEffectException exception) => ReportFailureOnMainThread(exception, "a preview effect failure");
+
+	void ReportFailureOnMainThread(CameraException exception, string failureDescription)
 	{
 		if (!Dispatcher.IsDispatchRequired)
 		{
-			RaiseScenarioFailure(exception);
+			RaiseFailure(exception, failureDescription);
 			return;
 		}
 
@@ -614,13 +674,13 @@ public partial class CameraView : View, ICameraView, IDisposable
 			// The ErrorOccurred docs promise no reports after the handler disconnected
 			if (base.Handler is not null)
 			{
-				RaiseScenarioFailure(exception);
+				RaiseFailure(exception, failureDescription);
 			}
 		});
 	}
 
 	// Nothing awaits a dispatched report, so an exception that escaped a handler would end the app
-	void RaiseScenarioFailure(CameraScenarioException exception)
+	void RaiseFailure(CameraException exception, string failureDescription)
 	{
 		try
 		{
@@ -628,7 +688,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 		catch (Exception handlerException)
 		{
-			System.Diagnostics.Trace.TraceError($"{nameof(CameraView)}: an {nameof(ErrorOccurred)} handler threw while reporting a scenario failure: {GetHandlerException(handlerException)}");
+			System.Diagnostics.Trace.TraceError($"{nameof(CameraView)}: an {nameof(ErrorOccurred)} handler threw while reporting {failureDescription}: {GetHandlerException(handlerException)}");
 		}
 	}
 
@@ -646,6 +706,11 @@ public partial class CameraView : View, ICameraView, IDisposable
 		if (Scenario is CameraScenario scenario)
 		{
 			SetInheritedBindingContext(scenario, BindingContext);
+		}
+
+		if (PreviewEffect is CameraPreviewEffect previewEffect)
+		{
+			SetInheritedBindingContext(previewEffect, BindingContext);
 		}
 
 		if (PhotoEffect is CameraPhotoEffect photoEffect)
@@ -666,6 +731,19 @@ public partial class CameraView : View, ICameraView, IDisposable
 		if (newValue is CameraScenario scenario)
 		{
 			SetInheritedBindingContext(scenario, bindable.BindingContext);
+		}
+	}
+
+	static void OnPreviewEffectPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		if (oldValue is CameraPreviewEffect previous)
+		{
+			SetInheritedBindingContext(previous, null);
+		}
+
+		if (newValue is CameraPreviewEffect previewEffect)
+		{
+			SetInheritedBindingContext(previewEffect, bindable.BindingContext);
 		}
 	}
 
@@ -797,7 +875,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
 		// Capture the lifetime before queuing: an old request must not run on a newly attached handler.
-		var handlerToken = (base.Handler as CameraViewHandler)?.PhotoCaptureLifetimeToken ?? default;
+		var handlerToken = (base.Handler as CameraViewHandler)?.HandlerLifetimeToken ?? default;
 		using var linkedSource = handlerToken.CanBeCanceled && token.CanBeCanceled
 			? CancellationTokenSource.CreateLinkedTokenSource(token, handlerToken)
 			: null;

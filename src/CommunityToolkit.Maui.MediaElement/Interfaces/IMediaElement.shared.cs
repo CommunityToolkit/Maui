@@ -15,9 +15,26 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	event EventHandler<MediaStateChangedEventArgs> StateChanged;
 
 	/// <summary>
-	/// Occurs when the <see cref="Position"/> changes;
+	/// Occurs when <see cref="Position"/> changes.
 	/// </summary>
+	/// <remarks>
+	/// Usually raised several times a second while the media plays, and when the position jumps (a seek, <see cref="Stop"/>, a new <see cref="Source"/>).
+	/// How often depends on the platform and on <see cref="Speed"/>: use it to show progress, not to measure time.
+	/// </remarks>
 	event EventHandler<MediaPositionChangedEventArgs> PositionChanged;
+
+	/// <summary>
+	/// Occurs when the video enters or leaves full screen or picture-in-picture.
+	/// </summary>
+	/// <remarks>
+	/// It is raised on the UI thread, once <see cref="FullScreenState"/> has the new value, and once per move: from full screen to
+	/// picture-in-picture it is raised once, with no <see cref="MediaElementScreenState.Default"/> in between. Moves between the page and
+	/// picture-in-picture raise it too: to react only when full screen ends, check that
+	/// <see cref="FullScreenStateChangedEventArgs.PreviousState"/> is <see cref="MediaElementScreenState.FullScreen"/>. It is also raised, with
+	/// <see cref="FullScreenStateChangedEventArgs.NewState"/> set to <see cref="MediaElementScreenState.Default"/>, while the handler of a media
+	/// element that is shown full screen or in picture-in-picture disconnects. See <see cref="FullScreenState"/> for when each platform changes it.
+	/// </remarks>
+	event EventHandler<FullScreenStateChangedEventArgs> FullScreenStateChanged;
 
 	/// <summary>
 	/// Gets the media aspect ratio.
@@ -29,6 +46,48 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
 	MediaElementState CurrentState { get; }
+
+	/// <summary>
+	/// Gets where the video is shown: in its place on the page (<see cref="MediaElementScreenState.Default"/>), full screen
+	/// (<see cref="MediaElementScreenState.FullScreen"/>), or in picture-in-picture (<see cref="MediaElementScreenState.PictureInPicture"/>). The user
+	/// enters full screen and picture-in-picture from the platform's playback controls, which are shown only while
+	/// <see cref="MediaElement.ShouldShowPlaybackControls"/> is <see langword="true"/> (the default is <see langword="false"/>).
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// Compare it with <see cref="MediaElementScreenState.FullScreen"/> and <see cref="MediaElementScreenState.PictureInPicture"/>, and not with
+	/// <see cref="MediaElementScreenState.Default"/>: another value can be added later. While picture-in-picture shows, it is
+	/// <see cref="MediaElementScreenState.PictureInPicture"/>, also where the platform still counts the video as full screen.
+	/// </para>
+	/// <para>
+	/// An app can't set this property, and MediaElement has no method that enters or leaves full screen or picture-in-picture. To react to a
+	/// change, bind to this property or handle <see cref="FullScreenStateChanged"/>. See <see cref="ShouldAllowPictureInPicture"/> for how
+	/// picture-in-picture starts and ends on each platform.
+	/// </para>
+	/// <para>
+	/// Only the media element's own full screen counts: on Android, the video covers the app's window and the status and navigation bars are
+	/// hidden; on Windows, the media element is shown in a full-screen popup over the window; on iOS and Mac Catalyst, AVKit shows its
+	/// full-screen player. A window that is full screen on its own, for example through its AppWindow presenter on Windows or the green button
+	/// on Mac Catalyst, leaves it <see cref="MediaElementScreenState.Default"/>.
+	/// </para>
+	/// <para>
+	/// On Android and Windows it changes as soon as the media element has moved into or out of full screen. On iOS and Mac Catalyst it changes
+	/// once AVKit's full-screen animation has ended, and not when the user cancels it, for example a swipe down released early. On Android, full
+	/// screen also ends when the media element leaves its window, for example when its page is closed.
+	/// </para>
+	/// <para>
+	/// Picture-in-picture changes it once picture-in-picture has started or ended, never when the user only asks for it: a start that the platform
+	/// refuses or that fails changes nothing. Only the media element's own picture-in-picture counts: a window that the app itself put in
+	/// picture-in-picture or in compact overlay leaves it where it was. The one exception is Android, while the video is full screen and
+	/// <see cref="ShouldAllowPictureInPicture"/> is <see langword="true"/>: the window then shows only that video, so it changes to
+	/// <see cref="MediaElementScreenState.PictureInPicture"/>, also when the app started picture-in-picture itself.
+	/// </para>
+	/// <para>
+	/// It is <see cref="MediaElementScreenState.Default"/> while the media element has no handler. If the handler disconnects while the media
+	/// element is shown full screen or in picture-in-picture, it changes to <see cref="MediaElementScreenState.Default"/> during the disconnect.
+	/// </para>
+	/// </remarks>
+	MediaElementScreenState FullScreenState { get; }
 
 	/// <summary>
 	/// Gets the height (in pixels) of the loaded media in pixels.
@@ -43,8 +102,9 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	int MediaWidth { get; internal set; }
 
 	/// <summary>
-	/// The current position of the playing media.
+	/// The current position of the playing media, as a time from its start.
 	/// </summary>
+	/// <remarks><see cref="PositionChanged"/> reports each change, and says how often to expect one.</remarks>
 	TimeSpan Position { get; internal set; }
 
 	/// <summary>
@@ -56,6 +116,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Gets or sets whether the media should start playing as soon as it's loaded.
 	/// </summary>
+	/// <remarks>When this is <see langword="false"/>, a new <see cref="Source"/> does not start by itself, even when it replaces media that is playing. Call <see cref="Play"/> after you set the <see cref="Source"/>.</remarks>
 	bool ShouldAutoPlay { get; set; }
 
 	/// <summary>
@@ -80,6 +141,48 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	bool ShouldShowPlaybackControls { get; set; }
 
 	/// <summary>
+	/// Gets or sets whether the user can play the video in picture-in-picture. The default is <see langword="true"/>.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// The user starts picture-in-picture with the picture-in-picture button of the playback controls: AVKit's own button on iOS and Mac
+	/// Catalyst, a button next to the full-screen button on Android and Windows. On iOS and Android it also starts when the user leaves the app
+	/// while the video plays full screen, except on Android while the media element is on a modal page or in a Popup or Popover. Both ways need
+	/// <see cref="ShouldShowPlaybackControls"/> set to <see langword="true"/>. On Android and Windows the button shows only for media with a video
+	/// (<see cref="MediaWidth"/> and <see cref="MediaHeight"/> above 0). On Android it also hides while the user has turned picture-in-picture off
+	/// for the app in the device's settings.
+	/// </para>
+	/// <para>
+	/// Apps need setup: on Android, <c>SupportsPictureInPicture = true</c> on the <c>[Activity]</c> attribute of MainActivity, whose
+	/// <c>ConfigurationChanges</c> must include <c>ScreenSize</c>, <c>SmallestScreenSize</c>, <c>ScreenLayout</c> and <c>Orientation</c>, as in the
+	/// .NET MAUI template; on iOS and Mac Catalyst, the <c>audio</c> background mode. Without it, picture-in-picture isn't available and
+	/// <see cref="FullScreenState"/> never becomes <see cref="MediaElementScreenState.PictureInPicture"/>. On Windows the app's whole window becomes
+	/// the picture-in-picture window.
+	/// </para>
+	/// <para>
+	/// On Android and Windows, leaving picture-in-picture puts the video back where it was (on the page or full screen), and closing the
+	/// picture-in-picture window pauses the video and puts it back on the page. On Windows, the window's close button does that while
+	/// picture-in-picture shows, and doesn't close the window.
+	/// </para>
+	/// <para>
+	/// On iOS and Mac Catalyst, AVKit decides what happens when picture-in-picture ends. Normally, the video goes back on the page, also when it was
+	/// full screen before. It pauses when the user closes the picture-in-picture window, and plays on when the user returns it to the app with the
+	/// window's button. On iOS, it pauses in both cases while another page hides its page. The user can open another page of the app while
+	/// picture-in-picture shows, and the media element doesn't navigate back to its page when picture-in-picture ends.
+	/// </para>
+	/// <para>
+	/// Setting it to <see langword="false"/> hides the button and stops the automatic start, but doesn't end a picture-in-picture that is already
+	/// showing: on Windows the button stays while picture-in-picture shows, so that the user can leave it.
+	/// </para>
+	/// <para>
+	/// On Android, the media element sets the aspect ratio, the source rectangle and the automatic start of the activity's picture-in-picture, and
+	/// turns the automatic start off when full-screen playback ends, also when the app had turned it on. An app with its own picture-in-picture code
+	/// sets this property to <see langword="false"/> on Android only, so that its iOS users keep picture-in-picture.
+	/// </para>
+	/// </remarks>
+	bool ShouldAllowPictureInPicture { get; set; }
+
+	/// <summary>
 	/// Gets or sets the source of the media to play.
 	/// </summary>
 	/// <remarks>
@@ -99,6 +202,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// these exceptions is reported through MediaFailed, without setting <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/> (see
 	/// <see cref="MediaFailed(MediaFailedEventArgs)"/>). The events that the player raises afterwards, for example MediaOpened once the media is
 	/// ready to play, are not part of the change.
+	/// </para>
+	/// <para>
+	/// On Android, when the system refuses to start the foreground service of the media notification (see
+	/// <see cref="MediaElement.IsAndroidForegroundServiceEnabled"/>) while a source is applied, for example on Android 12 and later while the app is
+	/// in the background, the change reports it like an exception of an event handler: once through <see cref="MediaFailed(MediaFailedEventArgs)"/>,
+	/// without setting <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/>. The media plays without the notification, and the next
+	/// change of the source tries to start the service again.
 	/// </para>
 	/// </remarks>
 	MediaSource? Source { get; set; }
@@ -126,9 +236,11 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	string MetadataArtist { get; set; }
 
-	/// <summary>
-	/// Gets or sets the artwork Image Url.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtworkSource"/>
+	MediaSource? MetadataArtworkSource { get; set; }
+
+	/// <inheritdoc cref="MediaElement.MetadataArtworkUrl"/>
+	[Obsolete(MetadataArtworkResolver.MetadataArtworkUrlObsoleteMessage)]
 	string MetadataArtworkUrl { get; set; }
 
 	/// <summary>
@@ -151,6 +263,11 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// stays applied and <see cref="CurrentState"/> is not set to <see cref="MediaElementState.Failed"/>. An exception that a MediaFailed handler throws
 	/// while such an exception is reported is only logged.
 	/// </para>
+	/// <para>
+	/// On Android it is raised the same way when the system refuses to start the foreground service of the media notification while a source is
+	/// applied, for example on Android 12 and later while the app is in the background (see <see cref="Source"/>). The media plays without the
+	/// notification.
+	/// </para>
 	/// </remarks>
 	void MediaFailed(MediaFailedEventArgs args);
 
@@ -164,9 +281,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// Android, iOS and Mac Catalyst it is logged, and the media stays open.
 	/// </para>
 	/// <para>
-	/// On Android, media that failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
+	/// On Android, <see cref="CurrentState"/>, <see cref="Duration"/> and <see cref="Position"/> are already set when it is raised. Media that
+	/// failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
 	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it, except while CurrentState is still
-	/// Opening (the image of MetadataArtworkUrl downloads): the media then opens once the download ends.
+	/// Opening (its artwork, <see cref="MetadataArtworkSource"/>, is still loading): the media then opens once the artwork has loaded or failed to load.
 	/// </para>
 	/// </remarks>
 	void MediaOpened();
@@ -179,7 +297,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Starts playing the loaded media.
 	/// </summary>
-	/// <remarks>Media that has played to its end starts again from its start.</remarks>
+	/// <remarks>On Android, iOS and Mac Catalyst, media that has played to its end starts again from its start.</remarks>
 	void Play();
 
 	/// <summary>
@@ -225,6 +343,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <param name="newState">The new state the <see cref="MediaElement"/> transitioned to.</param>
 	internal void CurrentStateChanged(MediaElementState newState);
+
+	/// <summary>
+	/// Sets <see cref="FullScreenState"/> to what the platform view reports. <see cref="FullScreenStateChanged"/> is raised only when the value
+	/// changes.
+	/// </summary>
+	/// <param name="newState">The screen state the platform view is now in.</param>
+	internal void ReportFullScreenState(MediaElementScreenState newState);
 
 	/// <summary>
 	/// Runs the platform's update for a change of <see cref="Source"/>, catching the exceptions of the event handlers that it raises (see

@@ -1759,7 +1759,7 @@ public partial class DrawingViewHandlerTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	DrawingView CreateDrawingView() => new() { WidthRequest = DrawingViewTestPlatform.DefaultWidth, HeightRequest = DrawingViewTestPlatform.DefaultHeight };
+	static DrawingView CreateDrawingView() => new() { WidthRequest = DrawingViewTestPlatform.DefaultWidth, HeightRequest = DrawingViewTestPlatform.DefaultHeight };
 
 	static DrawingLine CreateLine(Color color, float width, params (float X, float Y)[] points) => new()
 	{

@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using System.Reflection;
 using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
@@ -382,6 +383,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ClearingTheSourceEmptiesThePlayerAndResetsDurationAndState()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -391,12 +393,136 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
 			Assert.Equal(1, player.MediaItemCount);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(1));
 
+			// Act
 			mediaElement.Source = null;
 
+			// Assert
 			Assert.Equal(0, player.MediaItemCount);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
+		});
+	}
+
+	[Fact]
+	public async Task SourceAfterPlayWithoutASourceWaitsForPlay()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Source = null;
+
+			// Act
+			mediaElement.Play();
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+			Assert.False(GetPlayer(mediaElement).PlayWhenReady);
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceThatReplacesPlayingMediaStartsOnlyWithShouldAutoPlay(bool shouldAutoPlay)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = shouldAutoPlay;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Play();
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+
+			// Assert
+			await WaitUntilAsync(() => recorder.OpenedCount is 2, "The new source never opened.");
+			Assert.Equal(shouldAutoPlay, GetPlayer(mediaElement).PlayWhenReady);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
+	[Fact]
+	public async Task PlayRightAfterASourceReplacesPlayingMediaStartsIt()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			mediaElement.Play();
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(toneAsset);
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilAsync(() => recorder.OpenedCount is 2, "The new source never opened.");
+			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
+			Assert.Empty(recorder.FailureMessages);
+		});
+	}
+
+	// The manager ignores the position of an emptied player, so only its own reset takes the position back to the start, also when Media3 holds back
+	// the callbacks of a change that a listener callback makes.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ClearingTheSourceFromAMediaEndedHandlerResetsDurationAndPosition(bool isClearedByASourceWithoutData)
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(shortToneAsset));
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilLoadedAsync(mediaElement, recorder);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(0.4));
+			var positionWhenEndedSource = new TaskCompletionSource<TimeSpan>(TaskCreationOptions.RunContinuationsAsynchronously);
+			mediaElement.MediaEnded += (_, _) =>
+			{
+				var positionWhenEnded = mediaElement.Position;
+				mediaElement.Source = isClearedByASourceWithoutData ? new UriMediaSource() : null;
+				positionWhenEndedSource.TrySetResult(positionWhenEnded);
+			};
+
+			// Act
+			mediaElement.Play();
+			var positionWhenEnded = await positionWhenEndedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+
+			// Assert
+			Assert.True(positionWhenEnded > TimeSpan.Zero, "Precondition: the media ended at position zero.");
+			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 		});
 	}
 
@@ -518,6 +644,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[InlineData(EmptySourceKind.StreamWithoutStream)]
 	public async Task SourceWithoutDataAfterAValidSourceEmptiesThePlayer(EmptySourceKind kind)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.Source = MediaSource.FromResource(toneAsset));
 		using var recorder = new MediaElementRecorder(mediaElement);
@@ -526,12 +653,16 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 			var player = GetPlayer(mediaElement);
+			await mediaElement.SeekTo(TimeSpan.FromSeconds(1));
 
+			// Act
 			mediaElement.Source = CreateEmptySource(kind);
 
+			// Assert
 			Assert.Equal(0, player.MediaItemCount);
 			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 			Assert.Equal(MediaElementState.None, mediaElement.CurrentState);
 			Assert.Equal(0, recorder.EndedCount);
 			Assert.Empty(recorder.FailureMessages);
@@ -617,6 +748,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ChangingTheSourceWhilePreviousArtworkDownloadsKeepsTheNewSource()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		var heldArtworkResponse = server.HoldResponses("/art.png");
@@ -630,18 +762,24 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the first source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the first source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.Equal(0, recorder.OpenedCount);
 
+			// Act
 			// The second source has no artwork, so it loads at once.
 			mediaElement.MetadataArtworkUrl = string.Empty;
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
 			await WaitUntilLoadedAsync(mediaElement, recorder);
+
+			// Assert
 			Assert.EndsWith(shortToneAsset, GetPlayer(mediaElement).CurrentMediaItem!.MediaId);
 
+			// Act
 			heldArtworkResponse.SetResult();
 			await AssertHelpers.Wait(() => recorder.OpenedCount >= 2, timeout: 3000);
 
+			// Assert
 			Assert.EndsWith(shortToneAsset, GetPlayer(mediaElement).CurrentMediaItem!.MediaId);
 			Assert.Equal(1, recorder.OpenedCount);
 		});
@@ -652,6 +790,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task PreviousMediaStopsWhileTheNewSourceLoadsAndPlayWaitsForTheNewSource()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		SetupProbeBuilder();
@@ -668,22 +807,30 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			await WaitUntilAsync(() => player.IsPlaying, "The first source never played.");
 			var heldArtworkResponse = server.HoldResponses("/art.png");
 
+			// Act
 			mediaElement.ShouldAutoPlay = false;
 			mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the new source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the new source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 
+			// Assert
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 			Assert.False(player.IsPlaying, $"The previous media still plays while the new source loads: {player.CurrentMediaItem?.MediaId}");
 			Assert.Equal(0, player.MediaItemCount);
 
+			// Act
 			mediaElement.Play();
+
+			// Assert
 			Assert.False(player.IsPlaying, $"Play() started the previous media again: {player.CurrentMediaItem?.MediaId}");
 			Assert.Equal(0, recorder.EndedCount);
 
+			// Act
 			heldArtworkResponse.SetResult();
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 
+			// Assert
 			Assert.EndsWith(shortToneAsset, player.CurrentMediaItem!.MediaId);
 			Assert.Empty(recorder.FailureMessages);
 		});
@@ -694,6 +841,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ChangingTheStreamSourceWhilePreviousArtworkDownloadsKeepsTheDataSourceOfTheNewStream()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		var tone = await ReadAssetAsync(toneAsset);
 		var shortTone = new MemoryStream(await ReadAssetAsync(shortToneAsset));
@@ -709,8 +857,10 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async handler =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the first source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the first source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 
+			// Act
 			mediaElement.MetadataArtworkUrl = string.Empty;
 			mediaElement.Source = MediaSource.FromStream(shortTone);
 			await WaitUntilLoadedAsync(mediaElement, recorder);
@@ -718,6 +868,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			heldArtworkResponse.SetResult();
 			await AssertHelpers.Wait(() => recorder.OpenedCount >= 2, timeout: 3000);
 
+			// Assert
 			var factory = GetStreamDataSourceFactory(handler.Manager!);
 			Assert.NotNull(factory);
 			Assert.NotEqual(IntPtr.Zero, factory.Handle);
@@ -733,6 +884,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task SourceSetWhileOpeningIsRaisedDuringTheInitialMappingCannotReplaceALaterSource()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		var heldArtworkResponse = server.HoldResponses("/art.png");
@@ -758,16 +910,18 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => isSourceReplaced && server.HasRequest("HEAD", "/art.png"), "The source set while Opening was raised never requested its artwork.");
+			await WaitUntilAsync(() => isSourceReplaced && server.HasRequest("GET", "/art.png"), "The source set while Opening was raised never requested its artwork.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 
+			// Act
 			// The latest source has no artwork, so it loads at once.
 			mediaElement.MetadataArtworkUrl = string.Empty;
 			mediaElement.Source = MediaSource.FromResource(toneAsset);
 			await WaitUntilAsync(() => GetPlayer(mediaElement).CurrentMediaItem?.MediaId?.EndsWith(toneAsset, StringComparison.Ordinal) == true, "The latest source was never loaded.");
-
 			heldArtworkResponse.SetResult();
 			await AssertHelpers.Wait(() => GetPlayer(mediaElement).CurrentMediaItem?.MediaId?.EndsWith(toneAsset, StringComparison.Ordinal) != true, timeout: 3000);
 
+			// Assert
 			Assert.EndsWith(toneAsset, GetPlayer(mediaElement).CurrentMediaItem!.MediaId);
 		});
 	}
@@ -1124,6 +1278,64 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 			AotSafeAssert.Equal((MediaElementState.Playing, toneDuration, PlayerConsts.StateReady), statesAtMediaOpened[1]);
 			Assert.EndsWith(toneAsset, player.CurrentMediaItem?.MediaId);
 			Assert.Equal(2, recorder.OpenedCount);
+		});
+	}
+
+	// Without artwork the update applies the next source inside the MediaEnded handler, so the ended state must not be applied after it.
+	// Catches: Stopped applied over the Opening of the source that the handler set (#3491).
+	[Fact]
+	public async Task SourceSetByAMediaEndedHandlerIsNotReportedAsStopped()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldAutoPlay = true);
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var hasSetTheNextSource = false;
+			EventHandler setTheNextSource = (_, _) =>
+			{
+				if (!hasSetTheNextSource)
+				{
+					hasSetTheNextSource = true;
+					mediaElement.Source = MediaSource.FromResource(toneAsset);
+				}
+			};
+			mediaElement.MediaEnded += setTheNextSource;
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
+			await WaitUntilAsync(() => recorder.OpenedCount > 1, "The source that the MediaEnded handler set never opened.");
+
+			// Assert
+			Assert.DoesNotContain((MediaElementState.Opening, MediaElementState.Stopped), recorder.Transitions);
+
+			// MediaElement holds its handlers weakly, so a garbage collection before the media ends would take this one
+			GC.KeepAlive(setTheNextSource);
+		});
+	}
+
+	// Catches: Stopped applied over the None of a Source that the handler removed.
+	[Fact]
+	public async Task SourceRemovedByAMediaEndedHandlerLeavesTheStateNone()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldAutoPlay = true);
+		using var recorder = new MediaElementRecorder(mediaElement);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			mediaElement.MediaEnded += (_, _) => mediaElement.Source = null;
+
+			// Act
+			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
+			await WaitUntilAsync(() => recorder.EndedCount > 0, "The media never ended.");
+			var isStateChanged = await AssertHelpers.Wait(() => mediaElement.CurrentState is not MediaElementState.None, timeout: 1000);
+
+			// Assert
+			Assert.False(isStateChanged, $"State after the Source was removed: {mediaElement.CurrentState}.");
 		});
 	}
 
@@ -1683,6 +1895,7 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task PreviousMediaDoesNotOpenWhileTheArtworkOfTheNewSourceDownloads()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		var heldArtworkResponse = server.HoldResponses("/art.png");
@@ -1694,19 +1907,25 @@ public class MediaManagerSourceAndroidTests : MediaElementAndroidTestBase
 		{
 			var player = GetPlayer(mediaElement);
 
+			// Act
 			// Same main-thread turn: the player is still loading the first media when the second source replaces it.
 			mediaElement.Source = MediaSource.FromResource(toneAsset);
 			Assert.Equal(PlayerConsts.StateBuffering, player.PlaybackState);
 			mediaElement.MetadataArtworkUrl = server.GetUri("/art.png").ToString();
 			mediaElement.Source = MediaSource.FromResource(shortToneAsset);
 
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the second source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the second source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			await WaitUntilAsync(() => player.PlaybackState == PlayerConsts.StateReady || player.MediaItemCount == 0, "The first media never became ready.");
 			await AssertHelpers.Wait(() => recorder.OpenedCount > 0, timeout: 1000);
+
+			// Assert
 			Assert.Equal(0, recorder.OpenedCount);
 
+			// Act
 			heldArtworkResponse.SetResult();
 
+			// Assert
 			await WaitUntilAsync(() => recorder.OpenedCount > 0, "The second source never opened.");
 			Assert.Equal(1, recorder.OpenedCount);
 			Assert.Equal(shortToneDuration, mediaElement.Duration);

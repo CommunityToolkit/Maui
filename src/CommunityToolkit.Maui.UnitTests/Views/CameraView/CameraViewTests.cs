@@ -139,7 +139,38 @@ public class CameraViewTests : BaseViewTest
 		Assert.Equal(CameraViewDefaults.ZoomFactor, cameraView.ZoomFactor);
 		Assert.Equal(CameraViewDefaults.ImageCaptureResolution, cameraView.ImageCaptureResolution);
 		Assert.Equal(CameraViewDefaults.CameraFlashMode, cameraView.CameraFlashMode);
+		Assert.Equal(CameraViewDefaults.PreviewAspect, cameraView.PreviewAspect);
 		Assert.Null(mockCameraProvider.AvailableCameras);
+	}
+
+	[Fact]
+	public void PreviewAspectShowsTheWholePictureByDefault()
+	{
+		// Arrange
+		var view = new CameraView();
+
+		// Act
+		var previewAspect = view.PreviewAspect;
+
+		// Assert
+		Assert.Equal(Aspect.AspectFit, previewAspect);
+		Assert.False(view.IsSet(CameraView.PreviewAspectProperty));
+	}
+
+	[Fact]
+	public void PreviewAspectFollowsItsBinding()
+	{
+		// Arrange
+		var source = new PreviewAspectSource(Aspect.AspectFill);
+		var binding = Binding.Create(static (PreviewAspectSource viewModel) => viewModel.PreviewAspect, source: source);
+
+		// Act
+		cameraView.SetBinding(CameraView.PreviewAspectProperty, binding);
+
+		// Assert
+		Assert.Equal(Aspect.AspectFill, cameraView.PreviewAspect);
+		Assert.Equal(Aspect.AspectFill, ((ICameraView)cameraView).PreviewAspect);
+		Assert.True(cameraView.IsSet(CameraView.PreviewAspectProperty));
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
@@ -372,6 +403,31 @@ public class CameraViewTests : BaseViewTest
 			get => throw new NotSupportedException();
 			set => throw new NotSupportedException();
 		}
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task CaptureImage_UsesThePhotoEffectThatWasSetWhenTheCaptureStarted()
+	{
+		using var original = new MemoryStream([1]);
+		using var resultOfFirstEffect = new MemoryStream([2]);
+		var didSecondEffectRun = false;
+		cameraView.PhotoEffect = new TestPhotoEffect(_ => resultOfFirstEffect);
+
+		ValueTask TakePlatformPicture(CancellationToken token)
+		{
+			cameraView.PhotoEffect = new TestPhotoEffect(photo =>
+			{
+				didSecondEffectRun = true;
+				return photo;
+			});
+			((ICameraView)cameraView).OnMediaCaptured(original);
+			return ValueTask.CompletedTask;
+		}
+
+		var photo = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
+
+		Assert.Same(resultOfFirstEffect, photo);
+		Assert.False(didSecondEffectRun);
 	}
 
 	[Theory(Timeout = (int)TestDuration.Short)]
@@ -762,7 +818,7 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(recordingHandler);
 	}
 
-	sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
+	internal sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
 	{
 		protected override object CreatePlatformView() => new();
 	}
@@ -979,6 +1035,8 @@ public class CameraViewTests : BaseViewTest
 
 		internal override ValueTask TakePlatformPicture(CancellationToken token) => PictureDelivery?.Invoke(token) ?? ValueTask.CompletedTask;
 	}
+
+	internal sealed record PreviewAspectSource(Aspect PreviewAspect);
 
 	sealed class NoOpScenario : FrameAnalysisCameraScenario
 	{

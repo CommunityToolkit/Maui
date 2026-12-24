@@ -1,6 +1,7 @@
-using System.Diagnostics;
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Extensions.Logging;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -57,6 +58,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ArtworkIsDownloadedFromAnHttpUrl()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		SetupProbeBuilder();
@@ -69,20 +71,23 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
-			Assert.True(server.HasRequest("HEAD", "/art.png"), "The content length is asked with a HEAD request first.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.True(server.HasRequest("GET", "/art.png"));
 		});
 	}
 
 	[Fact]
-	public async Task ArtworkThatTheServerAnswersWithAnErrorStatusIsLeftOut()
+	public async Task ArtworkThatTheServerAnswersWithAnErrorStatusIsLeftOutAndLogged()
 	{
+		// Arrange
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)>());
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataArtworkUrl = server.GetUri("/missing.png").ToString();
@@ -92,12 +97,14 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
 			Assert.True(server.HasRequest("GET", "/missing.png"));
-			// A 404 is not an exception, so nothing is traced.
-			Assert.DoesNotContain(trace.Messages, message => message.Contains("Unable to retrieve"));
+			// The media loads without the artwork, and the failure is logged as a warning, as for artwork that cannot be loaded for any other reason
+			Assert.Equal($"{unableToLoadArtwork} Uri: {server.GetUri("/missing.png")}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Empty(recorder.FailureMessages);
 		});
 	}
@@ -125,11 +132,12 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
-	public async Task EmptyArtworkFromAServerThatSendsNoContentLengthIsLeftOutWithoutAnError()
+	public async Task EmptyArtworkFromAServerThatSendsNoContentLengthIsLeftOutAndLogged()
 	{
+		// Arrange
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/empty.png"] = ([], "image/png") }, new HashSet<string> { "/empty.png" });
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataArtworkUrl = server.GetUri("/empty.png").ToString();
@@ -139,20 +147,24 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
-			Assert.True(server.HasRequest("HEAD", "/empty.png"));
+			// Assert
+			Assert.False(server.HasRequest("HEAD", "/empty.png"));
 			Assert.True(server.HasRequest("GET", "/empty.png"));
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(trace.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Equal($"{unableToLoadArtwork} Uri: {server.GetUri("/empty.png")}", Assert.Single(GetArtworkWarnings(log)));
+			Assert.Empty(recorder.FailureMessages);
 		});
 	}
 
 	[Fact]
-	public async Task ArtworkFromAnHttpsUrlThatCannotBeReachedIsLeftOutAndTraced()
+	public async Task ArtworkFromAnHttpsUrlThatCannotBeReachedIsLeftOutAndLogged()
 	{
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		const string url = "https://127.0.0.1:1/art.png";
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
@@ -163,19 +175,22 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains(trace.Messages, message => message.StartsWith($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for {url}.", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Uri: {url}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
 
 	[Fact]
-	public async Task ArtworkWithAnUnsupportedSchemeIsLeftOutWithoutAnError()
+	public async Task ArtworkWithAnUnsupportedSchemeIsLeftOutWithOneWarning()
 	{
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataArtworkUrl = "ftp://127.0.0.1/art.png";
@@ -185,10 +200,12 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(trace.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Equal($"{unableToLoadArtwork} Uri: ftp://127.0.0.1/art.png", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Empty(recorder.FailureMessages);
 		});
 	}
@@ -196,6 +213,7 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task ArtworkIsReadFromAnAbsoluteFilePath()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		var path = await CopyAssetToCacheAsync(artworkAsset);
 		SetupProbeBuilder();
@@ -208,10 +226,12 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
-			// The finally block closes the file again: no file descriptor of the process still points to it.
+			// An open file would show up as a file descriptor of the process.
 			Assert.DoesNotContain(GetOpenFileTargets(), target => target.EndsWith(Path.GetFileName(path), StringComparison.Ordinal));
 		});
 	}
@@ -239,10 +259,11 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
-	public async Task ArtworkFromAMissingFileIsLeftOutAndTraced()
+	public async Task ArtworkFromAMissingFileIsLeftOutAndLogged()
 	{
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var path = Path.Combine(FileSystem.CacheDirectory, $"missing_{Guid.NewGuid():N}.png");
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
@@ -253,10 +274,12 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains(trace.Messages, message => message.StartsWith($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for {path}.", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} File: {path}", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
@@ -307,10 +330,11 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
-	public async Task ArtworkFromAnEmptyAssetIsLeftOutWithoutAnError()
+	public async Task ArtworkFromAnEmptyAssetIsLeftOutWithOneWarning()
 	{
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataArtworkUrl = "exoplayer/empty.png";
@@ -320,18 +344,21 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(trace.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Equal($"{unableToLoadArtwork} Resource: Assets/exoplayer/empty.png: it is not an image", Assert.Single(GetArtworkWarnings(log)));
 		});
 	}
 
 	[Fact]
-	public async Task ArtworkFromAMissingAssetIsLeftOutAndTraced()
+	public async Task ArtworkFromAMissingAssetIsLeftOutAndLogged()
 	{
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataArtworkUrl = "exoplayer/no_such_artwork.png";
@@ -341,10 +368,12 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.Contains(trace.Messages, message => message.StartsWith($"Unable to retrieve {nameof(MediaElement.MetadataArtworkUrl)} for exoplayer/no_such_artwork.png.", StringComparison.Ordinal));
+			Assert.Equal($"{unableToLoadArtwork} Resource: Assets/exoplayer/no_such_artwork.png", Assert.Single(GetArtworkWarnings(log)));
 			Assert.Equal(toneDuration, mediaElement.Duration);
 		});
 	}
@@ -352,10 +381,11 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 	[Theory]
 	[InlineData("")]
 	[InlineData("   ")]
-	public async Task BlankArtworkUrlMeansNoArtworkAndNothingIsTraced(string url)
+	public async Task BlankArtworkUrlMeansNoArtworkAndNothingIsLogged(string url)
 	{
-		using var trace = new TraceCapture();
-		SetupProbeBuilder();
+		// Arrange
+		var log = new CapturingLoggerFactory();
+		SetupProbeBuilder(log);
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
 			element.MetadataArtworkUrl = url;
@@ -365,10 +395,12 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilLoadedAsync(mediaElement, recorder);
 
+			// Assert
 			AotSafeAssert.Empty(GetArtwork(mediaElement));
-			Assert.DoesNotContain(trace.Messages, message => message.Contains("Unable to retrieve"));
+			Assert.Empty(GetArtworkWarnings(log));
 		});
 	}
 
@@ -392,71 +424,5 @@ public class MediaManagerMetadataAndroidTests : MediaElementAndroidTestBase
 
 			AotSafeAssert.SequenceEqual(artwork, GetArtwork(mediaElement));
 		});
-	}
-
-	static string[] GetOpenFileTargets() =>
-		Directory.GetFiles("/proc/self/fd")
-			.Select(descriptor =>
-			{
-				try
-				{
-					return new FileInfo(descriptor).LinkTarget;
-				}
-				catch (IOException)
-				{
-					// The descriptor was closed while the directory was read.
-					return null;
-				}
-			})
-			.OfType<string>()
-			.ToArray();
-
-	static byte[] GetArtwork(MediaElement mediaElement) =>
-		GetPlayer(mediaElement).CurrentMediaItem!.MediaMetadata!.ArtworkData?.ToArray() ?? [];
-
-	// The manager reports an artwork it could not load with Trace.WriteLine, which is how the failure branch becomes observable.
-	sealed class TraceCapture : IDisposable
-	{
-		readonly CapturingTraceListener listener = new();
-
-		public TraceCapture() => Trace.Listeners.Add(listener);
-
-		public IReadOnlyList<string> Messages => listener.Messages;
-
-		public void Dispose() => Trace.Listeners.Remove(listener);
-	}
-
-	sealed class CapturingTraceListener : TraceListener
-	{
-		readonly object gate = new();
-		readonly List<string> messages = [];
-
-		public IReadOnlyList<string> Messages
-		{
-			get
-			{
-				lock (gate)
-				{
-					return messages.ToArray();
-				}
-			}
-		}
-
-		public override void Write(string? message) => Add(message);
-
-		public override void WriteLine(string? message) => Add(message);
-
-		void Add(string? message)
-		{
-			if (message is null)
-			{
-				return;
-			}
-
-			lock (gate)
-			{
-				messages.Add(message);
-			}
-		}
 	}
 }

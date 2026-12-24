@@ -225,6 +225,14 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeout = 5000) =>
 		AssertionExtensions.AssertEventually(condition, timeout: timeout, interval: 20, message: message);
 
+	protected static async Task WaitUntilAsync(Func<bool> condition, Func<string> describeFailure, int timeout = 5000)
+	{
+		if (!await AssertHelpers.Wait(condition, timeout: timeout, interval: 20))
+		{
+			Assert.Fail(describeFailure());
+		}
+	}
+
 	protected static ResourceMediaSource ResourceSource(string path) => (ResourceMediaSource)MediaSource.FromResource(path);
 
 	internal static Metadata GetMetadata(MediaManager manager) =>
@@ -234,6 +242,18 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 		(StreamAssetResourceLoader?)typeof(MediaManager).GetField("streamResourceLoader", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager);
 
 	protected static double Seconds(CMTime time) => time.Seconds;
+
+	/// <summary>
+	/// Loads the artwork of a media element as Now Playing and the poster do; <see langword="null"/> when there is none to show. Call it on the
+	/// main thread.
+	/// </summary>
+	internal static UIImage? LoadArtworkImage(IMediaElement mediaElement)
+	{
+		using var player = new AVPlayer();
+		using var metadata = new Metadata(player, player.Play);
+
+		return metadata.ResolveArtwork(mediaElement) is ResolvedArtwork artwork ? metadata.LoadImage(artwork) : null;
+	}
 
 	protected sealed class MediaElementEvents
 	{

@@ -362,6 +362,21 @@ sealed class WindowsCreateViewCameraViewHandler : CameraViewHandler
 	}
 }
 
+// Fills the view natively, as an app can do in its own handler. Like WindowsNoConnectCameraViewHandler it does not connect the camera.
+sealed class WindowsFillCameraViewHandler : CameraViewHandler
+{
+	protected override Microsoft.UI.Xaml.FrameworkElement CreatePlatformView()
+	{
+		var mediaElement = (MediaPlayerElement)base.CreatePlatformView();
+		mediaElement.Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill;
+		return mediaElement;
+	}
+
+	protected override void ConnectHandler(Microsoft.UI.Xaml.FrameworkElement platformView)
+	{
+	}
+}
+
 // Like WindowsNoConnectCameraViewHandler it does not connect the camera.
 sealed class WindowsMapperCameraViewHandler : CameraViewHandler
 {

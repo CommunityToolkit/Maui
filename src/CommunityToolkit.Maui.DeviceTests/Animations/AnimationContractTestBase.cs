@@ -2678,7 +2678,7 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	// .NET MAUI builds a new handler and platform view when the view of a page that was left is shown again.
 	// Clear, not Remove: the layout's handler removes a child through the child's handler, which the left view no longer has. RunLoadedAsync's Grid holds only this view.
-	async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view, string nativeStateAtRest)
+	static async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view, string nativeStateAtRest)
 	{
 		var parent = view.Parent as Layout ?? throw new InvalidOperationException("The view is not in a layout.");
 		IPlatformViewHandler? reconnectedHandler = null;

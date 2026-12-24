@@ -27,6 +27,28 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 	}
 
 	[Fact]
+	public async Task ScenarioThatAnotherViewOwnsIsReportedAndRunsNoHook()
+	{
+		SetupBuilder();
+
+		await RunWithScenarioAsync(() =>
+		{
+			var scenario = new UseCaseScenario();
+			scenario.ClaimFor(new object());
+			return scenario;
+		}, async (session, scenario) =>
+		{
+			var report = Assert.Single(session.Errors.Errors);
+			var scenarioException = Assert.IsType<CameraScenarioException>(report);
+			Assert.Same(scenario, scenarioException.Scenario);
+			Assert.Equal(0, scenario.CreateCount);
+			Assert.Equal(0, scenario.AttachCount);
+			Assert.Equal(0, scenario.DetachCount);
+			Assert.True(await IsNativelyBoundAsync(session.CameraPreview), "The preview did not keep running without the scenario.");
+		});
+	}
+
+	[Fact]
 	public async Task PlatformScenarioIsBoundBeforeOnAttachedAndUnboundBeforeOnDetached()
 	{
 		SetupBuilder();

@@ -280,7 +280,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		GC.KeepAlive(events);
 	}
 
-	void SkipUnlessStreamsFailWithoutRecordAudio()
+	static void SkipUnlessStreamsFailWithoutRecordAudio()
 	{
 		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(33), "File recognition needs Android 13.");
 		Skip.IfNot(SpeechRecognizer.IsRecognitionAvailable(Android.App.Application.Context), "Needs a speech recognition service on the device.");
@@ -288,7 +288,7 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 	}
 
 	// An unsupported culture fails before the service gets a start, so these rows need on-device recognition, but neither a language pack nor the network
-	async Task SkipUnlessOfflineStreamsFailForAnUnsupportedCultureAsync()
+	static async Task SkipUnlessOfflineStreamsFailForAnUnsupportedCultureAsync()
 	{
 		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(34), "On-device file recognition needs Android 14.");
 		Skip.IfNot(SpeechRecognizer.IsOnDeviceRecognitionAvailable(Android.App.Application.Context), "Needs an on-device recognition service.");

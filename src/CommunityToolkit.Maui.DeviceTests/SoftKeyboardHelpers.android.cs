@@ -5,7 +5,9 @@ using Android.OS;
 using Android.Views.InputMethods;
 using Android.Widget;
 using AndroidX.Core.View;
+using CommunityToolkit.Maui.Core.Platform;
 using CommunityToolkit.Maui.DeviceTests.Runners;
+using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 using Microsoft.Maui.Dispatching;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using AActivity = Android.App.Activity;
@@ -13,7 +15,7 @@ using AView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// At the app root because the tests of Behaviors and of Extensions/KeyboardExtensions share them.
+// At the app root because the tests of Behaviors, Extensions/KeyboardExtensions and picture-in-picture share them.
 static class SoftKeyboardHelpers
 {
 	public const int Timeout = 5000;
@@ -21,6 +23,11 @@ static class SoftKeyboardHelpers
 	const int pollInterval = 50;
 	const int quietPollsBeforeItIsHidden = 2;
 	const int hideRequestInterval = 500;
+	const int showRequestInterval = 250;
+	const int windowFocusGracePeriod = 1000;
+
+	// The text of Intent.ActionCloseSystemDialogs, which is deprecated from API 31 although the instrumented test process may still send it.
+	const string closeSystemDialogsAction = "android.intent.action.CLOSE_SYSTEM_DIALOGS";
 
 	public static AActivity RunnerActivity => MauiProgramDefaults.DefaultContext as AActivity
 		?? throw new InvalidOperationException("The runner's activity is not available.");
@@ -38,9 +45,48 @@ static class SoftKeyboardHelpers
 		Skip.If(hasHardwareKeyboard && !showsImeWithHardwareKeyboard, "This Android device reports a hardware keyboard (AVD hw.keyboard=yes), so Android does not show the soft keyboard.");
 	}
 
+	// A system dialog keeps the window focus until somebody closes it (Android 11 shows "Bluetooth keeps stopping" for 5 minutes). Android shows no
+	// soft keyboard without the focus, and a focus that comes late looks to picture-in-picture like the user's return.
+	public static async Task EnsureWindowHasFocusAsync(AView view, int timeout = Timeout)
+	{
+		if (await Wait(() => view.HasWindowFocus, windowFocusGracePeriod, pollInterval))
+		{
+			return;
+		}
+
+		// From Android 12 (API 31) only a test process that the shell instruments may close system dialogs, and the visual runner is not one.
+		if (MauiTestInstrumentation.Current is not null || !OperatingSystem.IsAndroidVersionAtLeast(31))
+		{
+			RunnerActivity.SendBroadcast(new Intent(closeSystemDialogsAction));
+		}
+
+		Assert.True(await Wait(() => view.HasWindowFocus, timeout, pollInterval), "The window never got the focus: another window (for example a system crash dialog) may be in front.");
+	}
+
 	// The window insets (what the toolkit reads) and the visible display frame (what the tests measure) are updated at different moments,
 	// so the keyboard only counts as hidden once both agree.
 	public static bool IsShowing() => InsetsShowKeyboard(DecorView) || VisibleFrame.KeyboardCoversTheBottomOf(DecorView);
+
+	// Android's ShowSoftInput answers false until the input method serves the view, and a view in a window that just opened (a popover) is only served
+	// once that window has the focus, which in a long run can come after the first request. Only the toolkit's own call counts as the result.
+	public static async Task<bool> TryShowAsync(ITextInput input, int timeout = Timeout)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		while (true)
+		{
+			if (await input.ShowKeyboardAsync())
+			{
+				return true;
+			}
+
+			if (stopwatch.ElapsedMilliseconds >= timeout)
+			{
+				return false;
+			}
+
+			await Task.Delay(showRequestInterval);
+		}
+	}
 
 	// MAUI's Focus otherwise posts a keyboard show that can land after the test and break the next test's keyboard-free baseline.
 	public static void KeepFocusFromShowingTheKeyboard(InputView input) =>

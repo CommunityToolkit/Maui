@@ -22,6 +22,10 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	const string globalAliasPrefix = "global::";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 
+	// The casts through object compile for every base class, so they add no error of their own when the host turns out to be no BindableObject and MCTSG037 reports it.
+	const string bindableObjectReceiverForUnknownBaseClass = "((global::Microsoft.Maui.Controls.BindableObject)(object)this).";
+	const string objectCastForUnknownBaseClass = "(object)";
+
 	static readonly SymbolDisplayFormat returnTypeFormat = SymbolDisplayFormat.CSharpErrorMessageFormat.RemoveMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.UseAsterisksInMultiDimensionalArrays).WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Included);
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
@@ -103,6 +107,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var source = GenerateSource(typeOutput.SemanticValues);
 		SourceStringService.FormatText(ref source);
 		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
+
+		var inlineCallbacks = typeOutput.SemanticValues.BindableProperties.SelectMany(static info => info.InlineCallbacks);
+		InlineCallbackSources.AddSources(context, nameof(BindablePropertyAttributeSourceGenerator), typeOutput.HintName, typeOutput.SemanticValues.ClassInformation, inlineCallbacks);
 	}
 
 	static string GenerateSource(BindablePropertySemanticValues value)
@@ -410,9 +417,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			sb.Append(" ? field : ");
 		}
 
+		var bindableObjectReceiver = info.IsBaseClassUnknown ? bindableObjectReceiverForUnknownBaseClass : string.Empty;
 		sb.Append("(")
 			.Append(formattedReturnType)
-			.Append(")GetValue(")
+			.Append(")")
+			.Append(bindableObjectReceiver)
+			.Append("GetValue(")
 			.Append(bindablePropertyExpression)
 			.Append(");\n");
 
@@ -420,7 +430,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		{
 			// A dynamic argument would bind SetValue through the C# runtime binder, which is not trim-safe or NativeAOT-safe.
 			sb.Append(info.SetterAccessibility)
-				.Append(info.IsInitOnly ? "init => SetValue(" : "set => SetValue(")
+				.Append(info.IsInitOnly ? "init => " : "set => ")
+				.Append(bindableObjectReceiver)
+				.Append("SetValue(")
 				.Append(info.IsReadOnlyBindableProperty ? info.BindablePropertyKeyName : bindablePropertyExpression)
 				.Append(info.IsDynamicReturnType ? ", (object?)value);\n" : ", value);\n");
 		}
@@ -454,7 +466,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 
 		var propertyInfo = new ClassInformation(className, classAccessibility, @namespace, containingTypes, genericTypeParameters, GeneratedTypeNames.GetContainingTypeKeywords(propertySymbol.ContainingType), GeneratedTypeNames.GetTypeIdentity(propertySymbol.ContainingType), GeneratedTypeNames.GetKeyword(propertySymbol.ContainingType));
 
-		if (BindablePropertyRules.GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, cancellationToken) is not null)
+		if (!BindablePropertyRules.CanBeGenerated(propertySymbol, propertyDeclarationSyntax, cancellationToken))
 		{
 			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
 		}
@@ -466,7 +478,7 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		// A duplicated attribute is already a compiler error (CS0579); the first one is enough to keep generating the rest of the type.
 		var attributeData = context.Attributes[0];
 
-		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, needsExpressions: true, cancellationToken);
+		var callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, propertySymbol.ContainingType.Name, null, cancellationToken);
 		if (!callbacks.CanBeGenerated)
 		{
 			return CreateSkippedValues(propertyInfo, propertySymbol, propertyDeclarationSyntax);
@@ -483,7 +495,13 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		}
 
 		var bindablePropertyModel = CreateBindablePropertyModel(callbacks, attributeData, propertySymbol, propertyDeclarationSyntax, doesContainNewKeyword, isReadOnlyBindableProperty, setterAccessibility, hasInitializer, propertyAccessibility, resolvedInitializer);
-		bindablePropertyModel = bindablePropertyModel with { AttachedFieldNamesAssignedByStaticConstructor = ImmutableArray<string>.Empty };
+		var isPropertyOrFieldObsolete = bindablePropertyModel.IsObsolete || (declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField));
+		bindablePropertyModel = bindablePropertyModel with
+		{
+			AttachedFieldNamesAssignedByStaticConstructor = ImmutableArray<string>.Empty,
+			InlineCallbacks = InlineCallbackSources.CreateCallbacks(callbacks, semanticModel, attributeData, propertySymbol.Name, isPropertyOrFieldObsolete, cancellationToken),
+			IsBaseClassUnknown = CanAnotherGeneratorAddBaseClass(propertySymbol.ContainingType, cancellationToken)
+		};
 		if (declaredField is not null)
 		{
 			var isInitialized = DeclaredBindablePropertyFields.IsInitialized(declaredField, cancellationToken);
@@ -630,12 +648,12 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		var propertyName = propertySymbol.Name;
 		var returnType = propertySymbol.Type;
 
-		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
+		var coerceValueMethodName = callbacks.GetCreateArgument("CoerceValueMethodName", propertyName);
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode(nameof(BindablePropertyModel.DefaultBindingMode), isReadOnly ? AttributeExtensions.ReadOnlyDefaultBindingMode : AttributeExtensions.WritableDefaultBindingMode);
-		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
-		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
-		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
-		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
+		var defaultValueCreatorMethodName = callbacks.GetCreateArgument("DefaultValueCreatorMethodName", propertyName);
+		var propertyChangedMethodName = callbacks.GetCreateArgument("PropertyChangedMethodName", propertyName);
+		var propertyChangingMethodName = callbacks.GetCreateArgument("PropertyChangingMethodName", propertyName);
+		var validateValueMethodName = callbacks.GetCreateArgument("ValidateValueMethodName", propertyName);
 		var newKeywordText = doesContainNewKeyword ? "new " : string.Empty;
 
 		// Only use the resolved initializer when there's no explicit DefaultValueCreatorMethodName
@@ -727,7 +745,9 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 			.Append("{\n")
 			.Append("var host = (")
 			.Append(info.DeclaringTypeName)
-			.Append(")bindable;\n")
+			.Append(")")
+			.Append(info.IsBaseClassUnknown ? objectCastForUnknownBaseClass : string.Empty)
+			.Append("bindable;\n")
 			.Append(GetReentrancyGuard(info))
 			.Append("host.")
 			.Append(info.InitializingPropertyName)

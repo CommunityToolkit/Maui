@@ -3,8 +3,10 @@ using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Primitives;
 using CommunityToolkit.Maui.Views;
+using Microsoft.UI.Windowing;
 using Windows.Media.Playback;
 using Stretch = Microsoft.UI.Xaml.Media.Stretch;
+using WinPopup = Microsoft.UI.Xaml.Controls.Primitives.Popup;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -348,7 +350,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		var loggerFactory = new WinMediaLoggerFactory();
 		SetupWindowsBuilder(loggerFactory);
 		await RequireMediaPlayerAsync();
-		var view = NewMediaElement(view => ((IMediaElement)view).Duration = TimeSpan.FromSeconds(5));
+		var view = NewMediaElement();
 		await ConnectAsync(view);
 		var failures = RecordFailures(view);
 		var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -357,7 +359,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		var hasThrown = false;
 		view.PropertyChanged += (_, e) =>
 		{
-			if (e.PropertyName == nameof(MediaElement.Duration) && !hasThrown)
+			if (e.PropertyName == nameof(MediaElement.Duration) && view.Duration == TimeSpan.Zero && !hasThrown)
 			{
 				hasThrown = true;
 				throw handlerException;
@@ -369,6 +371,8 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		{
 			using var capture = new WinMediaAsyncVoidCapture();
 			dispatcherExceptions = capture.Exceptions;
+			// Connecting without a source resets the duration, so the source needs a duration to reset
+			((IMediaElement)view).Duration = TimeSpan.FromSeconds(5);
 			view.Source = new FileMediaSource { Path = " " };
 		});
 		await reported.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
@@ -426,6 +430,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SeekToCompletesAndMovesTheNativePlayer()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 		var view = NewMediaElement(view => view.ShouldLoopPlayback = true);
@@ -433,12 +438,35 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		await OpenAsync(view, VideoSource);
 		var session = (await GetPlayerAsync(handler)).PlaybackSession;
 
+		// Act
 		// The waits are bounded: a SeekTo that never completes must fail this test, not hang the run.
-		await InvokeOnMainThreadAsync(async () => await view.SeekTo(TimeSpan.FromSeconds(1)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds)));
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.SeekTo(TimeSpan.FromSeconds(1)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			Assert.True(Math.Abs(view.Position.TotalSeconds - 1) <= 0.35, $"MediaElement.Position is {view.Position} right after SeekTo(1 s).");
+		});
 		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 1) <= 0.35, "SeekTo(1 s) on the UI thread did not move the native position.");
 
-		await InvokeOnMainThreadAsync(async () => await view.SeekTo(TimeSpan.FromSeconds(0.5)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds)));
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.SeekTo(TimeSpan.FromSeconds(0.5)).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			Assert.True(Math.Abs(view.Position.TotalSeconds - 0.5) <= 0.35, $"MediaElement.Position is {view.Position} right after a second SeekTo(0.5 s).");
+		});
 		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 0.5) <= 0.35, "A second SeekTo(0.5 s) did not move the native position (the seek task of the first one was not renewed).");
+
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.SeekTo(TimeSpan.Zero).WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			Assert.Equal(TimeSpan.Zero, view.Position);
+		});
 	}
 
 	[Fact]
@@ -485,7 +513,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
-	public async Task PositionAdvancesWhilePlayingBecauseTheStatusTimerUpdatesIt()
+	public async Task PositionAdvancesWhilePlaying()
 	{
 		SetupWindowsBuilder();
 		await RequireVideoRenderingAsync();
@@ -493,10 +521,10 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		await ConnectAsync(view);
 		await OpenAsync(view, VideoSource);
 
-		// UpdateStatus does nothing without an application window; the test relies on the runner's window.
+		// The position update does nothing without an application window; the test relies on the runner's window.
 		await InvokeOnMainThreadAsync(() => view.Play());
 
-		await WaitUntilAsync(() => view.Position > TimeSpan.FromSeconds(0.3), "The status timer never copied the advancing native position to MediaElement.Position.");
+		await WaitUntilAsync(() => view.Position > TimeSpan.FromSeconds(0.3), "MediaElement.Position did not follow the advancing native position.");
 	}
 
 	[Fact]
@@ -528,8 +556,10 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[InlineData(nameof(MediaElementHandler.MapSeekRequested))]
 	[InlineData(nameof(MediaElementHandler.MapStopRequested))]
 	[InlineData(nameof(MediaElementHandler.ShouldLoopPlayback))]
+	[InlineData(nameof(MediaElementHandler.MapShouldAllowPictureInPicture))]
 	public async Task MappersDoNothingAfterTheHandlerWasDisposed(string mapper)
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var view = NewMediaElement();
@@ -542,8 +572,11 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 
 			// MapSeekRequested is async void: its exceptions would otherwise reach the UI thread.
 			using var capture = new WinMediaAsyncVoidCapture();
+
+			// Act
 			InvokeMapper(mapper, handler, view);
 
+			// Assert
 			Assert.Empty(capture.Exceptions);
 		});
 	}
@@ -590,6 +623,9 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 				break;
 			case nameof(MediaElementHandler.ShouldLoopPlayback):
 				MediaElementHandler.ShouldLoopPlayback(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldAllowPictureInPicture):
+				MediaElementHandler.MapShouldAllowPictureInPicture(handler, view);
 				break;
 			default:
 				throw new ArgumentOutOfRangeException(nameof(mapper), mapper, null);
@@ -771,6 +807,133 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			Assert.Null(view.Handler);
 			Assert.Null(element.MediaPlayer);
 		});
+	}
+
+	// A handler that is disconnected while its view is shown full screen reports nothing more: without the reset the MediaElement would stay
+	// in FullScreen, and the first full screen of its next handler would raise no FullScreenStateChanged.
+	[Fact]
+	public async Task DisconnectingSetsTheFullScreenStateOfTheMediaElementBackToDefault()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var view = NewMediaElement();
+		var handler = await ConnectAsync(view);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			((IMediaElement)view).ReportFullScreenState(MediaElementScreenState.FullScreen);
+			Assert.Equal(MediaElementScreenState.FullScreen, view.FullScreenState);
+			view.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+			((IElementHandler)handler).DisconnectHandler();
+
+			Assert.Equal(MediaElementScreenState.Default, view.FullScreenState);
+			var change = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.FullScreen, change.PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, change.NewState);
+		});
+	}
+
+	// This presses the button a user presses and reads what an app reads, so a change that drops a report, or the handler's subscription, fails here.
+	[Fact]
+	public async Task FullWindowButtonChangesFullScreenStateOfTheMediaElementBothWays()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var mediaElement = NewMediaElement(element => element.ShouldShowPlaybackControls = true);
+		var handler = await ConnectAsync(mediaElement);
+		var platformView = await InvokeOnMainThreadAsync(() => handler.MauiView);
+
+		await HostAsync(platformView, window => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			// PlayerElement looks for the element among the view's children, which it leaves while it is shown full screen
+			var playerElement = handler.PlayerElement;
+			var controls = Assert.IsType<CustomTransportControls>(playerElement.TransportControls);
+			await AssertionExtensions.AssertEventually(() => controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
+			List<(MediaElementScreenState PreviousState, MediaElementScreenState NewState, MediaElementScreenState StateDuringEvent, bool WasElementInTheView, bool WasOnTheMainThread)> raised = [];
+			mediaElement.FullScreenStateChanged += (_, e) => raised.Add((
+				e.PreviousState,
+				e.NewState,
+				mediaElement.FullScreenState,
+				platformView.Children.Contains(playerElement),
+				Microsoft.Maui.ApplicationModel.MainThread.IsMainThread));
+
+			try
+			{
+				WinMediaAutomation.Invoke(controls.FullScreenButton);
+
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.FullScreen, 5000, 50, "Pressing the FullWindowButton did not set FullScreenState.");
+				var entered = Assert.Single(raised);
+				Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+				Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
+				Assert.Equal(MediaElementScreenState.FullScreen, entered.StateDuringEvent);
+				Assert.False(entered.WasElementInTheView, "FullScreenStateChanged was raised before the element moved into its full-screen popup.");
+				Assert.True(entered.WasOnTheMainThread);
+
+				WinMediaAutomation.Invoke(controls.FullScreenButton);
+
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.Default, 5000, 50, "Pressing the FullWindowButton again did not set FullScreenState back to Default.");
+				Assert.Equal(2, raised.Count);
+				Assert.Equal(MediaElementScreenState.FullScreen, raised[1].PreviousState);
+				Assert.Equal(MediaElementScreenState.Default, raised[1].NewState);
+				Assert.Equal(MediaElementScreenState.Default, raised[1].StateDuringEvent);
+				Assert.True(raised[1].WasElementInTheView, "FullScreenStateChanged was raised before the element was back in the view.");
+				Assert.True(raised[1].WasOnTheMainThread);
+			}
+			finally
+			{
+				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+				WinMediaReflection.GetField<WinPopup>(platformView, "popup").IsOpen = false;
+			}
+		}));
+	}
+
+	// As above, for the picture-in-picture button. Invoking a collapsed button works too, so the test first waits until a user could see it.
+	[Fact]
+	public async Task PictureInPictureButtonChangesFullScreenStateOfTheMediaElementBothWays()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var mediaElement = NewMediaElement(element => element.ShouldShowPlaybackControls = true);
+		var handler = await ConnectAsync(mediaElement);
+		var platformView = await InvokeOnMainThreadAsync(() => handler.MauiView);
+
+		await HostAsync(platformView, window => RunAgainstTheRunnerPageAsync(async (_, _) =>
+		{
+			// Set after the handler connected, which sets the size of an element without a Source to 0
+			((IMediaElement)mediaElement).MediaWidth = 1280;
+			((IMediaElement)mediaElement).MediaHeight = 720;
+			var controls = Assert.IsType<CustomTransportControls>(handler.PlayerElement.TransportControls);
+			await AssertionExtensions.AssertEventually(
+				() => controls.PictureInPictureButton is { Name: "PictureInPictureButton", Visibility: Microsoft.UI.Xaml.Visibility.Visible },
+				5000, 50, "The picture-in-picture button of the template never showed.");
+			List<FullScreenStateChangedEventArgs> changes = [];
+			mediaElement.FullScreenStateChanged += (_, e) => changes.Add(e);
+
+			try
+			{
+				// Act
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.PictureInPicture, 5000, 50, "Pressing the button did not put the media element in picture-in-picture.");
+				Assert.Equal(MediaElementScreenState.Default, Assert.Single(changes).PreviousState);
+
+				// Act
+				WinMediaAutomation.Invoke(controls.PictureInPictureButton);
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => mediaElement.FullScreenState is MediaElementScreenState.Default, 5000, 50, "Pressing the button again did not end picture-in-picture.");
+				Assert.Equal(2, changes.Count);
+			}
+			finally
+			{
+				window.AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+				WinMediaReflection.GetField<WinPopup>(platformView, "pictureInPicturePopup").IsOpen = false;
+			}
+		}));
 	}
 
 	// Dispose leaves the handler as the view's handler, so property changes still reach the toolkit's mappers, which must find no manager and do
@@ -956,7 +1119,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 
 		await OpenAndDisconnectAsync();
 
-		// Opening the media created the status timer (a root while it runs) and the Metadata helper, which subscribes to the player's system media
+		// Opening the media created the Metadata helper, which subscribes to the player's system media
 		// transport controls and holds the MediaElement: MediaManager.Dispose removes that handler with every other one.
 		if (!await AssertionExtensions.WaitForCollect(viewReference, handlerReference, platformViewReference, managerReference))
 		{
@@ -991,13 +1154,16 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task HandlerOfAMediaElementWithOpenedMediaIsCollectedWithoutDisposingIt()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 
+		// Act
 		var (viewReference, handlerReference, platformViewReference, managerReference) = await OpenAndDisconnectAsync();
 
-		// The MediaElement is not disposed (a page only disconnects its handler), so only the handler stopping the status timer, a root while it runs
-		// whose tick handler references the MediaElement, lets it be collected.
+		// Assert
+		// The MediaElement is not disposed (a page only disconnects its handler). The session of the opened media holds the handler of its
+		// PositionChanged, which references the manager and through it the MediaElement: only MediaManager.Dispose removing it lets them be collected.
 		if (!await AssertionExtensions.WaitForCollect(viewReference, handlerReference, platformViewReference, managerReference))
 		{
 			Assert.Fail($"Still alive after 40 collections: MediaElement {viewReference.IsAlive}, handler {handlerReference.IsAlive}, platform view {platformViewReference.IsAlive}, manager {managerReference.IsAlive}.");
@@ -1009,10 +1175,15 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			var handler = await InvokeOnMainThreadAsync(() => CreateHandler<WinMediaHandler>(view));
 			await OpenAsync(view, VideoSource);
 
-			// Setting the Source started the status timer, a root while it runs. OnMediaElementMediaOpened creates the Metadata helper after it raised MediaOpened, so once the helper exists the open has finished before the disconnect.
+			// OnMediaElementMediaOpened creates the Metadata helper after it raised MediaOpened, so once the helper exists the open has finished before the disconnect.
 			var openedManager = new WeakReference(handler.Manager);
 			await WaitUntilAsync(() => openedManager.Target is MediaManager manager && WinMediaReflection.GetField<object?>(manager, "metadata") is not null,
-				"Opening the media did not finish (no Metadata helper), so the status timer this test covers may not run.");
+				"Opening the media did not finish (no Metadata helper).");
+
+			// A seek of the paused player raises PositionChanged also on a machine that renders no video
+			var player = await GetPlayerAsync(handler);
+			player.PlaybackSession.Position = TimeSpan.FromSeconds(1);
+			await WaitUntilAsync(() => view.Position > TimeSpan.Zero, "Precondition: MediaElement.Position did not follow a seek of the player.");
 
 			return await InvokeOnMainThreadAsync(() =>
 			{
@@ -1025,47 +1196,44 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		}
 	}
 
+	// The player raises MediaOpened on its own worker thread, so an open that was already running when a page disconnected the handler reaches the
+	// MediaElement after the disconnect. A real open cannot be held at that point, so this raises the same call on a worker thread: it must not
+	// leave anything behind that keeps the MediaElement, which nothing disposes, alive.
 	[Fact]
-	public async Task StatusTimerDoesNotRestartWhenMediaOpensAfterTheHandlerDisconnected()
+	public async Task MediaElementThatOpensMediaAfterItsHandlerDisconnectedIsCollected()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 
-		var view = NewMediaElement();
+		// Act
+		var viewReference = await ConnectDisconnectAndOpenAsync();
 
-		// A timer that the red run starts would otherwise keep ticking into the tests that follow.
-		RegisterCleanup(view.Dispose);
-		var handler = await InvokeOnMainThreadAsync(() =>
+		// Assert
+		await AssertionExtensions.WaitForGC(viewReference);
+
+		async Task<WeakReference> ConnectDisconnectAndOpenAsync()
 		{
-			var createdHandler = CreateHandler<WinMediaHandler>(view);
+			var view = NewMediaElement();
+			var opened = 0;
+			view.MediaOpened += (_, _) => Interlocked.Increment(ref opened);
 
-			// Resolved on the UI thread because the worker thread below has no dispatcher of its own to find it with.
-			_ = view.Dispatcher;
-			return createdHandler;
-		});
+			await InvokeOnMainThreadAsync(() =>
+			{
+				var handler = CreateHandler<WinMediaHandler>(view);
 
-		// The same call while the handler is connected starts the timer, so the null at the end comes from the disconnect and not from a
-		// MediaOpened that never starts the timer.
-		await InvokeOnMainThreadAsync(() => Assert.Null(WinMediaReflection.GetField<object?>(view, "timer")));
-		await Task.Run(() => ((IMediaElement)view).MediaOpened());
-		await FlushDispatcherAsync();
-		await InvokeOnMainThreadAsync(() => Assert.NotNull(WinMediaReflection.GetField<object?>(view, "timer")));
+				// Resolved on the UI thread because the worker thread below has no dispatcher of its own to find it with.
+				_ = view.Dispatcher;
 
-		await InvokeOnMainThreadAsync(() =>
-		{
-			((IElementHandler)handler).DisconnectHandler();
+				((IElementHandler)handler).DisconnectHandler();
+				Assert.Null(view.Handler);
+			});
 
-			// MediaElement relies on DisconnectHandler clearing Handler, as it does when a page is left, so the test checks that instead of clearing it.
-			Assert.Null(view.Handler);
-			Assert.Null(WinMediaReflection.GetField<object?>(view, "timer"));
-		});
+			await Task.Run(() => ((IMediaElement)view).MediaOpened());
+			await FlushDispatcherAsync();
+			Assert.Equal(1, Volatile.Read(ref opened));
 
-		// The player raises MediaOpened on its own worker thread, so an open that was already running when the page disconnected the handler reaches
-		// MediaElement after the disconnect stopped the status timer. A real open cannot be held at that point, so this raises the same call on a worker thread.
-		await Task.Run(() => ((IMediaElement)view).MediaOpened());
-		await FlushDispatcherAsync();
-
-		// The timer is a root whose tick handler references the MediaElement, so one that started after the disconnect keeps a page that only disconnected alive.
-		await InvokeOnMainThreadAsync(() => Assert.Null(WinMediaReflection.GetField<object?>(view, "timer")));
+			return new WeakReference(view);
+		}
 	}
 }

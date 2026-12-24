@@ -69,6 +69,28 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
+	// A change of the artwork that nothing has read yet. Volatile: on Windows MediaOpened reads the artwork on the player's thread
+	volatile bool hasUnreadMetadataArtworkChange;
+
+	// Exchanged atomically: on Windows MediaOpened replaces it on the player's thread while the UI thread can cancel it
+	CancellationTokenSource? metadataArtworkCancellationTokenSource;
+
+	// A newer artwork, a newer source and Dispose cancel the artwork update that started last, which then applies nothing
+	CancellationToken ReplaceMetadataArtworkUpdate()
+	{
+		var replacement = new CancellationTokenSource();
+		var token = replacement.Token;
+		CancelMetadataArtworkUpdate(replacement);
+		return token;
+	}
+
+	void CancelMetadataArtworkUpdate(CancellationTokenSource? replacement = null)
+	{
+		var replaced = Interlocked.Exchange(ref metadataArtworkCancellationTokenSource, replacement);
+		replaced?.Cancel();
+		replaced?.Dispose();
+	}
+
 	/// <summary>
 	/// A helper method to determine if two floating-point numbers are equal.
 	/// </summary>
@@ -130,7 +152,46 @@ public partial class MediaManager
 	/// Other exceptions of the update are thrown.
 	/// </remarks>
 	/// <returns>A task that completes when the update has ended.</returns>
-	public ValueTask UpdateSource() => MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
+	public ValueTask UpdateSource()
+	{
+		// The new media reads the artwork itself
+		hasUnreadMetadataArtworkChange = false;
+		CancelMetadataArtworkUpdate();
+
+		return MediaElement.RunSourceUpdate(PlatformUpdateSource, Logger);
+	}
+
+	/// <summary>
+	/// Update the artwork of the loaded media from <see cref="IMediaElement.MetadataArtworkSource"/> (or, while it is <see langword="null"/>,
+	/// <see cref="IMediaElement.MetadataArtworkUrl"/>).
+	/// </summary>
+	/// <remarks>
+	/// The update starts on the next dispatcher turn, and a new source before then withdraws it. Without loaded media it changes nothing: media
+	/// that is loaded later reads its artwork itself. Artwork that cannot be loaded is logged and left out.
+	/// </remarks>
+	/// <returns>A task that completes when the update has ended or was withdrawn.</returns>
+	internal async ValueTask UpdateMetadataArtwork()
+	{
+		hasUnreadMetadataArtworkChange = true;
+
+		// The handler cannot observe a failure, which would end the app: it is logged, and the media keeps the artwork it has
+		try
+		{
+			// On the next turn, artwork that is set together with a new Source is read by that Source only
+			await Dispatcher.DispatchAsync(async () =>
+			{
+				if (hasUnreadMetadataArtworkChange)
+				{
+					hasUnreadMetadataArtworkChange = false;
+					await PlatformUpdateMetadataArtwork();
+				}
+			});
+		}
+		catch (Exception exception)
+		{
+			Logger.LogWarning(exception, "Unable to update the artwork of the loaded media");
+		}
+	}
 
 	/// <summary>
 	/// Update the media playback speed.
@@ -174,8 +235,22 @@ public partial class MediaManager
 	}
 
 	/// <summary>
-	/// Update the media player status.
+	/// Update whether the user can play the video in picture-in-picture.
 	/// </summary>
+	public void UpdateShouldAllowPictureInPicture()
+	{
+		PlatformUpdateShouldAllowPictureInPicture();
+	}
+
+	/// <summary>
+	/// Copies the current position of the platform's player into <see cref="IMediaElement.Position"/>.
+	/// </summary>
+	/// <remarks>
+	/// The player that <c>CreatePlatformView</c> creates reports its position by itself. A handler or <see cref="MediaManager"/> that creates its own player
+	/// calls this method on the UI thread, several times a second while the media plays, to keep the position up to date.
+	/// On Windows this method reads only the player that <c>CreatePlatformView</c> creates.
+	/// On iOS and Mac Catalyst it also sets <see cref="IMediaElement.Duration"/>; a player without media is paused, and both become zero.
+	/// </remarks>
 	public void UpdateStatus()
 	{
 		PlatformUpdatePosition();
@@ -187,6 +262,15 @@ public partial class MediaManager
 	public void UpdateVolume()
 	{
 		PlatformUpdateVolume();
+	}
+
+	/// <summary>
+	/// Passes on to the <see cref="IMediaElement"/> whether the platform view is now shown full screen.
+	/// </summary>
+	/// <param name="newState">The screen state that the platform view entered.</param>
+	internal void ReportFullScreenState(MediaElementScreenState newState)
+	{
+		MediaElement.ReportFullScreenState(newState);
 	}
 
 	/// <summary>
@@ -222,6 +306,11 @@ public partial class MediaManager
 	protected virtual partial ValueTask PlatformUpdateSource();
 
 	/// <summary>
+	/// Invokes the platform functionality to update the artwork of the loaded media.
+	/// </summary>
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork();
+
+	/// <summary>
 	/// Invokes the platform functionality to update the media playback speed.
 	/// </summary>
 	protected virtual partial void PlatformUpdateSpeed();
@@ -248,8 +337,23 @@ public partial class MediaManager
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls();
 
 	/// <summary>
+	/// Invokes the platform functionality to allow or refuse picture-in-picture.
+	/// </summary>
+	/// <remarks>
+	/// On iOS and Mac Catalyst it sets whether AVKit's player offers picture-in-picture. On Android and Windows it does nothing: the platform view
+	/// follows <see cref="IMediaElement.ShouldAllowPictureInPicture"/> itself, so an override can't refuse picture-in-picture there. To refuse it on
+	/// every platform, set <see cref="IMediaElement.ShouldAllowPictureInPicture"/> to <see langword="false"/>.
+	/// </remarks>
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture();
+
+	/// <summary>
 	/// Invokes the platform functionality to update the media playback position.
 	/// </summary>
+	/// <remarks>
+	/// Follows the player that <c>CreatePlatformView</c> creates while its media plays; nothing polls while the media rests. A command that moves the media
+	/// (<see cref="PlatformSeek"/>, <see cref="PlatformStop"/>, a source that leaves the player) therefore ends with the position up to date: the manager
+	/// sets it, unless the player documents an event for that command.
+	/// </remarks>
 	protected virtual partial void PlatformUpdatePosition();
 
 	/// <summary>
@@ -271,8 +375,10 @@ partial class MediaManager
 	protected virtual partial void PlatformStop() { }
 	protected virtual partial void PlatformUpdateAspect() { }
 	protected virtual partial ValueTask PlatformUpdateSource() => ValueTask.CompletedTask;
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork() => ValueTask.CompletedTask;
 	protected virtual partial void PlatformUpdateSpeed() { }
 	protected virtual partial void PlatformUpdateShouldShowPlaybackControls() { }
+	protected virtual partial void PlatformUpdateShouldAllowPictureInPicture() { }
 	protected virtual partial void PlatformUpdatePosition() { }
 	protected virtual partial void PlatformUpdateVolume() { }
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn() { }

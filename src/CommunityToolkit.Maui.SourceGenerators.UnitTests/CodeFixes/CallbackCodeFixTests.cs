@@ -120,7 +120,7 @@ public class CallbackCodeFixTests
 	{
 		{ "dotted name", CreateRegularHost(MarkDiagnostic("MCTSG010", "CoerceValueMethodName = \"Missing.Coerce\""), followingTypes: "\npublic static class Missing\n{\n}\n") },
 		{ "text that is not a name", CreateRegularHost(MarkDiagnostic("MCTSG010", "ValidateValueMethodName = \"Not valid(\"")) },
-		{ "expression", CreateRegularHost(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Missing<int>(newValue)\"")) },
+		{ "expression", CreateRegularHost(MarkDiagnostic("MCTSG044", "PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Missing<int>(newValue)\"")) },
 		{ "constant expression, not a literal", CreateRegularHost(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnText\" + \"Changd\"")) },
 		{ "constant, not a literal", CreateRegularHost(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = Names.Missing"), followingTypes: "\npublic static class Names\n{\n\tpublic const string Missing = \"Missing\";\n}\n") },
 		{ "type without braces", $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnCountChanged\"")})]\npublic static partial class Host;\n" },

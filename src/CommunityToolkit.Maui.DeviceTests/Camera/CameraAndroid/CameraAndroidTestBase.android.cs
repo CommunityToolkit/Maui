@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using System.Text;
 using Android.App;
 using Android.Content;
@@ -454,7 +455,38 @@ public abstract class CameraAndroidTestBase : CameraHandlerTestBase
 		Skip.If(IsAndroid9OrOlderEmulator,
 			"The software H.264 encoder of the Android 9 (and older) emulator images aborts (media.codec: Codec2BufferUtils.cpp:214 'Check failed: (src.width() & 1) == 0') as soon as a recording receives frames and takes the app down with it, so this device can not record a video.");
 
+	// Mirrors the toolkit's own check: Android 8.0 through 12 (API 26-31) get a TextureView, because removing a SurfaceView there can crash natively
+	protected static PreviewView.ImplementationMode ExpectedDefaultImplementationMode =>
+		OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(32)
+			? PreviewView.ImplementationMode.Compatible ?? throw new InvalidOperationException("AndroidX has no Compatible mode.")
+			: PreviewView.ImplementationMode.Performance ?? throw new InvalidOperationException("AndroidX has no Performance mode.");
+
 	static bool IsAndroid9OrOlderEmulator => !OperatingSystem.IsAndroidVersionAtLeast(29) && Android.OS.Build.Hardware is "ranchu" or "goldfish";
+
+	// Null when Android could not copy the window, for example before its first frame. A SurfaceView shows up as a hole in the window.
+	[SupportedOSPlatform("android26.0")]
+	protected static async Task<Android.Graphics.Bitmap?> CopyWindowAreaAsync(Android.Graphics.Rect area)
+	{
+		var window = ((Activity)AppContext).Window ?? throw new InvalidOperationException("No window.");
+		var bitmap = Android.Graphics.Bitmap.CreateBitmap(area.Width(), area.Height(), Android.Graphics.Bitmap.Config.Argb8888 ?? throw new InvalidOperationException("No ARGB bitmap config."))
+			?? throw new InvalidOperationException("No bitmap.");
+		var copyFinishedSource = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var listener = new PixelCopyListener(copyFinishedSource);
+		using var handler = new Android.OS.Handler(Android.OS.Looper.MainLooper ?? throw new InvalidOperationException("No main looper."));
+		Android.Views.PixelCopy.Request(window, area, bitmap, listener, handler);
+		if (await copyFinishedSource.Task.WaitAsync(TimeSpan.FromSeconds(5)) == (int)Android.Views.PixelCopyResult.Success)
+		{
+			return bitmap;
+		}
+
+		bitmap.Dispose();
+		return null;
+	}
+
+	sealed class PixelCopyListener(TaskCompletionSource<int> copyFinishedSource) : Java.Lang.Object, Android.Views.PixelCopy.IOnPixelCopyFinishedListener
+	{
+		public void OnPixelCopyFinished(int copyResult) => copyFinishedSource.TrySetResult(copyResult);
+	}
 
 	protected static (int Width, int Height) GetJpegSize(byte[] jpeg)
 	{

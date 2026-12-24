@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Core;
 /// </summary>
 /// <remarks>
 /// <para>It applies to photos only (<see cref="Views.CameraView.CaptureImage(CancellationToken)"/>, <see cref="Views.CameraView.CaptureImageCommand"/> and
-/// <see cref="Views.CameraView.MediaCaptured"/>), not to the preview or to video recordings.</para>
+/// <see cref="Views.CameraView.MediaCaptured"/>), not to the preview (see <see cref="CameraPreviewEffect"/>) or to video recordings.</para>
 /// <para>It works next to <see cref="Views.CameraView.Scenario"/>, so a view can scan barcodes and apply a photo effect at the same time.</para>
 /// <para>An effect inherits the view's <see cref="BindableObject.BindingContext"/>, so its bindable properties, such as a watermark text,
 /// can bind to the page's view model. The toolkit never disposes an effect.</para>

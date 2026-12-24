@@ -281,6 +281,13 @@ static class BindablePropertyGeneratorDiagnostics
 		DiagnosticSeverity.Warning,
 		"A static field or property holds one instance, so every object that uses it as the default value shares it, and a change made through one object shows up in all of them. Create a new instance for each object, for example by copying a collection with [.. source].");
 
+	public static readonly DiagnosticDescriptor CallbackCodeDoesNotCompile = CreateDescriptor(
+		"MCTSG044",
+		"Callback code does not compile",
+		"The code in {0} does not compile: {1}; correct the code, or move it to a static method and name that method with nameof",
+		DiagnosticSeverity.Error,
+		"A callback string can hold code, such as a lambda. The generator copies it unchanged into a generated file that repeats the using directives of your file, and the compiler checks it there. Correct the code, or move it to a static method and name that method with nameof, so that the editor checks, completes and refactors it like any other code.");
+
 	internal static readonly ImmutableDictionary<string, DiagnosticDescriptor> DescriptorsById = ImmutableDictionary.CreateRange(StringComparer.Ordinal,
 	[
 		CreateEntry(UnsupportedPropertyAccessibility),
@@ -322,6 +329,7 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(DocumentationAttributeLineNameIsUnreachable),
 		CreateEntry(DocumentationIgnoredBecauseAccessorIsNone),
 		CreateEntry(DefaultValueIsSharedStaticInstance),
+		CreateEntry(CallbackCodeDoesNotCompile),
 	]);
 
 	static DiagnosticDescriptor CreateDescriptor(string id, string title, string messageFormat, DiagnosticSeverity severity, string description) => new(

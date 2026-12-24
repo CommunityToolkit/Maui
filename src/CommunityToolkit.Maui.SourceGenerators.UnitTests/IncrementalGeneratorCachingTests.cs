@@ -11,6 +11,8 @@ public class IncrementalGeneratorCachingTests
 	const string attachedConstructorCaseName = "AttachedConstructorAndMerge";
 	const string declaredRegularCaseName = "DeclaredRegularField";
 	const string declaredAttachedCaseName = "DeclaredAttachedField";
+	const string inlineCallbackCaseName = "InlineCallback";
+	const string attachedInlineCallbackCaseName = "AttachedInlineCallback";
 	const string unrelatedSourceBeforeEdit = "namespace Other; public class Unrelated { }";
 	const string unrelatedSourceAfterEdit = "namespace Other; public class Unrelated { public int Edited; }";
 
@@ -44,6 +46,8 @@ public class IncrementalGeneratorCachingTests
 		attachedConstructorCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedConstructorHostSource("HostOne", "Rank"), AttachedMergedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		declaredRegularCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), DeclaredBindablePropertyHostSource("HostOne", "Rank"), DeclaredBindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		declaredAttachedCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), DeclaredAttachedHostSource("HostOne", "Rank"), DeclaredAttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		inlineCallbackCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), InlineCallbackHostSource("HostOne", "Rank"), InlineCallbackHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		attachedInlineCallbackCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedInlineCallbackHostSource("HostOne", "Rank"), AttachedInlineCallbackHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
 		_ => throw new ArgumentOutOfRangeException(nameof(generatorName), generatorName, null)
 	};
 
@@ -53,6 +57,8 @@ public class IncrementalGeneratorCachingTests
 	[InlineData(attachedConstructorCaseName)]
 	[InlineData(declaredRegularCaseName)]
 	[InlineData(declaredAttachedCaseName)]
+	[InlineData(inlineCallbackCaseName)]
+	[InlineData(attachedInlineCallbackCaseName)]
 	public void EditInUnrelatedFile_ServesEveryPipelineStepFromCache(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -80,6 +86,8 @@ public class IncrementalGeneratorCachingTests
 	[InlineData(attachedConstructorCaseName)]
 	[InlineData(declaredRegularCaseName)]
 	[InlineData(declaredAttachedCaseName)]
+	[InlineData(inlineCallbackCaseName)]
+	[InlineData(attachedInlineCallbackCaseName)]
 	public void EditInsideAnnotatedType_RegeneratesOnlyThatType(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -112,6 +120,8 @@ public class IncrementalGeneratorCachingTests
 	[InlineData(attachedConstructorCaseName)]
 	[InlineData(declaredRegularCaseName)]
 	[InlineData(declaredAttachedCaseName)]
+	[InlineData(inlineCallbackCaseName)]
+	[InlineData(attachedInlineCallbackCaseName)]
 	public void TrackedPipelineOutputs_HoldNoSymbolsSyntaxOrCompilations(string generatorName)
 	{
 		var generatorCase = CreateCase(generatorName);
@@ -133,6 +143,27 @@ public class IncrementalGeneratorCachingTests
 				Assert.True(offenders.Count is 0, $"Tracked step '{stepName}' holds Roslyn objects: {string.Join(", ", offenders)}");
 			}
 		}
+	}
+
+	[Fact]
+	public void EditOfAUsingDirective_RewritesTheInlineCallbacksOfThatFileOnly()
+	{
+		// Arrange
+		var generatorCase = CreateCase(inlineCallbackCaseName);
+		var cancellationToken = TestContext.Current.CancellationToken;
+		var (compilationBeforeEdit, compilationAfterEdit) = CreateCompilations(generatorCase, generatorCase.FirstHostSource, "using Probe.Colors;\n" + generatorCase.FirstHostSource, cancellationToken, "HostOne.cs");
+
+		// Act
+		var driver = CreateDriver(generatorCase).RunGenerators(compilationBeforeEdit, cancellationToken).RunGenerators(compilationAfterEdit, cancellationToken);
+		var runAfterEdit = driver.GetRunResult().Results.Single();
+
+		// Assert
+		Assert.Null(runAfterEdit.Exception);
+		Assert.Contains("using Probe.Colors;", GetSource("Probe.HostOne-InlineCallbacks.g.cs"), StringComparison.Ordinal);
+		Assert.DoesNotContain("using Probe.Colors;", GetSource("Probe.HostTwo-InlineCallbacks.g.cs"), StringComparison.Ordinal);
+		Assert.Contains(IncrementalStepRunReason.Cached, runAfterEdit.TrackedOutputSteps.Single(static pair => pair.Key is "SourceOutput").Value.SelectMany(static step => step.Outputs).Select(static output => output.Reason));
+
+		string GetSource(string hintName) => runAfterEdit.GeneratedSources.Single(source => source.HintName == hintName).SourceText.ToString();
 	}
 
 	[Fact]
@@ -262,6 +293,31 @@ public class IncrementalGeneratorCachingTests
 			[BindableProperty]
 			public partial int {{propertyName}} { get; set; }
 		}
+		""";
+
+	static string InlineCallbackHostSource(string typeName, string propertyName) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		public partial class {{typeName}} : View
+		{
+			[BindableProperty(PropertyChangedMethodName = "(b, o, n) => Grid.SetRow(({{typeName}})b, 1)")]
+			public partial int {{propertyName}} { get; set; }
+		}
+		""";
+
+	static string AttachedInlineCallbackHostSource(string typeName, string propertyName) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		[AttachedBindableProperty<int>("{{propertyName}}", PropertyChangedMethodName = "(b, o, n) => Grid.SetRow((View)b, 1)")]
+		public partial class {{typeName}} : View { }
 		""";
 
 	static string DeclaredBindablePropertyHostSource(string typeName, string propertyName) =>

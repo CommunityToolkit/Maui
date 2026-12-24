@@ -160,6 +160,8 @@ sealed partial class MediaControlsService : Service
 		playerNotificationManager.SetUseChronometer(true);
 	}
 
+	public bool IsShowingAnotherSession(in MediaSession session) => notificationSession is not null && !ReferenceEquals(notificationSession, session);
+
 	// The service keeps running while another MediaElement is bound to it, so OnDestroy does not run when one of them goes away: the
 	// notification must then forget the session and the player of that MediaElement, or it keeps them (and, through the player, the
 	// MediaElement's platform view) alive. The notification of another MediaElement is left alone.

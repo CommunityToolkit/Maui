@@ -147,6 +147,25 @@ partial class CameraManager
 		}
 	}
 
+	public partial void UpdatePreviewEffect()
+	{
+		if (mediaCapture is not null)
+		{
+			ReportUnsupportedPreviewEffect();
+		}
+	}
+
+	void ReportUnsupportedPreviewEffect()
+	{
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		failureReporter.ReportAttachFailure(new PlatformNotSupportedException("Preview effects aren't supported on Windows."));
+	}
+
 	public partial void UpdateZoom(float zoomLevel)
 	{
 		if (!isInitialized || mediaCapture is null || !mediaCapture.VideoDeviceController.ZoomControl.Supported)
@@ -162,6 +181,13 @@ partial class CameraManager
 		}
 
 		mediaCapture.VideoDeviceController.ZoomControl.Value = zoomLevel;
+	}
+
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		mediaElement?.Stretch = IsPreviewCropped
+			? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
+			: Microsoft.UI.Xaml.Media.Stretch.Uniform;
 	}
 
 	public async partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
@@ -186,7 +212,7 @@ partial class CameraManager
 		}
 	}
 
-	private partial void PlatformDisconnect()
+	private static partial void PlatformDisconnect()
 	{
 	}
 
@@ -412,6 +438,7 @@ partial class CameraManager
 			return;
 		}
 
+		ReportUnsupportedPreviewEffect();
 
 		if (scenario is FrameAnalysisCameraScenario or PlatformCameraScenario)
 		{
@@ -524,8 +551,11 @@ partial class CameraManager
 		IDisposable? attachment = null;
 		Exception? attachFailure = null;
 		var didAttach = false;
+		var didClaim = false;
 		try
 		{
+			scenario.ClaimFor(this);
+			didClaim = true;
 			attachment = scenario switch
 			{
 				FrameAnalysisCameraScenario processor => await FrameAnalysisAdapter.StartAsync(capture,
@@ -580,7 +610,8 @@ partial class CameraManager
 					attachedScenario = null;
 				}
 
-				StopScenario(cancellation, scenario, attachment, failureReporter);
+				// Without the claim, another view owns this scenario's session, so none of its hooks run here
+				StopScenario(cancellation, didClaim ? scenario : null, attachment, failureReporter);
 				cancellation.Dispose();
 
 				if (attachFailure is not null)
@@ -638,6 +669,10 @@ partial class CameraManager
 		catch (Exception exception)
 		{
 			ReportDetachFailure(failureReporter, exception);
+		}
+		finally
+		{
+			scenario?.ReleaseClaim(this);
 		}
 	}
 

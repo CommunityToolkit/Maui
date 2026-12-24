@@ -436,6 +436,21 @@ sealed class AppleCreateViewCameraViewHandler : CameraViewHandler
 	}
 }
 
+// Fills the view natively, as an app can do in its own handler. Like AppleNoConnectCameraViewHandler it does not connect the camera.
+sealed class AppleFillCameraViewHandler : CameraViewHandler
+{
+	protected override UIView CreatePlatformView()
+	{
+		var platformView = base.CreatePlatformView();
+		((AVCaptureVideoPreviewLayer)platformView.Layer).VideoGravity = AVLayerVideoGravity.ResizeAspectFill;
+		return platformView;
+	}
+
+	protected override void ConnectHandler(UIView platformView)
+	{
+	}
+}
+
 // Like AppleNoConnectCameraViewHandler it does not connect the camera.
 sealed class AppleMapperCameraViewHandler : CameraViewHandler
 {

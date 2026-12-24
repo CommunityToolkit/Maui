@@ -12,4 +12,7 @@ public partial class CameraViewsViewModel : BaseViewModel
 
 	[RelayCommand]
 	static Task OpenSharedBarcodeScanningAsync() => Shell.Current.GoToAsync(AppShell.GetPageRoute(typeof(SharedBarcodeScanningViewModel)));
+
+	[RelayCommand]
+	static Task OpenLivePreviewEffectAsync() => Shell.Current.GoToAsync(AppShell.GetPageRoute(typeof(LivePreviewEffectViewModel)));
 }

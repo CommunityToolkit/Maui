@@ -23,13 +23,16 @@ public partial class SemanticOrderViewTests
 			var second = PlatformViewOf(buttons[1]);
 			var third = PlatformViewOf(buttons[2]);
 
+			// Generated, because a small fixed id can match one that Android generates for another view
+			var keptId = AView.GenerateViewId();
+
 			// As the second view of a pair: a positive id is kept, 0 and -1 are not valid view ids and are replaced.
-			first.Id = 4242;
+			first.Id = keptId;
 			second.Id = 0;
 			third.Id = AView.NoId;
 			container.UpdateViewOrder();
 
-			Assert.Equal(4242, first.Id);
+			Assert.Equal(keptId, first.Id);
 			Assert.True(second.Id > 0, $"id of the second view: {second.Id}");
 			Assert.True(third.Id > 0, $"id of the third view: {third.Id}");
 			AssertPlatformOrder(handler, buttons[0], buttons[1], buttons[2]);
@@ -40,7 +43,7 @@ public partial class SemanticOrderViewTests
 			container.UpdateViewOrder();
 
 			Assert.True(first.Id > 0, $"id of the first view: {first.Id}");
-			Assert.NotEqual(4242, first.Id);
+			Assert.NotEqual(keptId, first.Id);
 			Assert.Equal(secondId, second.Id);
 			AssertPlatformOrder(handler, buttons[0], buttons[1], buttons[2]);
 

@@ -46,6 +46,8 @@ public sealed class WinMediaManager(IMauiContext context, IMediaElement mediaEle
 	public Windows.System.Display.DisplayRequest NativeDisplayRequest => DisplayRequest;
 
 	public void CallDispose(bool disposing) => Dispose(disposing);
+
+	public ValueTask CallPlatformUpdateSource() => PlatformUpdateSource();
 }
 
 public sealed class WinMediaView(MediaPlayerElement mediaPlayerElement) : MauiMediaElement(mediaPlayerElement)
@@ -109,6 +111,31 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 				builder.Services.AddSingleton<ILoggerFactory>(loggerFactory);
 			}
 		});
+
+	// The click runs against the real application, so the toolkit hides and restores the navigation bar of the runner's own page: its value is
+	// captured first and put back afterwards, whatever happens in between.
+	protected static async Task RunAgainstTheRunnerPageAsync(Func<Page, bool, Task> scenario)
+	{
+		Page runnerPage;
+		try
+		{
+			runnerPage = WinMediaView.GetCurrentPage();
+		}
+		catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
+		{
+			throw new SkipException($"The runner app has no current page ({ex.Message}), so the toolkit's full-screen click cannot run against the real application.");
+		}
+
+		var runnerNavigationBarVisible = Shell.GetNavBarIsVisible(runnerPage);
+		try
+		{
+			await scenario(runnerPage, runnerNavigationBarVisible);
+		}
+		finally
+		{
+			Shell.SetNavBarIsVisible(runnerPage, runnerNavigationBarVisible);
+		}
+	}
 
 	// A run that requires DeviceTestCapabilities.MediaPlayback (the Windows CI jobs, which install Media Foundation) fails here instead of skipping,
 	// so that a runner without media support cannot turn most of the area into skips.
@@ -240,7 +267,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 
 			// Called directly because the manager runs it only on MediaOpened: it creates the Metadata helper (which subscribes to ButtonPressed) and
 			// publishes the title.
-			await (ValueTask)WinMediaReflection.Invoke(fixture.Manager, "UpdateMetadata")!;
+			await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager);
 		});
 
 		// A single publication sometimes never shows up in a lookup (CTM#3519). A moment with the controls off ends the session, so that switching them
@@ -291,6 +318,15 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeoutMilliseconds = decodeTimeoutMilliseconds) =>
 		AssertionExtensions.AssertEventually(condition, timeoutMilliseconds, 50, message);
 
+	// For a message that shows the values at the time of the failure
+	protected static async Task WaitUntilAsync(Func<bool> condition, Func<string> describeFailure, int timeoutMilliseconds = decodeTimeoutMilliseconds)
+	{
+		if (!await AssertHelpers.Wait(condition, timeoutMilliseconds, 50))
+		{
+			Assert.Fail(describeFailure());
+		}
+	}
+
 	// Only a fixture that opens no media may pass dispatchRequired: false, because native media events arrive on other threads and must be dispatched.
 	protected Task<WinMediaManagerFixture> CreateManagerAsync(Action<MediaElement>? configure = null, bool createPlatformView = true, bool? dispatchRequired = null, bool recordDispatches = false) =>
 		InvokeOnMainThreadAsync(() =>
@@ -298,7 +334,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			var view = new MediaElement();
 			configure?.Invoke(view);
 
-			// Resolve the view's dispatcher here, on the UI thread: MediaElement creates its status timer when the media opens, from a native thread.
+			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
 			_ = view.Dispatcher;
 
 			var countingDispatcher = dispatchRequired is not null || recordDispatches ? new WinMediaDispatcher(TestDispatcher.Current, dispatchRequired) : null;
@@ -372,7 +408,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		}
 	}
 
-	// Runs on the UI thread because a Source change starts and stops the MediaElement's status timer, which belongs there. A view without a handler
+	// Runs on the UI thread, where the handler's mapper applies a Source change. A view without a handler
 	// has no mapper, so pass its manager to apply the source; the exceptions of the manager's UpdateSource then reach the caller.
 	protected static Task SetSourceAsync(MediaElement view, CommunityToolkit.Maui.Views.MediaSource? source, MediaManager? manager = null) =>
 		InvokeOnMainThreadAsync(async () =>

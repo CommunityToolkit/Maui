@@ -45,6 +45,44 @@ public class CameraScenarioTests
 	}
 
 	[Fact]
+	public void ClaimForLetsTheSameOwnerClaimAgain()
+	{
+		var scenario = new RecordingScenario();
+		var owner = new object();
+
+		scenario.ClaimFor(owner);
+		scenario.ClaimFor(owner);
+	}
+
+	[Fact]
+	public void ClaimForRejectsASecondOwnerWithoutRunningAnyHook()
+	{
+		var scenario = new RecordingScenario();
+		scenario.ClaimFor(new object());
+
+		var exception = Assert.Throws<CameraException>(() => scenario.ClaimFor(new object()));
+
+		Assert.Contains("one instance per CameraView", exception.Message, StringComparison.OrdinalIgnoreCase);
+		scenario.DetachFromSession();
+		Assert.Equal((0, 0), (scenario.AttachCount, scenario.DetachCount));
+	}
+
+	[Fact]
+	public void ReleaseClaimLetsTheOtherOwnerClaimAndIgnoresANonOwner()
+	{
+		var scenario = new RecordingScenario();
+		var firstOwner = new object();
+		var secondOwner = new object();
+		scenario.ClaimFor(firstOwner);
+
+		scenario.ReleaseClaim(secondOwner);
+		Assert.Throws<CameraException>(() => scenario.ClaimFor(secondOwner));
+
+		scenario.ReleaseClaim(firstOwner);
+		scenario.ClaimFor(secondOwner);
+	}
+
+	[Fact]
 	public void LifecycleHooksAreProtectedAndDataHooksArePublic()
 	{
 		const BindingFlags instanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;

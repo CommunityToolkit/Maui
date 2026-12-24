@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using Android.Media.Session;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
@@ -350,12 +351,44 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// The stopped player still holds the old position when it reports that it no longer plays: a handler that calls Stop() at a position would run twice.
+	[Fact]
+	public async Task StopReportsOnlyTheStartOfTheMedia()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldAutoPlay = true;
+			element.ShouldLoopPlayback = true;
+			element.Source = MediaSource.FromResource(toneAsset);
+		});
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayingPositionPassesAsync(mediaElement, TimeSpan.FromSeconds(0.3));
+			var player = GetPlayer(mediaElement);
+			// Only a player that moved on since the last report has an old position to report. Stop() runs in the same UI turn as the check.
+			await WaitUntilAsync(() => TimeSpan.FromMilliseconds(player.CurrentPosition) != mediaElement.Position, "The player never moved past MediaElement.Position.");
+			List<TimeSpan> positions = [];
+			mediaElement.PositionChanged += (_, e) => positions.Add(e.Position);
+
+			// Act
+			mediaElement.Stop();
+			await WaitForStateAsync(mediaElement, MediaElementState.Stopped);
+
+			// Assert
+			AotSafeAssert.SequenceEqual(new[] { TimeSpan.Zero }, positions);
+		});
+	}
+
 	// Stop() raises Stopped before it returns, and an app can disconnect the MediaElement from that handler (it leaves the page once playback
 	// stops). The disconnection releases the player and disposes the manager, so Stop() must not touch the player after that.
 	// Catches: PlatformStop seeking the disposed player after Player.Stop().
 	[Fact]
 	public async Task DisconnectingFromTheStoppedHandlerLetsStopReturn()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element =>
 		{
@@ -376,8 +409,12 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 				}
 			};
 
+			// Act
 			var exception = Record.Exception(mediaElement.Stop);
+			// A position update that the disconnection left on the main Looper would now run on the released player and end the app in this test.
+			await Task.Delay(300);
 
+			// Assert
 			Assert.True(hasDisconnected, "Stop() returned before it raised Stopped.");
 			Assert.Null(exception);
 		});
@@ -472,6 +509,7 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task StatusUpdateKeepsThePositionWhileTheDurationIsUnknown()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateQuietMediaElementAsync();
 
@@ -480,10 +518,33 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 			((IMediaElement)mediaElement).Position = TimeSpan.FromSeconds(3);
 			Assert.Equal(TimeSpan.Zero, mediaElement.Duration);
 
-			mediaElement.Handler!.Invoke(nameof(MediaElement.StatusUpdated));
+			// Act
+			mediaElement.Handler!.Invoke("StatusUpdated");
 
+			// Assert
 			// Duration zero means nothing is loaded: the player's position (0) must not overwrite the position.
 			Assert.Equal(TimeSpan.FromSeconds(3), mediaElement.Position);
+		});
+	}
+
+	// The toolkit no longer invokes this command, but custom handlers and apps that do still rely on it.
+	[Fact]
+	public async Task StatusUpdateCopiesThePlayersPosition()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateQuietMediaElementAsync();
+
+		await WithHandlerAsync(mediaElement, handler =>
+		{
+			((IMediaElement)mediaElement).Position = TimeSpan.FromSeconds(3);
+			((IMediaElement)mediaElement).Duration = TimeSpan.FromSeconds(5);
+
+			// Act
+			mediaElement.Handler!.Invoke("StatusUpdated");
+
+			// Assert
+			Assert.Equal(TimeSpan.Zero, mediaElement.Position);
 		});
 	}
 
@@ -528,6 +589,7 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 	[Fact]
 	public async Task PlayWhileTheSourceIsLoadingStartsPlaybackOnceItIsLoaded()
 	{
+		// Arrange
 		var artwork = await ReadAssetAsync(artworkAsset);
 		using var server = new LoopbackHttpServer(new Dictionary<string, (byte[], string)> { ["/art.png"] = (artwork, "image/png") });
 		var heldArtworkResponse = server.HoldResponses("/art.png");
@@ -541,15 +603,21 @@ public class MediaManagerPlaybackAndroidTests : MediaElementAndroidTestBase
 
 		await HostAsync(mediaElement, async _ =>
 		{
-			await WaitUntilAsync(() => server.HasRequest("HEAD", "/art.png"), "The artwork of the source was never requested.");
+			await WaitUntilAsync(() => server.HasRequest("GET", "/art.png"), "The artwork of the source was never requested.");
+			Assert.False(server.HasRequest("HEAD", "/art.png"));
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
+			// Act
 			mediaElement.Play();
 
+			// Assert
 			Assert.Equal(0, recorder.EndedCount);
 			Assert.Equal(MediaElementState.Opening, mediaElement.CurrentState);
 
+			// Act
 			heldArtworkResponse.SetResult();
+
+			// Assert
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 			Assert.Equal(0, recorder.EndedCount);
 		});

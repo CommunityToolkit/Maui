@@ -7,6 +7,21 @@ namespace CommunityToolkit.Maui.Core.Handlers;
 /// <summary>
 /// Handler definition for the <see cref="ICameraView"/> implementation on each platform.
 /// </summary>
+/// <remarks>
+/// <para>To show the camera in a platform view that your app creates, set <c>CameraViewHandler.PlatformViewFactory</c>. The view stays your app's:
+/// when the handler disconnects, the toolkit releases the camera but doesn't dispose your view.</para>
+/// <list type="bullet">
+/// <item><description>Android: the <c>PreviewView</c> keeps what your app set on it, such as its implementation mode, and its scale type until you set
+/// <see cref="Views.CameraView.PreviewAspect"/>. One exception: while <see cref="Views.CameraView.PreviewEffect"/> is set, the toolkit switches it to
+/// <c>ImplementationMode.Compatible</c> and restores your mode when the preview session ends. The toolkit doesn't clip your <c>PreviewView</c>: when it fills the view
+/// (the CameraX default, or <c>AspectFill</c>), set its <c>OutlineProvider</c> to <c>ViewOutlineProvider.Bounds</c> and <c>ClipToOutline</c> to <see langword="true"/>, so that the picture
+/// doesn't draw over the views around it.</description></item>
+/// <item><description>iOS and Mac Catalyst: the toolkit adds its preview to your <c>UIView</c>, behind your subviews and sized to follow your view, and removes it when the handler disconnects.
+/// <see cref="Views.CameraView.PreviewAspect"/> scales that preview, and its bars are black.</description></item>
+/// <item><description>Windows: only a <c>MediaPlayerElement</c> can show the preview. It keeps what your app set on it, and its <c>Stretch</c> until you set <see cref="Views.CameraView.PreviewAspect"/>.
+/// With any other element the camera works without a visible preview, and a warning is written to the trace output.</description></item>
+/// </list>
+/// </remarks>
 public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatformCameraPreviewView>, IDisposable
 {
 	/// <summary>
@@ -20,7 +35,9 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		[nameof(ICameraView.IsAvailable)] = MapIsAvailable,
 		[nameof(ICameraView.ZoomFactor)] = MapZoomFactor,
 		[nameof(ICameraView.ImageCaptureResolution)] = MapImageCaptureResolution,
-		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera
+		[nameof(ICameraView.SelectedCamera)] = MapSelectedCamera,
+		[nameof(ICameraView.PreviewEffect)] = MapPreviewEffect,
+		[nameof(ICameraView.PreviewAspect)] = MapPreviewAspect
 	};
 
 	/// <summary>
@@ -32,7 +49,7 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	readonly ICameraProvider cameraProvider = IPlatformApplication.Current?.Services.GetRequiredService<ICameraProvider>() ?? throw new CameraException($"{nameof(CameraProvider)} not found");
 
 	CameraManager? cameraManager;
-	CancellationTokenSource? photoCaptureLifetimeSource;
+	CancellationTokenSource? handlerLifetimeSource;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="CameraViewHandler	"/> class.
@@ -56,7 +73,7 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	internal CameraManager CameraManager => cameraManager
 		?? throw new InvalidOperationException($"{nameof(CameraManager)} cannot be used until the native view has been created");
 
-	internal CancellationToken PhotoCaptureLifetimeToken { get; private set; }
+	internal CancellationToken HandlerLifetimeToken { get; private set; }
 
 	/// <inheritdoc/>
 	public void Dispose()
@@ -68,6 +85,11 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	/// <summary>
 	/// Creates a platform-specific view that will be rendered on that platform.
 	/// </summary>
+	/// <remarks>
+	/// On Android 8.0 through 12 (API 26 through 31), the <c>PreviewView</c> that this method creates draws through a <c>TextureView</c>
+	/// (<c>ImplementationMode.Compatible</c>), because removing a <c>SurfaceView</c> preview there can crash the app (Android 12L and later fixed this). To use a <c>SurfaceView</c> there anyway,
+	/// return your own <c>PreviewView</c> from <c>CameraViewHandler.PlatformViewFactory</c>, which the handler then uses instead of this method.
+	/// </remarks>
 	protected override NativePlatformCameraPreviewView CreatePlatformView()
 	{
 		cameraManager = CreateCameraManager();
@@ -117,7 +139,7 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	{
 		if (disposing)
 		{
-			CancelPhotoCaptures();
+			CancelConnectionAndPhotoCaptures();
 			cameraManager?.Dispose();
 			cameraManager = null;
 		}
@@ -188,9 +210,19 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		handler.CameraManager.UpdateZoom(view.ZoomFactor);
 	}
 
-	void CancelPhotoCaptures()
+	static void MapPreviewEffect(CameraViewHandler handler, ICameraView view)
 	{
-		using var source = Interlocked.Exchange(ref photoCaptureLifetimeSource, null);
+		handler.CameraManager.UpdatePreviewEffect();
+	}
+
+	static void MapPreviewAspect(CameraViewHandler handler, ICameraView view)
+	{
+		handler.CameraManager.UpdatePreviewAspect();
+	}
+
+	void CancelConnectionAndPhotoCaptures()
+	{
+		using var source = Interlocked.Exchange(ref handlerLifetimeSource, null);
 		try
 		{
 			source?.Cancel();
@@ -198,13 +230,13 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 		catch (AggregateException ex)
 		{
 			// A cancellation callback supplied by an effect must not prevent native camera teardown.
-			Trace.TraceError($"{nameof(CameraViewHandler)}: photo capture cancellation failed: {ex}");
+			Trace.TraceError($"{nameof(CameraViewHandler)}: cancelling the connection and the photo captures failed: {ex}");
 		}
 	}
 
 	// Work that the handler starts on its own runs in async void methods: no caller awaits them, and an exception that escaped from one would
 	// terminate the app, so their failures are reported through the view's ErrorOccurred event instead. A failure after the handler was
-	// disconnected (the view is gone, for example because its page closed while the camera connected) is only traced
+	// disconnected (the view is gone) is only traced
 	void ReportError(ICameraView view, string work, Exception exception)
 	{
 		Trace.TraceError($"{nameof(CameraViewHandler)}: unable to {work}: {exception}");
@@ -217,11 +249,19 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 
 	async void ConnectCameraAndReportErrors(ICameraView cameraView)
 	{
+		// A handler that is connected again gets a new token, which must not decide how this connection ends
+		var handlerLifetimeToken = HandlerLifetimeToken;
+
 		// ConnectCamera reports a camera that cannot be connected itself; what fails before it gets that far (for example the camera
 		// discovery) is reported the same way
 		try
 		{
-			await CameraManager.ConnectCamera(CancellationToken.None);
+			await CameraManager.ConnectCamera(handlerLifetimeToken);
+		}
+		catch (OperationCanceledException) when (handlerLifetimeToken.IsCancellationRequested)
+		{
+			// The page closed before the camera connected. ReportError would still raise this on the closing page: the cancellation can resume this
+			// method inline, before Dispose has released the CameraManager
 		}
 		catch (Exception ex)
 		{
@@ -233,8 +273,8 @@ public partial class CameraViewHandler : ViewHandler<ICameraView, NativePlatform
 	{
 		ArgumentNullException.ThrowIfNull(MauiContext);
 
-		photoCaptureLifetimeSource = new();
-		PhotoCaptureLifetimeToken = photoCaptureLifetimeSource.Token;
+		handlerLifetimeSource = new();
+		HandlerLifetimeToken = handlerLifetimeSource.Token;
 		return new(MauiContext, VirtualView, cameraProvider, () => Init(VirtualView));
 
 		// When camera is loaded(switched), map the current flash mode to the platform view,

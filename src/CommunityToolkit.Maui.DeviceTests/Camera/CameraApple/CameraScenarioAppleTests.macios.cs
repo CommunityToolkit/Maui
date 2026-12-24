@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
+using CoreVideo;
+using Foundation;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -36,6 +38,72 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 
 			Assert.Equal(["create", "session:add-output", "attached", "session:remove-output", "detached"], events);
 			Assert.Empty(session.Outputs);
+		});
+	}
+
+	[Fact]
+	public async Task GrayscaleAnalysisRequestsFullRangeLumaWhenTheOutputOffersIt()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			using var scope = new AppleCameraManagerScope(MauiContext);
+			var session = new FakeCaptureSession();
+			scope.Access.CaptureSession = session;
+			scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-scenario-camera");
+			var scenario = new GrayscaleScenario();
+			scope.View.Scenario = scenario;
+
+			AttachScenario(scope.Manager, session);
+
+			var output = Assert.IsType<AVCaptureVideoDataOutput>(Assert.Single(session.Outputs));
+			var offersFullRange = output.AvailableVideoCVPixelFormatTypes?.Contains(CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange) is true;
+			var requestedFormat = ((NSNumber?)output.WeakVideoSettings?[CVPixelBuffer.PixelFormatTypeKey])?.UInt32Value;
+			var expectedFormat = offersFullRange
+				? CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange
+				: CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
+			AotSafeAssert.Equal<uint?>((uint)expectedFormat, requestedFormat);
+			DetachScenario(scope.Manager);
+		});
+	}
+
+	[Fact]
+	public async Task SecondManagerWithTheSameScenarioIsRejectedAndTheFirstStaysAttached()
+	{
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var events = new List<string>();
+			using var first = new AppleCameraManagerScope(MauiContext);
+			using var second = new AppleCameraManagerScope(MauiContext);
+			var firstSession = new FakeCaptureSession { Timeline = events };
+			var secondSession = new FakeCaptureSession { Timeline = events };
+			first.Access.CaptureSession = firstSession;
+			second.Access.CaptureSession = secondSession;
+			first.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-scenario-camera");
+			second.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-scenario-camera");
+			using var scenario = new RecordingPlatformScenario(events);
+			first.View.Scenario = scenario;
+			second.View.Scenario = scenario;
+			using var errors = new CameraErrorRecorder(second.View);
+
+			AttachScenario(first.Manager, firstSession);
+			AttachScenario(second.Manager, secondSession);
+			ReportPendingAttachFailure(second.Manager);
+
+			var error = Assert.IsType<CameraScenarioException>(Assert.Single(errors.Errors));
+			Assert.Same(scenario, error.Scenario);
+			Assert.Equal(1, scenario.AttachCount);
+			Assert.Equal(0, scenario.DetachCount);
+			Assert.Empty(secondSession.Outputs);
+			Assert.Single(firstSession.Outputs);
+
+			DetachScenario(first.Manager);
+			AttachScenario(second.Manager, secondSession);
+			Assert.Single(secondSession.Outputs);
+			DetachScenario(second.Manager);
 		});
 	}
 
@@ -251,6 +319,13 @@ public class CameraScenarioAppleTests : CameraHandlerTestBase
 			{
 				throw new InvalidOperationException("The scenario could not be detached.");
 			}
+		}
+	}
+
+	sealed class GrayscaleScenario : FrameAnalysisCameraScenario
+	{
+		public override void AnalyzeFrame(CameraFrame frame)
+		{
 		}
 	}
 }
