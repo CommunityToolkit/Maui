@@ -597,7 +597,7 @@ function Invoke-AndroidDeviceTests {
             }
 
             # A stuck camera close or lost CameraX state lives in the emulator's camera services, which outlive the app.
-            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-33') {
+            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-34') {
                 Restart-AndroidCameraStack -Adb $Adb -Serial $Serial
             }
         }
