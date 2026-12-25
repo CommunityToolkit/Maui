@@ -1993,7 +1993,7 @@ $script:AndroidCameraWedgeOrigin = 'The camera stack of this process is wedged; 
 $script:AndroidCameraWedgeFailFast = 'An earlier camera test left the camera stack of this process wedged, so this camera test can not run. '
 $script:AndroidCameraWedgeDetectors = @('is still inside CameraDeviceImpl.close', 'CameraX lists no camera in two samples')
 
-# Android 12 and 13 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer calls its
+# Android 12 to 14 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer calls its
 # consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock (fixed by AOSP 266f31ae0799).
 # The camera then never finishes closing, and Android ends the app when the finalizer of a capture session has waited 10 s for that close.
 $script:AndroidCameraFinalizerPattern = '^\S+ \S+\s+(\d+)\s+\d+ E AndroidRuntime: java\.util\.concurrent\.TimeoutException: android\.hardware\.camera2\.impl\.CameraCaptureSessionImpl\.finalize\(\) timed out'
@@ -2392,7 +2392,7 @@ function Get-AndroidPlatformCrash {
             return $null
         }
 
-        if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 80 -and $logcat.Count -gt 0) {
+        if ($ApiLevel -ge 32 -and $ApiLevel -le 34 -and $exitCode -eq 80 -and $logcat.Count -gt 0) {
             $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
             if ($markers.FinalizerLine -eq 0) {
                 return $null
@@ -2403,13 +2403,13 @@ function Get-AndroidPlatformCrash {
                 return $null
             }
 
-            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-33' `
-                -Title 'Android 12/13 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-34' `
+                -Title 'Android 12-14 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
                 -Blocker (Get-AndroidCrashBlocker -Markers $markers -Verdict $Verdict) `
                 -Evidence @("$($logcat[0].Name) line $($markers.FinalizerLine)", "device-evidence/anr/$deadlock")
         }
 
-        if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 1) {
+        if ($ApiLevel -ge 32 -and $ApiLevel -le 34 -and $exitCode -eq 1) {
             $wedge = Test-AndroidCameraWedge -Verdict $Verdict
             if ($null -eq $wedge) {
                 if ($ApiLevel -eq 33 -and $logcat.Count -gt 0) {
@@ -2454,7 +2454,7 @@ function Get-AndroidPlatformCrash {
                 $cause = 'stuck CameraDevice.close'
             }
 
-            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-33' -Title "Android 12/13 emulator camera wedge ($cause)" -Blocker $wedge.Blocker -Evidence $evidence -Detail (Get-AndroidCameraWedgeDetail -Wedge $wedge)
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-34' -Title "Android 12-14 emulator camera wedge ($cause)" -Blocker $wedge.Blocker -Evidence $evidence -Detail (Get-AndroidCameraWedgeDetail -Wedge $wedge)
         }
     }
     catch {
