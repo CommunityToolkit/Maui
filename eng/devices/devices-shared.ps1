@@ -1766,6 +1766,41 @@ function Save-AndroidEvidenceOutput {
     return $result
 }
 
+function Restart-AndroidDeadlockedSystemUi {
+    # Every test that needs System UI fails until Android ends a deadlocked one (see AndroidSystemUiDeadlockPattern), which takes over a minute or
+    # never happens. A System UI that works never logs the wait, so 10 s without an end to it is proof enough.
+    param([string]$Adb, [string]$Serial)
+
+    $deadlockSeconds = 10
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $readShell = {
+        param([string]$Command, [int]$TimeoutSeconds = 20)
+        [string](Invoke-DeviceTestProcess -FilePath $Adb -ArgumentList @('-s', $Serial, 'shell', $Command) -TimeoutSeconds $TimeoutSeconds).Output
+    }
+
+    $output = & $readShell 'now=$(date +%s); echo "now $now"; logcat -d -v epoch -T "$((now - 120)).0" -s BLASTBufferQueue:D'
+    $now = [regex]::Match($output, '(?m)^now (\d+)', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $wait = [regex]::Match($output, '(?m)^\s*(\d+)\.\d+\s+(\d+)\s+(\d+) D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers', [System.Text.RegularExpressions.RegexOptions]'CultureInvariant, RightToLeft')
+    if (-not $now.Success -or -not $wait.Success -or ([long]::Parse($now.Groups[1].Value, $invariant) - [long]::Parse($wait.Groups[1].Value, $invariant)) -lt $deadlockSeconds) {
+        return
+    }
+
+    $processId = $wait.Groups[2].Value
+    $threadId = $wait.Groups[3].Value
+    $state = & $readShell "tr '\0' ' ' < /proc/$processId/cmdline; cat /proc/$processId/task/$threadId/wchan"
+    if (-not $state.StartsWith('com.android.systemui ', [System.StringComparison]::Ordinal) -or $state.IndexOf('futex', [System.StringComparison]::Ordinal) -lt 0) {
+        return
+    }
+
+    # The stacks that SIGQUIT leaves in /data/anr prove the deadlock to Get-AndroidPlatformCrash. An older file can hold stacks of the same process,
+    # so only one more end marker than before says that the new ones are complete.
+    $countEndMarkers = "cat /data/anr/* 2>/dev/null | grep -c -- '----- end $processId -----'"
+    $restart = "log -t CtmDeviceTests 'Restarting System UI (pid $processId): deadlocked while it resized the picture-in-picture menu'; " +
+        "before=`$($countEndMarkers); kill -3 $processId; " +
+        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ `$($countEndMarkers) -gt `$before ] && break; sleep 1; done; kill -9 $processId"
+    [void](& $readShell $restart 40)
+}
+
 function Get-AndroidEvidenceProcesses {
     # toybox 'ps -A' (API 26+) and toolbox 'ps' (API 25) both print the user first, the pid second and the name last.
     param([string]$PsOutput)
@@ -2001,18 +2036,21 @@ $script:AndroidCameraWedgeOrigin = 'The camera stack of this process is wedged; 
 $script:AndroidCameraWedgeFailFast = 'An earlier camera test left the camera stack of this process wedged, so this camera test can not run. '
 $script:AndroidCameraWedgeDetectors = @('is still inside CameraDeviceImpl.close', 'CameraX lists no camera in two samples')
 
-# Android 12 and 13 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer calls its
-# consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock (fixed by AOSP 266f31ae0799).
+# Android 12 to 14 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer
+# or cancelBuffer calls its consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock
+# (fixed by AOSP 266f31ae0799).
 # The camera then never finishes closing, and Android ends the app when the finalizer of a capture session has waited 10 s for that close.
 $script:AndroidCameraFinalizerPattern = '^\S+ \S+\s+(\d+)\s+\d+ E AndroidRuntime: java\.util\.concurrent\.TimeoutException: android\.hardware\.camera2\.impl\.CameraCaptureSessionImpl\.finalize\(\) timed out'
-$script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect()', '(android::BufferQueue::ProxyConsumerListener::onFrameDequeued(', '(android::BufferQueueProducer::dequeueBuffer(')
+# Without parameter lists, because Android 14 prints none
+$script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect', '(android::BufferQueue::ProxyConsumerListener::onFrame', '(android::BufferQueueProducer::')
 
 # Android 13's System UI can deadlock while it resizes the menu of a picture-in-picture window that opened with the system bars hidden:
 # BLASTBufferQueue::onFrameAvailable waits without a timeout for a buffer that the stuck System UI would have to free. Picture-in-picture
-# may then not start until Android ends System UI, one to two minutes later, and the restarted System UI can deadlock again at once.
+# may then not start until System UI ends, and the restarted System UI can deadlock again at once.
 # The app's code has no part in it.
 $script:AndroidSystemUiDeadlockPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers'
-$script:AndroidSystemUiKilledPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ E AndroidRuntime: Process: com\.android\.systemui, PID: \d+'
+# System UI crashes when a thread of it waits too long for the stuck one. Otherwise nothing ends it, and Restart-AndroidDeadlockedSystemUi does.
+$script:AndroidSystemUiEndedPattern = '^(\S+ \S+)\s+(?:(?<pid>\d+)\s+\d+ E AndroidRuntime: Process: com\.android\.systemui, PID: \d+|\d+\s+\d+ I ActivityManager: Process com\.android\.systemui \(pid (?<pid>\d+)\) has died)'
 $script:AndroidSystemUiDeadlockFrames = @('(android::BLASTBufferQueue::onFrameAvailable(')
 # A test that began during the deadlock waits up to 30 s for picture-in-picture and up to 30 s more in its cleanup
 $script:AndroidSystemUiRecoverySeconds = 60
@@ -2119,13 +2157,13 @@ function Read-AndroidLogcatMarkers {
                 $lastSystemUiWait = $wait
             }
         }
-        elseif ($null -ne $lastSystemUiWait -and $line.IndexOf('Process: com.android.systemui', $ordinal) -ge 0) {
-            $killed = [regex]::Match($line, $script:AndroidSystemUiKilledPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
-            if ($killed.Success -and $killed.Groups[2].Value -ceq $lastSystemUiWait.Groups[2].Value) {
+        elseif ($null -ne $lastSystemUiWait -and $line.IndexOf('com.android.systemui', $ordinal) -ge 0) {
+            $ended = [regex]::Match($line, $script:AndroidSystemUiEndedPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($ended.Success -and $ended.Groups['pid'].Value -ceq $lastSystemUiWait.Groups[2].Value) {
                 $markers.SystemUiHangs.Add((New-Object PSObject -Property @{
-                            ProcessId = $killed.Groups[2].Value
+                            ProcessId = $ended.Groups['pid'].Value
                             HungAt    = $lastSystemUiWait.Groups[1].Value
-                            EndedAt   = $killed.Groups[1].Value
+                            EndedAt   = $ended.Groups[1].Value
                             EndLine   = $number
                         }))
                 $lastSystemUiWait = $null
@@ -2407,7 +2445,7 @@ function Get-AndroidPlatformCrash {
             return $null
         }
 
-        if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 80 -and $logcat.Count -gt 0) {
+        if ($ApiLevel -ge 32 -and $ApiLevel -le 34 -and $exitCode -eq 80 -and $logcat.Count -gt 0) {
             $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
             if ($markers.FinalizerLine -eq 0) {
                 return $null
@@ -2418,13 +2456,13 @@ function Get-AndroidPlatformCrash {
                 return $null
             }
 
-            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-33' `
-                -Title 'Android 12/13 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-34' `
+                -Title 'Android 12-14 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
                 -Blocker (Get-AndroidCrashBlocker -Markers $markers -Verdict $Verdict) `
                 -Evidence @("$($logcat[0].Name) line $($markers.FinalizerLine)", "device-evidence/anr/$deadlock")
         }
 
-        if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 1) {
+        if ($ApiLevel -ge 32 -and $ApiLevel -le 34 -and $exitCode -eq 1) {
             $wedge = Test-AndroidCameraWedge -Verdict $Verdict
             if ($null -eq $wedge) {
                 if ($ApiLevel -eq 33 -and $logcat.Count -gt 0) {
@@ -2476,7 +2514,7 @@ function Get-AndroidPlatformCrash {
                 $cause = 'stuck CameraDevice.close'
             }
 
-            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-33' -Title "Android 12/13 emulator camera wedge ($cause)" -Blocker $wedge.Blocker -Evidence $evidence -Detail (Get-AndroidCameraWedgeDetail -Wedge $wedge)
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-34' -Title "Android 12-14 emulator camera wedge ($cause)" -Blocker $wedge.Blocker -Evidence $evidence -Detail (Get-AndroidCameraWedgeDetail -Wedge $wedge)
         }
     }
     catch {

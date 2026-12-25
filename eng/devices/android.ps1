@@ -183,13 +183,20 @@ function Stop-AndroidBluetooth {
 
 function Start-AndroidEvidenceWatch {
     # A job and not a timer event: the main runspace is blocked in xharness's pipeline, which prints nothing while the app hangs.
-    param([string]$Adb, [string]$Serial, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
+    param([string]$Adb, [string]$Serial, [int]$ApiLevel, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
 
     try {
-        return Start-Job -ArgumentList @((Join-Path $PSScriptRoot 'devices-shared.ps1'), $Adb, $Serial, $PackageName, $Directory, $DeadlineUtc.Ticks) -ScriptBlock {
-            param($sharedScript, $adb, $serial, $packageName, $directory, $deadlineTicks)
+        return Start-Job -ArgumentList @((Join-Path $PSScriptRoot 'devices-shared.ps1'), $Adb, $Serial, $ApiLevel, $PackageName, $Directory, $DeadlineUtc.Ticks) -ScriptBlock {
+            param($sharedScript, $adb, $serial, $apiLevel, $packageName, $directory, $deadlineTicks)
             . $sharedScript
-            $wait = ([datetime]::new([long]$deadlineTicks, [System.DateTimeKind]::Utc) - [datetime]::UtcNow).TotalSeconds
+            $deadline = [datetime]::new([long]$deadlineTicks, [System.DateTimeKind]::Utc)
+            while ($apiLevel -eq 33 -and $deadline -gt [datetime]::UtcNow.AddMinutes(1)) {
+                Start-Sleep -Seconds 10
+                try { Restart-AndroidDeadlockedSystemUi -Adb $adb -Serial $serial }
+                catch { Write-Verbose "The next check may work: $($_.Exception.Message)" }
+            }
+
+            $wait = ($deadline - [datetime]::UtcNow).TotalSeconds
             if ($wait -gt 0) { Start-Sleep -Seconds ([int][Math]::Ceiling($wait)) }
             [void](Save-AndroidDeviceEvidence -Adb $adb -Serial $serial -PackageName $packageName -Directory $directory -Phase 'at -Timeout, while xharness still waited for the app')
         }
@@ -525,7 +532,7 @@ function Invoke-AndroidDeviceTests {
 
         $evidenceDirectory = Join-Path $androidOutput 'device-evidence'
         $watchDeadlineUtc = [datetime]::UtcNow.AddSeconds($Context.TimeoutSeconds)
-        $evidenceWatch = Start-AndroidEvidenceWatch -Adb $Adb -Serial $Serial -PackageName $applicationId -Directory $evidenceDirectory -DeadlineUtc $watchDeadlineUtc
+        $evidenceWatch = Start-AndroidEvidenceWatch -Adb $Adb -Serial $Serial -ApiLevel $ApiLevel -PackageName $applicationId -Directory $evidenceDirectory -DeadlineUtc $watchDeadlineUtc
         try {
             $androidExitCode = Invoke-XHarness -ArgumentList $androidArguments -OutputDirectory $androidOutput
         }
@@ -597,7 +604,7 @@ function Invoke-AndroidDeviceTests {
             }
 
             # A stuck camera close or lost CameraX state lives in the emulator's camera services, which outlive the app.
-            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-33') {
+            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-34') {
                 Restart-AndroidCameraStack -Adb $Adb -Serial $Serial
             }
         }
