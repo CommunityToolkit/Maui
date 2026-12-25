@@ -76,6 +76,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// screen also ends when the media element leaves its window, for example when its page is closed.
 	/// </para>
 	/// <para>
+	/// On Android and Windows, full screen also ends when navigation covers, hides or pops the page of the media element, unless the toolkit's
+	/// Popup covers it. On iOS and Mac Catalyst only the user can leave full screen.
+	/// </para>
+	/// <para>
 	/// Picture-in-picture changes it once picture-in-picture has started or ended, never when the user only asks for it: a start that the platform
 	/// refuses or that fails changes nothing. Only the media element's own picture-in-picture counts: a window that the app itself put in
 	/// picture-in-picture or in compact overlay leaves it where it was. The one exception is Android, while the video is full screen and
@@ -169,6 +173,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// full screen before. It pauses when the user closes the picture-in-picture window, and plays on when the user returns it to the app with the
 	/// window's button. On iOS, it pauses in both cases while another page hides its page. The user can open another page of the app while
 	/// picture-in-picture shows, and the media element doesn't navigate back to its page when picture-in-picture ends.
+	/// </para>
+	/// <para>
+	/// On every platform, a video in picture-in-picture keeps playing while another page covers or hides its page. When picture-in-picture then
+	/// ends, the video pauses and doesn't go back to full screen. <see cref="MediaElementOptions.SetShouldPauseOnNavigation"/> turns that pause off.
 	/// </para>
 	/// <para>
 	/// Setting it to <see langword="false"/> hides the button and stops the automatic start, but doesn't end a picture-in-picture that is already

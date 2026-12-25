@@ -17,6 +17,8 @@ public static partial class TestCategory
 
 	public const string MediaElementHandlerWindows = nameof(MediaElementHandlerWindows);
 
+	public const string MediaElementNavigationWindows = nameof(MediaElementNavigationWindows);
+
 	public const string MauiMediaElementWindows = nameof(MauiMediaElementWindows);
 
 	public const string CustomTransportControlsWindows = nameof(CustomTransportControlsWindows);

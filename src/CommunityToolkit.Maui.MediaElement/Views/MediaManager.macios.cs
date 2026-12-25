@@ -32,6 +32,9 @@ public partial class MediaManager : IDisposable
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
+	// A Pause() or Stop() while the media opens has the last word over ShouldAutoPlay
+	bool isAutoPlayWithdrawn;
+
 	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
 	bool showsArtworkPoster;
 
@@ -184,6 +187,8 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformPlay()
 	{
+		isAutoPlayWithdrawn = false;
+
 		// Media that played to its end has nothing left to play: Play() starts it again from its start, as on Android.
 		if (Player is not null && PlayerItem is not null && Player.CurrentTime == PlayerItem.Duration)
 		{
@@ -195,6 +200,7 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformPause()
 	{
+		isAutoPlayWithdrawn = true;
 		Player?.Pause();
 	}
 
@@ -232,6 +238,8 @@ public partial class MediaManager : IDisposable
 
 	protected virtual partial void PlatformStop()
 	{
+		isAutoPlayWithdrawn = true;
+
 		// There's no Stop method so pause the video and reset its position
 		Player?.Seek(CMTime.Zero);
 		Player?.Pause();
@@ -259,12 +267,17 @@ public partial class MediaManager : IDisposable
 		// First, because the Pause() below already reads the artwork of the new media: an artwork that cannot be loaded is logged once
 		metaData?.ForgetResolvedArtwork();
 
+		isAutoPlayWithdrawn = false;
+
 		// AVPlayer keeps its rate when its media is replaced, and would start this source without ShouldAutoPlay. It is paused before Opening is raised,
 		// so that Paused is reported for the previous media
 		if (!MediaElement.ShouldAutoPlay && Player is not null && Player.Rate is not 0)
 		{
 			Player.Pause();
 		}
+
+		// The size of the previous video is not that of the media that opens now
+		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
 
 		MediaElement.CurrentStateChanged(MediaElementState.Opening);
 
@@ -1071,7 +1084,7 @@ public partial class MediaManager : IDisposable
 
 				// Start playback before raising MediaOpened so a Pause(), Stop() or SeekTo() from a MediaOpened handler isn't overridden. A Speed
 				// of 0 pauses the media (PlatformUpdateSpeed): Play() would start it at the default rate, which RateChanged would make the Speed
-				if (MediaElement.ShouldAutoPlay && MediaElement.Speed is not 0)
+				if (MediaElement.ShouldAutoPlay && !isAutoPlayWithdrawn && MediaElement.Speed is not 0)
 				{
 					// Start at the requested Speed with a single rate change. Play() followed by setting Rate changes the rate twice,
 					// and RateChanged, which copies the player's rate into Speed, then keeps switching Speed between 1 and the requested value

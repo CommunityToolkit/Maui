@@ -272,6 +272,47 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	}
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task PauseOrStopWhileTheMediaOpensKeepsAutoPlayFromStartingIt(bool isStop)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAutoPlay = true;
+		var events = new MediaElementEvents(mediaElement);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			using var manager = CreateManager(mediaElement);
+			manager.CreatePlatformView();
+			var fake = new AppleFakeAVPlayer();
+			await WithFakePlayerAsync(manager, fake, async () =>
+			{
+				var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
+
+				// Act
+				if (isStop)
+				{
+					manager.Stop();
+				}
+				else
+				{
+					manager.Pause();
+				}
+
+				await manager.RunItemStatusHandler(item, CancellationToken.None);
+
+				// Assert
+				Assert.Equal(0, fake.PlayCount);
+				AotSafeAssert.Empty(fake.RatesSet);
+				Assert.Equal(1, events.Opened);
+			});
+		});
+	}
+
+	[Theory]
 	[InlineData("Duration")]
 	[InlineData("Rate")]
 	[InlineData("State")]

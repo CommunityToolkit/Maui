@@ -39,7 +39,8 @@ public partial class MediaElementHandler
 		[nameof(MediaElement.PlayRequested)] = MapPlayRequested,
 		[nameof(MediaElement.PauseRequested)] = MapPauseRequested,
 		[nameof(MediaElement.SeekRequested)] = MapSeekRequested,
-		[nameof(MediaElement.StopRequested)] = MapStopRequested
+		[nameof(MediaElement.StopRequested)] = MapStopRequested,
+		[nameof(MediaElement.ReturnToPageRequested)] = MapReturnToPageRequested
 	};
 
 	/// <summary>
@@ -290,6 +291,18 @@ public partial class MediaElementHandler
 		ArgumentNullException.ThrowIfNull(handler);
 
 		handler.MediaManager?.Stop();
+	}
+
+	internal static void MapReturnToPageRequested(MediaElementHandler handler, MediaElement mediaElement, object? args)
+	{
+		// AVKit has no public API to leave its full screen
+#if ANDROID || WINDOWS
+		// The command can arrive after DisconnectHandler, and the PlatformView property throws then
+		if (((IElementHandler)handler).PlatformView is MauiMediaElement platformView)
+		{
+			platformView.ReturnToPage();
+		}
+#endif
 	}
 
 	/// <summary>

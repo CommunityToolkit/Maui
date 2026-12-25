@@ -37,30 +37,6 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		MediaElement.MediaOpened += HandleMediaOpened;
 	}
 
-	protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
-	{
-		base.OnNavigatedFrom(args);
-
-		switch (args.NavigationType)
-		{
-			case NavigationType.Pop or NavigationType.PopToRoot or NavigationType.Remove:
-				MediaElement.Stop();
-				MediaElement.Handler?.DisconnectHandler();
-				break;
-
-			// The page stays in the navigation stack and can be shown again, for example after the Popup (a modal page) closes,
-			// or when Shell comes back to this flyout item: keep the player, and only pause the media
-			default:
-				// The user keeps watching in picture-in-picture while using the rest of the app: OnFullScreenStateChanged pauses the video when it ends
-				if (MediaElement.FullScreenState is not MediaElementScreenState.PictureInPicture)
-				{
-					MediaElement.Pause();
-				}
-
-				break;
-		}
-	}
-
 	async void HandleMediaOpened(object? sender, EventArgs e)
 	{
 		await Toast.Make("Media opened").Show();
@@ -89,12 +65,6 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 	{
 		logger.LogInformation("Full screen state changed. Old State: {PreviousState}, New State: {NewState}", e.PreviousState, e.NewState);
 		LastFullScreenChangeLabel.Text = $"Last full-screen or picture-in-picture change: {e.PreviousState} to {e.NewState}";
-
-		// The video went back to a page that the user can't see: without this, its sound would go on
-		if (e.PreviousState is MediaElementScreenState.PictureInPicture && Shell.Current.CurrentPage != this)
-		{
-			MediaElement.Pause();
-		}
 	}
 
 	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => logger.LogInformation("Media failed. Error: {ErrorMessage}", e.ErrorMessage);
@@ -435,6 +405,7 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 
 	async void DisplayPopup(object? sender, EventArgs? e)
 	{
+		// A Popup doesn't pause the media of the page below it: both would play at the same time
 		MediaElement.Pause();
 
 		MediaSource source;

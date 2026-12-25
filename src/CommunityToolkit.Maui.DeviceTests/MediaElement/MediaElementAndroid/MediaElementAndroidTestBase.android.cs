@@ -155,18 +155,7 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	protected static void SetCurrentState(MediaElement mediaElement, MediaElementState state) =>
 		((IMediaElement)mediaElement).CurrentStateChanged(state);
 
-	/// <summary>
-	/// On the API 28 emulator (and, by the same skip, API 27) the media codec service (omx@1.0-service) crashes now and then while it decodes (SIGSEGV,
-	/// "&gt;&gt;&gt; media.codec &lt;&lt;&lt;" in logcat) and ExoPlayer fails the load with ERROR_CODE_DECODING_FAILED: 1 of 30 loads of the
-	/// 2 s test video, and it was seen in full runs too. None of the code these tests cover depends on the Android version
-	/// (OnVideoSizeChanged, the resize modes, the TextureView), so they run on API 29 and later and on devices, and skip visibly on the old
-	/// emulator instead of failing CI at random.
-	/// </summary>
-	protected static void SkipWhereTheVideoDecoderIsUnreliable() =>
-		Skip.If(!OperatingSystem.IsAndroidVersionAtLeast(29) && IsEmulator(),
-			"The API 28 emulator's media codec service crashes intermittently while decoding H.264 (ERROR_CODE_DECODING_FAILED), and the older emulators (API 27 in CI) are skipped with it; the video tests cover no version-specific code and run on API 29+ and on devices.");
-
-	static bool IsEmulator() => Android.OS.Build.Hardware is "ranchu" or "goldfish";
+	protected static void SkipWhereTheVideoDecoderIsUnreliable() => MediaElementSupport.SkipWhereTheVideoDecoderIsUnreliable();
 
 	/// <summary>
 	/// For tests of the platform view without a handler: it shows the video in the view type that the handler uses by default on this Android version.
