@@ -49,6 +49,7 @@ $script:DeviceTestExitCodeNames = @{
 # Get-DeviceTestVerdict never returns one of the codes below for results that contain a failed test, and
 # Invoke-DeviceTestWithRetries never retries such a verdict.
 $script:DeviceTestInfraExitCodes = @(78, 81, 83, 84, 86, 88, 89, 90, 91, 92)
+$script:DeviceTestPlatformCrashRetries = 2
 
 function Get-DeviceTestExitCodeName {
     param([int]$ExitCode)
@@ -1113,7 +1114,7 @@ function Get-DeviceTestPlatformCrashMessage {
     }
 
     if ($WillRetry) {
-        return "$known The leg ran once more; attempt $($Number + 1) decides the result."
+        return "$known The leg ran again as attempt $($Number + 1)."
     }
 
     return "$known It was not retried: $NotRetriedBecause."
@@ -1131,6 +1132,7 @@ function Invoke-DeviceTestWithRetries {
 
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $retried = @()
+    $retriedPlatformCrashIds = @()
     $attempts = @()
     $notes = @()
     $number = 1
@@ -1141,7 +1143,6 @@ function Invoke-DeviceTestWithRetries {
         # An attempt can say that another one cannot help (NoRetry), for example when the device it ran on is gone.
         $noRetry = $null -ne $verdict.PSObject.Properties['NoRetry'] -and $verdict.NoRetry
         $hasRetryLeft = $number -le $Context.InfraRetries
-        $isFirstRetry = $retried.Count -eq 0
 
         $platformCrash = $null
         if ($null -ne $FindPlatformCrash -and $verdict.ExitCode -ne 0 -and -not $isInfrastructureFailure -and -not $noRetry) {
@@ -1158,7 +1159,10 @@ function Invoke-DeviceTestWithRetries {
 
         $isPlatformCrashRetry = $null -ne $platformCrash -and $platformCrash.Explained -eq $true -and -not $platformCrash.Error
         $isInfrastructureRetry = $isInfrastructureFailure -and -not $hasFailedTests
-        $willRetry = $verdict.ExitCode -ne 0 -and -not $noRetry -and $hasRetryLeft -and ($isInfrastructureRetry -or ($isPlatformCrashRetry -and $isFirstRetry))
+        # Two different platform bugs can hit one leg. The same bug twice in a row, or a third one, needs a person to look at it.
+        $wasEveryRetryForAnotherPlatformCrash = $isPlatformCrashRetry -and $retried.Count -eq $retriedPlatformCrashIds.Count -and $retriedPlatformCrashIds -cnotcontains $platformCrash.Id
+        $hasPlatformCrashRetryLeft = $Context.InfraRetries -gt 0 -and $retried.Count -lt $script:DeviceTestPlatformCrashRetries -and $wasEveryRetryForAnotherPlatformCrash
+        $willRetry = $verdict.ExitCode -ne 0 -and -not $noRetry -and (($isInfrastructureRetry -and $hasRetryLeft) -or $hasPlatformCrashRetryLeft)
 
         $attemptRecord = New-Object PSObject -Property ([ordered]@{
             Attempt           = $number
@@ -1192,8 +1196,11 @@ function Invoke-DeviceTestWithRetries {
                 elseif (-not $platformCrash.Explained) {
                     $attemptRecord.NotRetriedBecause = $platformCrash.Blocker
                 }
-                elseif (-not $isFirstRetry) {
-                    $attemptRecord.NotRetriedBecause = 'the single retry was already used'
+                elseif ($retriedPlatformCrashIds -ccontains $platformCrash.Id) {
+                    $attemptRecord.NotRetriedBecause = 'an earlier attempt was already retried for the same crash'
+                }
+                elseif ($retried.Count -gt 0) {
+                    $attemptRecord.NotRetriedBecause = "no retry is left after $($retried -join ' and ')"
                 }
                 else {
                     $attemptRecord.NotRetriedBecause = 'it would be retried once on CI (-InfraRetries is 0 here)'
@@ -1212,6 +1219,7 @@ function Invoke-DeviceTestWithRetries {
         if ($willRetry -and $isPlatformCrashRetry) {
             Write-DeviceTestWarning -Title "Device tests ($($Context.Leg))" -Message "$($Project.Name): attempt $number ended with $($verdict.ExitCode) ($($verdict.ExitCodeName)) in the known platform crash $($platformCrash.Id); retrying."
             $retried += "$($verdict.ExitCode) ($($verdict.ExitCodeName)), known platform crash $($platformCrash.Id)"
+            $retriedPlatformCrashIds += $platformCrash.Id
         }
         else {
             Write-DeviceTestWarning -Title "Device tests ($($Context.Leg))" -Message "$($Project.Name): attempt $number ended with $($verdict.ExitCode) ($($verdict.ExitCodeName)), an infrastructure failure; retrying."
@@ -1339,7 +1347,7 @@ function Write-DeviceTestSummary {
             }
 
             if ($verdict.Retried.Count -gt 0) {
-                $result = "$result (RETRIED after $($verdict.Retried -join ', '))"
+                $result = "$result (RETRIED after $($verdict.Retried -join ' and '))"
             }
 
             $lines.Add("| $($verdict.Project) | $result | $($verdict.Total) | $($verdict.Passed) | $($verdict.Failed) | $($verdict.Skipped) | $($verdict.Errors) | $($verdict.ExitCode) ($($verdict.ExitCodeName)) | $(Format-DeviceTestDuration $verdict.Duration) |")
@@ -1998,7 +2006,7 @@ function Save-AndroidDeviceEvidence {
     return $Directory
 }
 
-# Known Android platform crashes that a failed leg may retry once (see Invoke-DeviceTestWithRetries).
+# Known Android platform crashes that a failed leg may retry, once for each of up to two different ones (see Invoke-DeviceTestWithRetries).
 # Strings are matched ordinally: Turkish casing would corrupt these ASCII keywords.
 $script:AndroidCrashDeadlineChecks = 5000
 $script:AndroidCrashDebugWindow = 150

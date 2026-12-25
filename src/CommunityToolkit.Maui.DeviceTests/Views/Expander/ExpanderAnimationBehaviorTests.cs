@@ -679,7 +679,7 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			// Act & Assert
 			foreach (var firstVisibleRow in new[] { 0, 50, 0, 75 })
 			{
-				collectionView.ScrollTo(firstVisibleRow, position: ScrollToPosition.Start, animate: false);
+				await ScrollToRowAsync(collectionView, expanders, firstVisibleRow);
 
 				// Until a scroll's layout settles, UIKit can show the scrolled-to row alone.
 				var didTheRowsSettle = await AssertHelpers.Wait(() => FindShownExpander(expanders, firstVisibleRow) is not null && GetShownExpanders(expanders).Count() > 2 && GetShownExpanders(expanders).All(ShowsTheStateOfItsRow), timeout: layoutTimeout);
@@ -692,6 +692,17 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			// Assert
 			AotSafeAssert.Equal(0, fractionWrites.Count);
 		});
+	}
+
+	// A CollectionView on Windows can stop past the requested row, also with plain rows, and stays there until it's asked again
+	static async Task ScrollToRowAsync(CollectionView collectionView, List<Expander> expanders, int row)
+	{
+		collectionView.ScrollTo(row, position: ScrollToPosition.Start, animate: false);
+
+		if (OperatingSystem.IsWindows() && !await AssertHelpers.Wait(() => FindShownExpander(expanders, row) is not null))
+		{
+			collectionView.ScrollTo(row, position: ScrollToPosition.Start, animate: false);
+		}
 	}
 
 	static bool ShowsTheStateOfItsRow(Expander expander) => expander.BindingContext is ExpanderRow row && IsAbout(GetPlatformRect(expander).Height, row.IsExpanded ? expandedHeight : headerHeight);
