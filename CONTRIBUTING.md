@@ -104,6 +104,15 @@ Every test method (unit and device) is split into three parts marked with the co
 
 In addition, we would want a new feature or change to be as clear as possible for other developers. Please add a sample to the sample app as part of your PR and also provide a PR to our [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
 
+#### Third-party assets in the sample app
+
+The Toolkit uses the [MIT license](LICENSE). Third-party fonts, images and media retain their own terms.
+
+1. Verify that the upstream license for the exact asset permits redistribution in the repository and sample app. Ask maintainers about unclear rights before merge.
+2. Add the asset path, upstream source, license and any modifications to [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Preserve required license text, copyright and attribution, including any applicable upstream NOTICE.
+3. Keep sample assets and dependencies in the sample project. For assets supplied by a package, pin the reviewed version and add it to the ignore list in [.github/dependabot.yml](.github/dependabot.yml) so updates receive a fresh license review.
+4. Follow the [.NET Foundation copyright guidance](https://github.com/dotnet-foundation/foundation/blob/master/guidance/copyright.md) and [Contribution License Agreement](https://dotnetfoundation.org/docs/default-source/default-document-library/contribution-license-agreement.pdf). In the PR description, include `Submission containing materials of a third party:` followed by the third parties, licenses and known restrictions.
+
 #### Documentation
 
 Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`.
