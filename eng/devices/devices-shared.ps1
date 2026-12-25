@@ -1993,11 +1993,13 @@ $script:AndroidCameraWedgeOrigin = 'The camera stack of this process is wedged; 
 $script:AndroidCameraWedgeFailFast = 'An earlier camera test left the camera stack of this process wedged, so this camera test can not run. '
 $script:AndroidCameraWedgeDetectors = @('is still inside CameraDeviceImpl.close', 'CameraX lists no camera in two samples')
 
-# Android 12 to 14 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer calls its
-# consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock (fixed by AOSP 266f31ae0799).
+# Android 12 to 14 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer
+# or cancelBuffer calls its consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock
+# (fixed by AOSP 266f31ae0799).
 # The camera then never finishes closing, and Android ends the app when the finalizer of a capture session has waited 10 s for that close.
 $script:AndroidCameraFinalizerPattern = '^\S+ \S+\s+(\d+)\s+\d+ E AndroidRuntime: java\.util\.concurrent\.TimeoutException: android\.hardware\.camera2\.impl\.CameraCaptureSessionImpl\.finalize\(\) timed out'
-$script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect()', '(android::BufferQueue::ProxyConsumerListener::onFrameDequeued(', '(android::BufferQueueProducer::dequeueBuffer(')
+# Without parameter lists, because Android 14 prints none
+$script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect', '(android::BufferQueue::ProxyConsumerListener::onFrame', '(android::BufferQueueProducer::')
 
 # Android 13's System UI can deadlock while it resizes the menu of a picture-in-picture window that opened with the system bars hidden:
 # BLASTBufferQueue::onFrameAvailable waits without a timeout for a buffer that the stuck System UI would have to free. Picture-in-picture
