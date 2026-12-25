@@ -561,12 +561,15 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		{
 			var mediaElement = CreateMediaElementWithVideo();
 			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var window = GetDecorView(hostActivity);
+			var fullWidth = window.Width;
 			var hasPictureInPictureStarted = false;
 			platformView.FullScreenStateChanged += (_, e) => hasPictureInPictureStarted |= e.NewState is MediaElementScreenState.PictureInPicture;
 			GetPictureInPictureButton(playerView).PerformClick();
 
 			// Not IsInPictureInPictureMode: Android sets it before the start, and finishing the activity then ends picture-in-picture before it shows
 			await WaitUntilAsync(() => hasPictureInPictureStarted, "Picture-in-picture never started.", videoWaitTimeout);
+			await WaitUntilSmallWindowIsDrawnAsync(window, fullWidth);
 
 			// Act
 			platformView.DisconnectMediaElement();
@@ -1949,6 +1952,21 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	// A user can't press a button before the window has the focus. The focus that ends the launch would come after the press otherwise, and look like
 	// the user's return from picture-in-picture.
 	static Task WaitForWindowFocusAsync(AView view) => SoftKeyboardHelpers.EnsureWindowHasFocusAsync(view, videoWaitTimeout);
+
+	// Android 17 drops the last frame of a window that closes while it's resized for picture-in-picture, and that frame's callback then holds the
+	// activity for good. The next frame proves that Android has the resized one.
+	static async Task WaitUntilSmallWindowIsDrawnAsync(AView window, int fullWidth)
+	{
+		await WaitUntilAsync(() => window.Width < fullWidth, "The window never became small.", videoWaitTimeout);
+		if (OperatingSystem.IsAndroidVersionAtLeast(29))
+		{
+			var frameDrawnSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			var viewTreeObserver = window.ViewTreeObserver ?? throw new InvalidOperationException("The window has no ViewTreeObserver.");
+			viewTreeObserver.RegisterFrameCommitCallback(new Java.Lang.Runnable(() => frameDrawnSource.TrySetResult()));
+			window.Invalidate();
+			await frameDrawnSource.Task.WaitAsync(TimeSpan.FromMilliseconds(videoWaitTimeout));
+		}
+	}
 
 	static void ReportLifecycleEvent(AppCompatActivity activity, Lifecycle.Event? lifecycleEvent)
 	{
