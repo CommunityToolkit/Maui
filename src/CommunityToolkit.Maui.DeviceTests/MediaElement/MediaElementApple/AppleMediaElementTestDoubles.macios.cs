@@ -375,6 +375,12 @@ sealed class AppleTrackLoadingAsset(NSUrl url) : AVUrlAsset(url)
 	/// <summary>Simulates an event that the load raises synchronously.</summary>
 	public Action? DuringTrackLoad { get; set; }
 
+	/// <summary>Simulates slow remote media: the values that say whether it can play and has tracks never finish loading.</summary>
+	public bool KeepsLoadingValues { get; init; }
+
+	public override Task LoadValuesTaskAsync(string[] keys) =>
+		KeepsLoadingValues ? new TaskCompletionSource().Task : base.LoadValuesTaskAsync(keys);
+
 #pragma warning disable CS0618, CS0672 // The product calls this obsolete string overload.
 	public override Task<NSArray<AVFoundation.AVMutableCompositionTrack>> LoadTracksWithMediaTypeAsync(string mediaType)
 #pragma warning restore CS0618, CS0672
