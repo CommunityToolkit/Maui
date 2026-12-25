@@ -1766,6 +1766,41 @@ function Save-AndroidEvidenceOutput {
     return $result
 }
 
+function Restart-AndroidDeadlockedSystemUi {
+    # Every test that needs System UI fails until Android ends a deadlocked one (see AndroidSystemUiDeadlockPattern), which takes over a minute or
+    # never happens. A System UI that works never logs the wait, so 10 s without an end to it is proof enough.
+    param([string]$Adb, [string]$Serial)
+
+    $deadlockSeconds = 10
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $readShell = {
+        param([string]$Command, [int]$TimeoutSeconds = 20)
+        [string](Invoke-DeviceTestProcess -FilePath $Adb -ArgumentList @('-s', $Serial, 'shell', $Command) -TimeoutSeconds $TimeoutSeconds).Output
+    }
+
+    $output = & $readShell 'now=$(date +%s); echo "now $now"; logcat -d -v epoch -T "$((now - 120)).0" -s BLASTBufferQueue:D'
+    $now = [regex]::Match($output, '(?m)^now (\d+)', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $wait = [regex]::Match($output, '(?m)^\s*(\d+)\.\d+\s+(\d+)\s+(\d+) D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers', [System.Text.RegularExpressions.RegexOptions]'CultureInvariant, RightToLeft')
+    if (-not $now.Success -or -not $wait.Success -or ([long]::Parse($now.Groups[1].Value, $invariant) - [long]::Parse($wait.Groups[1].Value, $invariant)) -lt $deadlockSeconds) {
+        return
+    }
+
+    $processId = $wait.Groups[2].Value
+    $threadId = $wait.Groups[3].Value
+    $state = & $readShell "tr '\0' ' ' < /proc/$processId/cmdline; cat /proc/$processId/task/$threadId/wchan"
+    if (-not $state.StartsWith('com.android.systemui ', [System.StringComparison]::Ordinal) -or $state.IndexOf('futex', [System.StringComparison]::Ordinal) -lt 0) {
+        return
+    }
+
+    # The stacks that SIGQUIT leaves in /data/anr prove the deadlock to Get-AndroidPlatformCrash. An older file can hold stacks of the same process,
+    # so only one more end marker than before says that the new ones are complete.
+    $countEndMarkers = "cat /data/anr/* 2>/dev/null | grep -c -- '----- end $processId -----'"
+    $restart = "log -t CtmDeviceTests 'Restarting System UI (pid $processId): deadlocked while it resized the picture-in-picture menu'; " +
+        "before=`$($countEndMarkers); kill -3 $processId; " +
+        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ `$($countEndMarkers) -gt `$before ] && break; sleep 1; done; kill -9 $processId"
+    [void](& $readShell $restart 40)
+}
+
 function Get-AndroidEvidenceProcesses {
     # toybox 'ps -A' (API 26+) and toolbox 'ps' (API 25) both print the user first, the pid second and the name last.
     param([string]$PsOutput)
@@ -2011,10 +2046,11 @@ $script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::dis
 
 # Android 13's System UI can deadlock while it resizes the menu of a picture-in-picture window that opened with the system bars hidden:
 # BLASTBufferQueue::onFrameAvailable waits without a timeout for a buffer that the stuck System UI would have to free. Picture-in-picture
-# may then not start until Android ends System UI, one to two minutes later, and the restarted System UI can deadlock again at once.
+# may then not start until System UI ends, and the restarted System UI can deadlock again at once.
 # The app's code has no part in it.
 $script:AndroidSystemUiDeadlockPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers'
-$script:AndroidSystemUiKilledPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ E AndroidRuntime: Process: com\.android\.systemui, PID: \d+'
+# System UI crashes when a thread of it waits too long for the stuck one. Otherwise nothing ends it, and Restart-AndroidDeadlockedSystemUi does.
+$script:AndroidSystemUiEndedPattern = '^(\S+ \S+)\s+(?:(?<pid>\d+)\s+\d+ E AndroidRuntime: Process: com\.android\.systemui, PID: \d+|\d+\s+\d+ I ActivityManager: Process com\.android\.systemui \(pid (?<pid>\d+)\) has died)'
 $script:AndroidSystemUiDeadlockFrames = @('(android::BLASTBufferQueue::onFrameAvailable(')
 # A test that began during the deadlock waits up to 30 s for picture-in-picture and up to 30 s more in its cleanup
 $script:AndroidSystemUiRecoverySeconds = 60
@@ -2121,13 +2157,13 @@ function Read-AndroidLogcatMarkers {
                 $lastSystemUiWait = $wait
             }
         }
-        elseif ($null -ne $lastSystemUiWait -and $line.IndexOf('Process: com.android.systemui', $ordinal) -ge 0) {
-            $killed = [regex]::Match($line, $script:AndroidSystemUiKilledPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
-            if ($killed.Success -and $killed.Groups[2].Value -ceq $lastSystemUiWait.Groups[2].Value) {
+        elseif ($null -ne $lastSystemUiWait -and $line.IndexOf('com.android.systemui', $ordinal) -ge 0) {
+            $ended = [regex]::Match($line, $script:AndroidSystemUiEndedPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($ended.Success -and $ended.Groups['pid'].Value -ceq $lastSystemUiWait.Groups[2].Value) {
                 $markers.SystemUiHangs.Add((New-Object PSObject -Property @{
-                            ProcessId = $killed.Groups[2].Value
+                            ProcessId = $ended.Groups['pid'].Value
                             HungAt    = $lastSystemUiWait.Groups[1].Value
-                            EndedAt   = $killed.Groups[1].Value
+                            EndedAt   = $ended.Groups[1].Value
                             EndLine   = $number
                         }))
                 $lastSystemUiWait = $null
