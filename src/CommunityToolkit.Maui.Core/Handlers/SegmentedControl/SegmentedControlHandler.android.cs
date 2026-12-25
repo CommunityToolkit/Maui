@@ -70,8 +70,8 @@ public partial class SegmentedControlHandler
 		return new ColorStateList([checkedDisabledState, disabledState, checkedState, defaultState], [checkedDisabledArgb, disabledArgb, checkedArgb, uncheckedArgb]);
 	}
 
-	// MaterialButton reads these colors through AndroidX, which keeps color lists per theme until a garbage collection, so a new button can get
-	// the colors of the theme before a switch. Android itself returns the colors of the current theme.
+	// MaterialButton reads these colors through AndroidX, whose cache can return the previous theme's colors. Remove this workaround once
+	// androidx.core is 1.20.0 or later, which fixes the cache: https://github.com/androidx/androidx/commit/53a91534c3e4eb497acb99f5e55eedb0751423e5
 	static void UseColorsOfCurrentTheme(MaterialButton button)
 	{
 		var context = button.Context ?? throw new InvalidOperationException("The segment has no Android Context.");
