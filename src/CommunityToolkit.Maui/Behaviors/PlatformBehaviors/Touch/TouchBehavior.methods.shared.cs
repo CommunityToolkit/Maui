@@ -71,9 +71,14 @@ public partial class TouchBehavior : IDisposable
 		{
 			await gestureManager.ChangeStateAsync(this, animated, token);
 		}
-		catch (TaskCanceledException ex)
+		catch (OperationCanceledException ex)
 		{
 			Trace.TraceInformation("{0}", ex);
+		}
+		catch (Exception ex)
+		{
+			// A press and a hover await this in an async void, where an exception that escapes ends the app
+			Trace.TraceError("{0} could not apply the state {1}/{2} to its {3}: {4}", GetType().Name, CurrentTouchState, CurrentHoverState, Element?.GetType().Name, ex);
 		}
 	}
 

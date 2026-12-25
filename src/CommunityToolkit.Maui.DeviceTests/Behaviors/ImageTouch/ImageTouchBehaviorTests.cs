@@ -830,16 +830,20 @@ public partial class ImageTouchBehaviorTests : CommunityToolkitHandlerTestBase
 	[Fact]
 	public async Task StateUpdateThrowsInvalidOperationExceptionForAnElementThatIsNotAnImage()
 	{
+		// Arrange
 		SetupBuilder();
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
+			using var gestureManager = new GestureManager();
 			var behavior = new ImageTouchBehavior { IsEnabled = false };
 			behavior.Element = new Label();
 			behavior.IsEnabled = true;
 
-			var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => behavior.ForceUpdateState(CancellationToken.None));
+			// Act
+			var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => gestureManager.ChangeStateAsync(behavior, true, CancellationToken.None));
 
+			// Assert
 			Assert.Equal($"{nameof(ImageTouchBehavior)} can only be attached to an {nameof(Image)} or {nameof(ImageButton)}", exception.Message);
 		});
 	}
@@ -847,17 +851,22 @@ public partial class ImageTouchBehaviorTests : CommunityToolkitHandlerTestBase
 	[Fact]
 	public async Task StateUpdateThrowsNotSupportedExceptionForAnImageViewThatIsNeitherImageNorImageButton()
 	{
+		// Arrange
 		SetupBuilder();
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
+			using var gestureManager = new GestureManager();
+
 			// The source is set before the element: HandleDefaultImageSourceChanged has no element to change yet.
 			var behavior = new ImageTouchBehavior { IsEnabled = false, DefaultImageSource = defaultSource };
 			behavior.Element = new ImageViewThatIsNotAnImage();
 			behavior.IsEnabled = true;
 
-			var exception = await Assert.ThrowsAsync<NotSupportedException>(() => behavior.ForceUpdateState(CancellationToken.None));
+			// Act
+			var exception = await Assert.ThrowsAsync<NotSupportedException>(() => gestureManager.ChangeStateAsync(behavior, true, CancellationToken.None));
 
+			// Assert
 			Assert.Equal($"{typeof(ImageViewThatIsNotAnImage)} is not yet supported", exception.Message);
 		});
 	}

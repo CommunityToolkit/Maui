@@ -1,6 +1,5 @@
 using CommunityToolkit.Maui.Behaviors;
 using CommunityToolkit.Maui.Core;
-using Nito.AsyncEx;
 using Xunit;
 using View = Microsoft.Maui.Controls.View;
 
@@ -25,38 +24,33 @@ public class ImageTouchBehaviorTests() : BaseBehaviorTest<ImageTouchBehavior, Vi
 	}
 
 	[Fact]
-	public void VerifyCanOnlyBeAttachedToSupportedImages()
+	public async Task StateUpdateOfAnElementThatIsNotAnImage_ThrowsInvalidOperationException()
 	{
-		InvalidOperationException? exception = null;
+		// Arrange
+		// A disabled behavior attaches without the state update that this test starts itself
+		imageTouchBehavior.IsEnabled = false;
+		AttachTouchBehaviorToVisualElement(new MockView());
+		imageTouchBehavior.IsEnabled = true;
+		var gestureManager = new GestureManager();
 
-		var view = new MockView();
+		// Act & Assert
+		await Assert.ThrowsAsync<InvalidOperationException>(() => gestureManager.ChangeStateAsync(imageTouchBehavior, false, TestContext.Current.CancellationToken));
+	}
 
-		try
-		{
-			// Run using AsyncContext to catch Exception thrown by fire-and-forget ForceUpdateState(CancellationToken, bool)
-			AsyncContext.Run(() =>
-			{
-				AttachTouchBehaviorToVisualElement(view);
-			});
-		}
-		catch (InvalidOperationException e)
-		{
-			exception = e;
-		}
+	[Theory]
+	[InlineData(typeof(Image))]
+	[InlineData(typeof(ImageButton))]
+	public async Task StateUpdateOfAnImage_DoesNotThrow(Type imageType)
+	{
+		// Arrange
+		AttachTouchBehaviorToVisualElement((VisualElement)(Activator.CreateInstance(imageType) ?? throw new InvalidOperationException()));
+		var gestureManager = new GestureManager();
 
+		// Act
+		var exception = await Record.ExceptionAsync(() => gestureManager.ChangeStateAsync(imageTouchBehavior, false, TestContext.Current.CancellationToken));
 
-		var image = new Image();
-		AttachTouchBehaviorToVisualElement(image);
-
-		Assert.Single(image.Behaviors.OfType<ImageTouchBehavior>());
-
-		var imageButton = new ImageButton();
-		using var imageButtonBehavior = new ImageTouchBehavior();
-		imageButton.Behaviors.Add(imageButtonBehavior);
-		imageButtonBehavior.Element = imageButton;
-
-		Assert.Single(imageButton.Behaviors.OfType<ImageTouchBehavior>());
-		Assert.NotNull(exception);
+		// Assert
+		Assert.Null(exception);
 	}
 
 	[Fact(Timeout = (int)TestDuration.Short)]
