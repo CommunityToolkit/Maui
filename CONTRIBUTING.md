@@ -117,9 +117,13 @@ The Toolkit uses the [MIT license](LICENSE). Third-party fonts, images and media
 
 Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`.
 
-* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out.
+* **One page per feature.** Each control, converter, behavior or other feature has its own page. All pages of a kind have the same format, and each kind has a model page, for example [`ColorPicker`](https://learn.microsoft.com/dotnet/communitytoolkit/maui/views/color-picker) for views.
+* **Compile and run every sample that you add or change,** and check that it does what the text says. Show the `using` lines, and set `x:DataType` in XAML samples with bindings.
+* **Copy names, types and default values from the code,** never from memory.
+* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out. Only a PR that corrects the docs of a released version is ready for review right away.
 * Link the docs PR in the PR checklist of [the Pull Request template](.github/PULL_REQUEST_TEMPLATE.md).
 * When the API changes again, update the docs PR in the same round.
+* Reviewers, people and AI alike, review the docs PR together with the code PR.
 * Never use the null-forgiving operator (`!`) in documentation, except to show what not to do. This covers every code sample we publish: docs pages, XML docs, the wiki, READMEs and release notes. Developers copy our samples, and the operator hides a warning instead of handling `null`. Use the element's name, a type pattern or a null check:
 
 ```csharp
@@ -135,6 +139,8 @@ if (sender is Button button)
     button.IsEnabled = false;
 }
 ```
+
+The full rules, with the pages that a change needs, the format of a page and the rules for samples, tables and text, are in [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md).
 
 #### Breaking changes and release notes
 

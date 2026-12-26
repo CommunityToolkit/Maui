@@ -41,6 +41,7 @@
  - [ ] PR title says what the PR does, starts with a verb, and matches the diff
  - [ ] Breaking change to the public API: `breaking change` label added and the "Breaking changes and release notes" section filled in (for a behavior change: section filled in, and a maintainer decides on the label)
  - [ ] Documentation created or updated: https://github.com/MicrosoftDocs/CommunityToolkit/pulls <!-- Replace this link to the direct link to your Pull Request in the MicrosoftDocs/CommunityToolkit repo  -->
+ - [ ] If there is a docs PR: it follows the [docs format](https://github.com/CommunityToolkit/Maui/blob/main/.github/instructions/docs.instructions.md), and every sample that it adds or changes was compiled and run
 
 
  ### Additional information ###
