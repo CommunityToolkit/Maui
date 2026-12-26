@@ -2011,9 +2011,10 @@ function Save-AndroidDeviceEvidence {
 $script:AndroidCrashDeadlineChecks = 5000
 $script:AndroidCrashDebugWindow = 150
 $script:AndroidRunnerStartMarker = '[Runner executing:'
-# XHarness 11.0.0-prerelease.26611.4 writes '    <test> [FAIL]' when a test fails; its summary at the end of the run repeats the name with a number in front
-$script:AndroidFailedTestMarker = ' [FAIL]'
-$script:AndroidFailedTestPattern = '^(\S+ \S+).* DOTNET\s*:\s+(?!\d+\) )(\S.*?) \[FAIL\]\s*$'
+# XHarness's main branch writes '    <test> [FAIL]' when a test fails, its release/11.0 branch '\t[FAIL] <test>', and a version bump can switch between
+# builds of the two. The summary at the end of the run repeats each failure with a number in front.
+$script:AndroidFailedTestMarker = '[FAIL]'
+$script:AndroidFailedTestPattern = '^(?<time>\S+ \S+).* DOTNET\s*:\s+(?!\s*\d+\) )(?<before>.*?)\[FAIL\](?<after>.*)$'
 $script:AndroidFatalSignalPattern = ' F libc\s*: Fatal signal 11 \(SIGSEGV\), code (-?\d+)(?: \([A-Z_]+\))?, fault addr 0x([0-9a-f]+) in tid (\d+) \(([^)]*)\), pid \d+ \(([^)]*)\)'
 
 # Android 11 lacks the null check of AOSP 162f643 (https://android.googlesource.com/platform/frameworks/native/+/162f643), so Media3's
@@ -2099,8 +2100,8 @@ function Read-AndroidLogcatMarkers {
             elseif ($line.IndexOf($script:AndroidFailedTestMarker, $ordinal) -ge 0) {
                 $failed = [regex]::Match($line, $script:AndroidFailedTestPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
                 if ($failed.Success) {
-                    $markers.FailedTests.Add($failed.Groups[2].Value)
-                    $markers.FailedTestTimes.Add($failed.Groups[1].Value)
+                    $markers.FailedTests.Add(($failed.Groups['before'].Value + $failed.Groups['after'].Value).Trim())
+                    $markers.FailedTestTimes.Add($failed.Groups['time'].Value)
                 }
             }
         }
