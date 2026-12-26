@@ -341,9 +341,11 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 ## Documentation and Samples in Every Pull Request
 * Every pull request that adds, changes or removes public API or behavior has a docs pull request in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/` (published at https://learn.microsoft.com/dotnet/communitytoolkit/maui/).
 * Open the docs pull request as a **draft** and leave it a draft until the release ships. Link it in the PR template's checklist line ("Documentation created or updated").
+* Each control, converter, behavior or other feature has its own docs page in a fixed format. Its samples are compiled and run before they are published, and it shows the `using` lines that they need. The pages that a change needs, their format and the rules for samples, tables and text: [docs.instructions.md](instructions/docs.instructions.md).
 * Never use the null-forgiving operator (`!`) in documentation, except to show what not to do: docs pages, XML docs, the wiki, READMEs and release notes, code samples included. Developers copy our samples. Use the element's name (`SaveButton.IsEnabled = false`), a type pattern (`sender is Button button`) or a null check. When you review a pull request, flag it.
 * Add or update the matching usage in the sample app (`samples/CommunityToolkit.Maui.Sample`) and tests for the change. If either is omitted, the description says why.
-* When reviewing, flag a change to public API or behavior that has no docs pull request link.
+* When reviewing, flag a change to public API or behavior that has no docs pull request link, unless the PR checklist gives a correct reason why no page changes.
+* When reviewing, check the linked docs pull request too, by the list at the end of [docs.instructions.md](instructions/docs.instructions.md). It also says what to do when you can't read the docs pull request.
 
 ## Breaking Changes, Release Notes and Obsolete APIs
 * A pull request that breaks the public API gets the `breaking change` label. One that changes only behavior may need the label too: a maintainer decides, based on the impact on existing apps and on whether it is a bug fix that only affects apps that used the library incorrectly. When reviewing, point out the behavior change and leave the decision to the maintainer. Both kinds have a "Breaking changes and release notes" section in their description: what changed, who is affected and how to migrate.
