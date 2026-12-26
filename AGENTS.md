@@ -40,6 +40,7 @@ When a feature needs a newer OS version than the library's minimum for that plat
 * Keep view hierarchies flat. Never add a layout or `ContentView` level only to wrap a view, for example to clip, animate or pad it: every level adds its own measure and arrange to each layout pass, which costs most in lists. Use the view or layout that is already there (its own properties, Grid rows, a custom `ILayoutManager`). Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#keep-view-hierarchies-flat).
 * Comments say why, never what. Name things well, or extract a method, instead.
 * Use `Ordinal` or `Invariant` casing, comparison and formatting for machine strings, and test Turkish (`tr-TR`). Full rules: [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md).
+* Source generators follow the C# team's guidelines and our own rules: find code through a marker attribute with `ForAttributeWithMetadataName`, never by scanning classes for an interface or a base type; pass only comparable values (`record`s, `EquatableArray<T>`) through the pipeline, never symbols, syntax nodes, locations or compilations; write plain text, without `NormalizeWhitespace`; report diagnostics in a separate analyzer; and test that an unrelated edit reuses every cached output. Don't copy an existing generator without checking it: [#3624](https://github.com/CommunityToolkit/Maui/issues/3624) lists the ones that don't follow the rules yet. Full rules: [.github/instructions/source-generators.instructions.md](.github/instructions/source-generators.instructions.md).
 
 ## Realistic scenarios
 
@@ -78,6 +79,7 @@ When a feature needs a newer OS version than the library's minimum for that plat
 * [.github/instructions/codestyle.instructions.md](.github/instructions/codestyle.instructions.md): C# style
 * [.github/instructions/async.instructions.md](.github/instructions/async.instructions.md): asynchronous code
 * [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md): culture-safe code and Turkish tests
+* [.github/instructions/source-generators.instructions.md](.github/instructions/source-generators.instructions.md): source generators (the C# team's guidelines and our own rules)
 * [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md): Sample page headers
 * [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md): the docs PR: pages, format, samples, text, review
 * [.github/instructions/third-party-assets.instructions.md](.github/instructions/third-party-assets.instructions.md): adding, replacing or reviewing third-party assets
