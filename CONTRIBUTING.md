@@ -115,7 +115,7 @@ The Toolkit uses the [MIT license](LICENSE). Third-party fonts, images and media
 
 #### Documentation
 
-Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`.
+Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`. A fix after which the code does what the docs already say needs no docs PR: write "not needed" and the reason in the PR checklist.
 
 * **One page per feature.** Each control, converter, behavior or other feature has its own page. All pages of a kind have the same format, and each kind has a model page, for example [`ColorPicker`](https://learn.microsoft.com/dotnet/communitytoolkit/maui/views/color-picker) for views.
 * **Compile and run every sample that you add or change,** and check that it does what the text says. Show the `using` lines, and set `x:DataType` in XAML samples with bindings.
