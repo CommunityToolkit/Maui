@@ -1,5 +1,5 @@
 ---
-description: 'C# coding style guide covering naming conventions, code structure, element positioning (StyleCop SA1201, SA1202, SA1204, SA1214), control flow, nullability, and asynchronous programming'
+description: 'C# coding style guide covering naming conventions, code structure, element positioning (StyleCop SA1201, SA1202, SA1204, SA1214, SA1215), control flow, nullability, and asynchronous programming'
 applyTo: '**/*.cs'
 ---
 
@@ -646,7 +646,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 
 ### Element Positioning
 
-Write new and modified code in this order from the start. It is the order of StyleCop's [SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md), [SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md), [SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md) and [SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md) (version 1.3.180).
+Write new and modified code in this order from the start. It is the order of StyleCop's [SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md), [SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md), [SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md), [SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md) and [SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md) (version 1.3.180, which reports SA1215 as SA1214).
 
 In a file or namespace, after the extern aliases, `using` directives and namespace:
 
@@ -678,7 +678,7 @@ Then, within the same kind:
 
 1. By access level: public, internal, protected internal, protected, private protected, private
 2. Static before instance
-3. Readonly fields before other fields, both static and instance (SA1214, which also covers the former [SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md))
+3. Readonly fields before other fields, both static and instance (SA1214 and SA1215)
 
 Initialization order wins over these rules for a static field that depends on another one, and declaration order wins for the fields of a struct whose memory layout matters. Keep such members between `#pragma warning disable SA1201, SA1202, SA1204, SA1214` and `#pragma warning restore`, with a comment that says why. The bot puts a whole file back, with a warning, when a move would change the field order of a struct or could move a static field across one that its initializer reads, also through a method, property, constructor or generated method ([`eng/check-reordered-members.cs`](../../eng/check-reordered-members.cs)). That check matches names in one file, so keep the `#pragma` for an order that matters. The bot also can't move a member past a `#if` or `#pragma` line, so put those in order by hand.
 

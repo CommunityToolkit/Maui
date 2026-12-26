@@ -614,4 +614,4 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 
 ### Element Positioning
 
-Write new and modified code in the member order of [Element Positioning](../../instructions/codestyle.instructions.md#element-positioning). Don't comment on member order or formatting in a review: the nightly formatting bot fixes them.
+Write new and modified code in the member order of [Element Positioning](../../instructions/codestyle.instructions.md#element-positioning) (StyleCop rules SA1201, SA1202, SA1204, SA1214 and SA1215). Don't comment on member order or formatting in a review: the nightly formatting bot fixes them.

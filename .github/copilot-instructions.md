@@ -69,7 +69,7 @@ Every new or changed Sample page starts with a header: a first `Label` that says
 * Full rules: CONTRIBUTING.md, "Mark OS-version limits with [SupportedOSPlatform]".
 
 ### Element Positioning
-Write new and modified C# code in this order: by kind (fields, constructors, finalizers, delegates, events, enums, interfaces, extension blocks, properties, indexers, conversion operators, operators, methods, nested types), then by access level, static before instance, readonly fields first. Full order, with the exceptions: [Element Positioning](instructions/codestyle.instructions.md#element-positioning).
+Write new and modified C# code in this order: by kind (fields, constructors, finalizers, delegates, events, enums, interfaces, extension blocks, properties, indexers, conversion operators, operators, methods, nested types), then by access level, static before instance, readonly fields first (StyleCop rules SA1201, SA1202, SA1204, SA1214 and SA1215). Full order, with the exceptions: [Element Positioning](instructions/codestyle.instructions.md#element-positioning).
 
 The nightly bot runs `eng/format.ps1`, which formats the code and puts members in order, and opens a pull request with the result. No project references StyleCop.
 

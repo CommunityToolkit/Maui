@@ -61,8 +61,11 @@ dotnet_diagnostic.SA1202.severity = warning
 # SA1204: Static elements should appear before instance elements
 dotnet_diagnostic.SA1204.severity = warning
 
-# SA1214: Readonly fields should appear before non-readonly fields, static and instance (StyleCop reports the former SA1215 as SA1214)
+# SA1214: Readonly fields should appear before non-readonly fields
 dotnet_diagnostic.SA1214.severity = warning
+
+# SA1215: Instance readonly elements should appear before instance non-readonly elements (current StyleCop versions report this as SA1214)
+dotnet_diagnostic.SA1215.severity = warning
 
 # IDE0160: Use file scoped namespace
 csharp_style_namespace_declarations = file_scoped:error
