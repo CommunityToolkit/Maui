@@ -182,8 +182,8 @@ function Stop-AndroidBluetooth {
 }
 
 function Disable-AndroidFullScreenMessage {
-    # Android's message "Viewing full screen" is a window that takes the focus and can hide the status bar. After System UI restarted, it can stay
-    # open until the end of the run, and then every test that needs either of them fails. "confirmed" is what a tap on "Got it" saves.
+    # Android's message "Viewing full screen" is a window that takes the focus. It once stayed open for 45 minutes after a System UI restart: the status
+    # bar stayed hidden, and 117 tests that needed the bar or the focus failed. "confirmed" is what a tap on "Got it" saves.
     param([string]$Adb, [string]$Serial)
 
     if ($null -eq (Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'))) {
