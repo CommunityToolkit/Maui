@@ -181,6 +181,16 @@ function Stop-AndroidBluetooth {
     Write-DeviceTestWarning "Bluetooth is still on for $Serial (API 30), so its crash dialog may take the window focus from the keyboard tests (adbd root: $isRooted)."
 }
 
+function Disable-AndroidFullScreenMessage {
+    # Android's message "Viewing full screen" is a window that takes the focus and can hide the status bar. After System UI restarted, it can stay
+    # open until the end of the run, and then every test that needs either of them fails. "confirmed" is what a tap on "Got it" saves.
+    param([string]$Adb, [string]$Serial)
+
+    if ($null -eq (Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'))) {
+        Write-DeviceTestWarning "$Serial may show the message 'Viewing full screen', which takes the window focus from the tests: its setting could not be changed."
+    }
+}
+
 function Start-AndroidEvidenceWatch {
     # A job and not a timer event: the main runspace is blocked in xharness's pipeline, which prints nothing while the app hangs.
     param([string]$Adb, [string]$Serial, [int]$ApiLevel, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
@@ -755,6 +765,10 @@ try {
 
             if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 30) {
                 Stop-AndroidBluetooth -Adb $adbPath -Serial $serial
+            }
+
+            if ($serial -like 'emulator-*') {
+                Disable-AndroidFullScreenMessage -Adb $adbPath -Serial $serial
             }
 
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
