@@ -260,14 +260,22 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 ### Code Formatting
 
-To format your code, run `eng/format.ps1`. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository:
+A nightly bot runs `eng/format.ps1` and opens a pull request with the result, so you don't have to run it. To format your code yourself, run the script. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository, and then puts members in order:
 
 ```bash
 pwsh eng/format.ps1           # format every project
-pwsh eng/format.ps1 -Verify   # change nothing; fail if a file needs formatting
+pwsh eng/format.ps1 -Verify   # change nothing; fail if a file needs formatting or reordering
 ```
 
 Please use the script instead of a plain `dotnet format`. The script passes `--exclude-diagnostics CS0612 CS0618 CS0672 CS1062 CS1064`, which is required because, without it, `dotnet format` applies Roslyn's "Add `[Obsolete]`" code fix for these compiler warnings (see [dotnet/format#1230](https://github.com/dotnet/format/issues/1230)), adding the `[Obsolete]` attribute to every member that uses (CS0612, CS0618, CS1062, CS1064) or overrides (CS0672) an obsolete API. Excluding these diagnostics only affects `dotnet format`; the compiler still reports the warnings when building.
+
+For the member order, the script references `StyleCop.Analyzers` ([eng/member-order.props](eng/member-order.props)) for its own run only and restores the projects without it afterwards. No project references StyleCop, so builds, IDEs and pull request CI don't report its warnings.
+
+### Member order
+
+Write members in order from the start: by kind (fields, constructors, finalizers, delegates, events, enums, interfaces, extension blocks, properties, indexers, conversion operators, operators, methods, nested types), then by access level, static before instance, readonly fields first. The full order, and how to keep members that must not move, are in [Element Positioning](.github/instructions/codestyle.instructions.md#element-positioning).
+
+In a review, don't comment on member order or formatting: the nightly bot fixes them, so they never block a pull request.
 
 ### Comments
 
