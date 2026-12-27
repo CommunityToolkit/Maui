@@ -10,7 +10,7 @@
     CS1062, CS1064) or overrides (CS0672) an obsolete API (https://github.com/dotnet/format/issues/1230). The exclusion
     only affects dotnet format; the compiler still reports these warnings when building.
 
-    It then puts members in order with StyleCop's SA1201, SA1202, SA1204 and SA1214. StyleCop is referenced only while
+    It then puts members in order with StyleCop's SA1201, SA1202, SA1204, SA1214 and SA1215. StyleCop is referenced only while
     this script runs (eng/member-order.props), and the projects are restored without it at the end. StyleCop's code fix
     moves about one member of a type at a time, so the script repeats it until nothing changes. A pass must only move lines:
     a file in which it adds or removes one (dotnet format can duplicate a member of a file that several target frameworks
@@ -52,7 +52,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $excludedDiagnostics = @('CS0612', 'CS0618', 'CS0672', 'CS1062', 'CS1064')
-$memberOrderDiagnostics = @('SA1201', 'SA1202', 'SA1204', 'SA1214')
+$memberOrderDiagnostics = @('SA1201', 'SA1202', 'SA1204', 'SA1214', 'SA1215')
 # Each pass moves about one member of each type, so a type far out of order needs many passes.
 $maximumOrderPasses = 200
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path

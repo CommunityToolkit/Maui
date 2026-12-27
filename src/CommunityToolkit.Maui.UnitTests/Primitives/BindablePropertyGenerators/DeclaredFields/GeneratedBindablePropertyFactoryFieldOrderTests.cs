@@ -77,11 +77,11 @@ public partial class FactoryReadOnlyHostWithLaterDefault : View
 
 public partial class FactoryHostWithEarlierDefault : View
 {
-#pragma warning disable SA1201, SA1202, SA1204, SA1214 // The generated CreateCountProperty() reads defaultCount, so it must initialize first
+#pragma warning disable SA1201, SA1202, SA1204, SA1214, SA1215 // The generated CreateCountProperty() reads defaultCount, so it must initialize first
 	static readonly int defaultCount = 7;
 
 	public static readonly BindableProperty CountProperty = CreateCountProperty();
-#pragma warning restore SA1201, SA1202, SA1204, SA1214
+#pragma warning restore SA1201, SA1202, SA1204, SA1214, SA1215
 
 	[BindableProperty]
 	public partial int Count { get; set; } = defaultCount;
