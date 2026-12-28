@@ -1,11 +1,9 @@
 using System.Runtime.Versioning;
 using Android.Graphics;
-using Android.OS;
 using Android.Views;
 using AndroidX.Camera.View;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Views;
-using Microsoft.Maui.ApplicationModel;
 using Color = Android.Graphics.Color;
 using Rect = Android.Graphics.Rect;
 
@@ -15,31 +13,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [SupportedOSPlatform("android31.0")]
 public partial class CameraPreviewEffectTests
 {
-	async Task RunAsync(Func<EffectRun, Task> verifyEffect, Action<RecordingPreviewEffect>? configureEffect = null, Action<AnalyzingScenario>? configureScenario = null,
-		bool withPreviewEffect = true, bool includeRecordAudio = false, bool allowsOlderAndroid = false)
-	{
-		Skip.If(!allowsOlderAndroid && !OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
-		SetupBuilder();
-		EnsureCameraPermissions(includeRecordAudio);
-
-		// Android reruns the body in a new activity with a new view when it recreated the runner's activity, so every attempt gets its own reports.
-		var reports = new EffectReports();
-		await RunWithSessionAsync(async session =>
-		{
-			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-			await CameraFrameAnalysisTests.RequireCameraAsync(session.Provider, timeout.Token);
-			await session.ConnectAsync(timeout.Token).WaitAsync(timeout.Token);
-			Assert.True(session.LoadedCount > 0, "The camera preview did not start.");
-			await verifyEffect(new EffectRun(session.Manager, session.View, reports, timeout.Token) { PlatformView = session.PreviewView, Session = session });
-		}, createView: () =>
-		{
-			reports = new EffectReports();
-			var view = CreateViewWithEffect(configureEffect, configureScenario, withPreviewEffect);
-			view.ErrorOccurred += reports.Record;
-			return view;
-		});
-	}
-
 	static CameraView CreateViewWithEffect(Action<RecordingPreviewEffect>? configureEffect, Action<AnalyzingScenario>? configureScenario, bool withPreviewEffect = true)
 	{
 		var scenario = new AnalyzingScenario();
@@ -94,7 +67,6 @@ public partial class CameraPreviewEffectTests
 
 	static async Task<bool> IsPreviewMagentaAsync(PreviewView previewView)
 	{
-		var activity = Platform.CurrentActivity ?? throw new InvalidOperationException("No activity.");
 		var area = await InvokeOnMainThreadAsync(() =>
 		{
 			var location = new int[2];
@@ -106,14 +78,9 @@ public partial class CameraPreviewEffectTests
 			return false;
 		}
 
-		using var bitmap = Bitmap.CreateBitmap(area.Width, area.Height, Bitmap.Config.Argb8888 ?? throw new InvalidOperationException("No ARGB bitmap config."))
-			?? throw new InvalidOperationException("No bitmap.");
-		var copyFinished = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-		using var listener = new PixelCopyListener(copyFinished);
 		using var rectangle = new Rect(area.Left, area.Top, area.Left + area.Width, area.Top + area.Height);
-		using var handler = new Handler(Looper.MainLooper ?? throw new InvalidOperationException("No main looper."));
-		PixelCopy.Request(activity.Window ?? throw new InvalidOperationException("No window."), rectangle, bitmap, listener, handler);
-		if (await copyFinished.Task.WaitAsync(TimeSpan.FromSeconds(5)) != (int)PixelCopyResult.Success)
+		using var bitmap = await CopyWindowAreaAsync(rectangle);
+		if (bitmap is null)
 		{
 			return false;
 		}
@@ -133,9 +100,29 @@ public partial class CameraPreviewEffectTests
 		return true;
 	}
 
-	sealed class PixelCopyListener(TaskCompletionSource<int> copyFinished) : Java.Lang.Object, PixelCopy.IOnPixelCopyFinishedListener
+	async Task RunAsync(Func<EffectRun, Task> verifyEffect, Action<RecordingPreviewEffect>? configureEffect = null, Action<AnalyzingScenario>? configureScenario = null,
+		bool withPreviewEffect = true, bool includeRecordAudio = false, bool allowsOlderAndroid = false)
 	{
-		public void OnPixelCopyFinished(int copyResult) => copyFinished.TrySetResult(copyResult);
+		Skip.If(!allowsOlderAndroid && !OperatingSystem.IsAndroidVersionAtLeast(31), "Preview effects need Android 12 (API 31) or later.");
+		SetupBuilder();
+		EnsureCameraPermissions(includeRecordAudio);
+
+		// Android reruns the body in a new activity with a new view when it recreated the runner's activity, so every attempt gets its own reports.
+		var reports = new EffectReports();
+		await RunWithSessionAsync(async session =>
+		{
+			using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+			await CameraFrameAnalysisTests.RequireCameraAsync(session.Provider, timeout.Token);
+			await session.ConnectAsync(timeout.Token).WaitAsync(timeout.Token);
+			Assert.True(session.LoadedCount > 0, "The camera preview did not start.");
+			await verifyEffect(new EffectRun(session.Manager, session.View, reports, timeout.Token) { PlatformView = session.PreviewView, Session = session });
+		}, createView: () =>
+		{
+			reports = new EffectReports();
+			var view = CreateViewWithEffect(configureEffect, configureScenario, withPreviewEffect);
+			view.ErrorOccurred += reports.Record;
+			return view;
+		});
 	}
 
 	sealed partial class RecordingPreviewEffect

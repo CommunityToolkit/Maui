@@ -51,16 +51,6 @@ public class GeneratedBindablePropertyQualifiedInitializerTests : BaseTest
 	}
 }
 
-static class SevenHolder
-{
-	public static readonly int Seven = 7;
-}
-
-static class GenericSevenHolder<T>
-{
-	public static readonly int Seven = 7;
-}
-
 public partial class QualifiedInitializerHost : BindableObject
 {
 	[BindableProperty]
@@ -83,4 +73,13 @@ public partial class QualifiedInitializerHost : BindableObject
 
 	[BindableProperty]
 	public partial ImmutableArray<string> Names { get; set; } = ImmutableArray<string>.Empty;
+}
+static class SevenHolder
+{
+	public static readonly int Seven = 7;
+}
+
+static class GenericSevenHolder<T>
+{
+	public static readonly int Seven = 7;
 }

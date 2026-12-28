@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -22,121 +23,11 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	const string longAudioName = "long";
 	const string longAudioResource = "avplayer/long.m4a";
 
-	static readonly MethodInfo getImage = typeof(Metadata).GetMethod("GetImage", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-	static UIImage DefaultImage => (UIImage)typeof(Metadata).GetField("defaultUIImage", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-
-	static MPRemoteCommandHandlerStatus Invoke(Metadata metadata, string handlerName, MPRemoteCommandEvent? commandEvent) =>
-		(MPRemoteCommandHandlerStatus)typeof(Metadata).GetMethod(handlerName, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(metadata, [commandEvent])!;
-
-	static UIImage InvokeGetImage(string? url) => (UIImage)getImage.Invoke(null, [url])!;
-
-	static void AssertDefaultNowPlayingInfo(MPNowPlayingInfo? info)
-	{
-		Assert.NotNull(info);
-		Assert.Equal(string.Empty, info.Title);
-		Assert.Equal(string.Empty, info.Artist);
-		Assert.Equal(string.Empty, info.AlbumTitle);
-		AotSafeAssert.Equal(0d, info.PlaybackDuration);
-		Assert.False(info.IsLiveStream);
-		AotSafeAssert.Equal(0f, info.PlaybackRate);
-		AotSafeAssert.Equal(0d, info.ElapsedPlaybackTime);
-		Assert.Equal(CGSize.Empty, info.Artwork!.Bounds.Size);
-	}
-
-	static void ShowNowPlayingInfoOfAnotherApp() =>
-		MPNowPlayingInfoCenter.DefaultCenter.NowPlaying = new MPNowPlayingInfo { Title = "Another app", Artist = "Someone else", PlaybackDuration = 99, PlaybackRate = 3, ElapsedPlaybackTime = 7 };
-
-	static string UnreachableUrl()
-	{
-		var listener = new TcpListener(IPAddress.Loopback, 0);
-		listener.Start();
-		var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-		listener.Stop();
-		return $"http://127.0.0.1:{port}/art.png";
-	}
-
-	// The command center keeps the targets of every Metadata ever created.
-	static async Task WithCleanRemoteCommandsAsync(Func<Task> action)
-	{
-		await InvokeOnMainThreadAsync(AppleRemoteCommands.RemoveAllTargets);
-		try
-		{
-			await action();
-		}
-		finally
-		{
-			await InvokeOnMainThreadAsync(AppleRemoteCommands.RemoveAllTargets);
-		}
-	}
-
 	// The remote commands start playback through the play callback (MediaManager.PlayAtSpeed, which starts at the Speed), not with
 	// AVPlayer.Play(), so the tests count the calls of the callback.
 	int playCallbackCount;
 
-	Task WithPlayerAsync(Func<AVPlayer, Metadata, Task> action) =>
-		WithCleanRemoteCommandsAsync(async () =>
-		{
-			AVPlayer player = null!;
-			AVPlayerItem item = null!;
-			Metadata metadata = null!;
-			await InvokeOnMainThreadAsync(() =>
-			{
-				item = new AVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath(longAudioName, "m4a"))));
-				player = new AVPlayer(item) { Muted = true };
-				metadata = new Metadata(player, () =>
-				{
-					playCallbackCount++;
-					player.Play();
-				});
-			});
-
-			try
-			{
-				await WaitUntilAsync(() => item.Status is AVPlayerItemStatus.ReadyToPlay && item.SeekableTimeRanges.Length > 0, "The media did not become ready to play.");
-				await action(player, metadata);
-			}
-			finally
-			{
-				await InvokeOnMainThreadAsync(() =>
-				{
-					player.Pause();
-					player.Dispose();
-					item.Dispose();
-				});
-			}
-		});
-
-	// A real AVPlayer can have its rate set again shortly after a pause by something other than the Metadata (seen on iOS 18.6),
-	// so the tests that deliver a command through MediaPlayer use a player whose rate only the handlers change.
-	Task WithScriptedPlayerAsync(Func<AppleScriptedAVPlayer, Task> action) =>
-		WithCleanRemoteCommandsAsync(async () =>
-		{
-			using var player = new AppleScriptedAVPlayer();
-			var metadata = await InvokeOnMainThreadAsync(() => new Metadata(player, () =>
-			{
-				playCallbackCount++;
-				player.Play();
-			}));
-
-			try
-			{
-				await action(player);
-			}
-			finally
-			{
-				await InvokeOnMainThreadAsync(metadata.Dispose);
-			}
-		});
-
-	static async Task SeekToAsync(AVPlayer player, double seconds)
-	{
-		await InvokeOnMainThreadAsync(() => player.Seek(CMTime.FromSeconds(seconds, 1000)));
-		await WaitUntilAsync(() => Math.Abs(player.CurrentTime.Seconds - seconds) < 0.1, $"The player did not reach {seconds} s.");
-	}
-
-	static Task<MPRemoteCommandHandlerStatus> InvokeHandlerAsync(Metadata metadata, string handlerName, MPRemoteCommandEvent? commandEvent) =>
-		InvokeOnMainThreadAsync(() => Invoke(metadata, handlerName, commandEvent));
+	static UIImage DefaultImage => (UIImage)typeof(Metadata).GetField("defaultUIImage", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
 	[Fact]
 	public async Task ConstructorPublishesTheDefaultNowPlayingInfo()
@@ -354,27 +245,33 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkOfAnHttpUrlIsLoaded()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 		server.Add("/art.png", File.ReadAllBytes(BundlePath("poster", "png")), "image/png");
 
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(server.GetUri("/art.png").AbsoluteUri));
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/art.png").AbsoluteUri));
 
-		Assert.Equal(new CGSize(40, 30), image.Size);
+		// Assert
+		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 		Assert.NotSame(DefaultImage, image);
 	}
 
 	[Fact]
 	public async Task ArtworkUrlSchemeIsMatchedIgnoringCase()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 		server.Add("/art.png", File.ReadAllBytes(BundlePath("poster", "png")), "image/png");
 		var url = server.GetUri("/art.png").AbsoluteUri.Replace("http://", "HTTP://", StringComparison.Ordinal);
 
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(url));
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
-		Assert.Equal(new CGSize(40, 30), image.Size);
+		// Assert
+		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
 	}
 
 	[Theory]
@@ -383,65 +280,74 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[InlineData("file:///art.png")]
 	[InlineData("ftp://127.0.0.1/art.png")]
 	[InlineData("ht://127.0.0.1/art.png")]
-	public async Task ArtworkWithoutAnHttpUrlIsNotLoaded(string url)
+	public async Task ArtworkUrlThatCannotBeLoadedIsTheDefaultImage(string url)
 	{
+		// Arrange
 		SetupApple();
 
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(url));
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
+	// Earlier releases loaded only http(s) artwork in Now Playing: a local file now loads like it does through MetadataArtworkSource
 	[Fact]
-	public async Task ArtworkOfALoadableFileUrlIsNotLoaded()
+	public async Task ArtworkOfALoadableFileUrlIsLoaded()
 	{
+		// Arrange
 		SetupApple();
 
-		// The rows above cannot be loaded anyway; this file URL can (NSData reads it and UIImage decodes the 40x30 poster), so only the
-		// http(s) scheme check keeps GetImage from loading it.
 		var url = BundleFileUrl("poster", "png");
-		var (loadable, image) = await InvokeOnMainThreadAsync(() =>
-		{
-			using var data = NSData.FromUrl(new NSUrl(url));
-			using var decoded = data is null ? null : UIImage.LoadFromData(data);
-			return (decoded?.Size, InvokeGetImage(url));
-		});
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(url));
 
+		// Assert
 		Assert.StartsWith("file://", url, StringComparison.Ordinal);
-		AotSafeAssert.Equal(new CGSize(40, 30), loadable);
-		Assert.Same(DefaultImage, image);
+		AotSafeAssert.Equal(new CGSize(40, 30), image.Size);
+		Assert.NotSame(DefaultImage, image);
 	}
 
 	[Fact]
 	public async Task ArtworkWithoutAnUrlFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(null));
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(null));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
 	[Fact]
 	public async Task ArtworkThatTheServerCannotDeliverFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 
+		// Act
 		// Nothing listens on the port: NSData.FromUrl returns null and UIImage.LoadFromData(null) throws.
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(UnreachableUrl()));
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(UnreachableUrl()));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
 	[Fact]
 	public async Task ArtworkOfAnUnknownPathFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 
+		// Act
 		// The server answers 404 with an empty body, which UIImage cannot decode: LoadFromData returns null.
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(server.GetUri("/missing.png").AbsoluteUri));
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/missing.png").AbsoluteUri));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 		Assert.Contains(server.Requests, request => request.Path == "/missing.png");
 	}
@@ -449,12 +355,15 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkThatIsNotAnImageFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 		using var server = new AppleLoopbackHttpServer();
 		server.Add("/art.png", "This is not an image."u8.ToArray(), "image/png");
 
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage(server.GetUri("/art.png").AbsoluteUri));
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl(server.GetUri("/art.png").AbsoluteUri));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 		Assert.Contains(server.Requests, request => request.Path == "/art.png");
 	}
@@ -462,10 +371,13 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ArtworkWithAMalformedUrlFallsBackToTheDefaultImage()
 	{
+		// Arrange
 		SetupApple();
 
-		var image = await InvokeOnMainThreadAsync(() => InvokeGetImage("http://[not a host/art.png"));
+		// Act
+		var image = await InvokeOnMainThreadAsync(() => LoadArtworkFromUrl("http://[not a host/art.png"));
 
+		// Assert
 		Assert.Same(DefaultImage, image);
 	}
 
@@ -954,12 +866,6 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 		}));
 	}
 
-	static async Task DispatchAsync(string commandName)
-	{
-		var before = await InvokeOnMainThreadAsync(() => AppleRemoteCommands.Dispatch(AppleRemoteCommands.Get(commandName)));
-		await WaitUntilAsync(() => AppleRemoteCommands.Completions > before, $"MediaPlayer did not report that the {commandName} command was handled.", timeout: 3000);
-	}
-
 	[Fact]
 	public async Task PlayRemoteCommandReachesThePlayHandler()
 	{
@@ -1015,4 +921,120 @@ public class MetadataAppleTests : AppleMediaElementTestBase
 			Assert.Equal(0f, player.Rate);
 		});
 	}
+
+	static MPRemoteCommandHandlerStatus Invoke(Metadata metadata, string handlerName, MPRemoteCommandEvent? commandEvent) =>
+		(MPRemoteCommandHandlerStatus)typeof(Metadata).GetMethod(handlerName, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(metadata, [commandEvent])!;
+
+	// The MediaElement is created on the calling thread, so callers run this on the main thread
+	static UIImage LoadArtworkFromUrl(string? url) =>
+		LoadArtworkImage(new MediaElement { MetadataArtworkUrl = url! }) ?? DefaultImage;
+
+	static void AssertDefaultNowPlayingInfo(MPNowPlayingInfo? info)
+	{
+		Assert.NotNull(info);
+		Assert.Equal(string.Empty, info.Title);
+		Assert.Equal(string.Empty, info.Artist);
+		Assert.Equal(string.Empty, info.AlbumTitle);
+		AotSafeAssert.Equal(0d, info.PlaybackDuration);
+		Assert.False(info.IsLiveStream);
+		AotSafeAssert.Equal(0f, info.PlaybackRate);
+		AotSafeAssert.Equal(0d, info.ElapsedPlaybackTime);
+		Assert.Equal(CGSize.Empty, info.Artwork!.Bounds.Size);
+	}
+
+	static void ShowNowPlayingInfoOfAnotherApp() =>
+		MPNowPlayingInfoCenter.DefaultCenter.NowPlaying = new MPNowPlayingInfo { Title = "Another app", Artist = "Someone else", PlaybackDuration = 99, PlaybackRate = 3, ElapsedPlaybackTime = 7 };
+
+	static string UnreachableUrl()
+	{
+		var listener = new TcpListener(IPAddress.Loopback, 0);
+		listener.Start();
+		var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+		listener.Stop();
+		return $"http://127.0.0.1:{port}/art.png";
+	}
+
+	// The command center keeps the targets of every Metadata ever created.
+	static async Task WithCleanRemoteCommandsAsync(Func<Task> action)
+	{
+		await InvokeOnMainThreadAsync(AppleRemoteCommands.RemoveAllTargets);
+		try
+		{
+			await action();
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(AppleRemoteCommands.RemoveAllTargets);
+		}
+	}
+
+	static async Task SeekToAsync(AVPlayer player, double seconds)
+	{
+		await InvokeOnMainThreadAsync(() => player.Seek(CMTime.FromSeconds(seconds, 1000)));
+		await WaitUntilAsync(() => Math.Abs(player.CurrentTime.Seconds - seconds) < 0.1, $"The player did not reach {seconds} s.");
+	}
+
+	static Task<MPRemoteCommandHandlerStatus> InvokeHandlerAsync(Metadata metadata, string handlerName, MPRemoteCommandEvent? commandEvent) =>
+		InvokeOnMainThreadAsync(() => Invoke(metadata, handlerName, commandEvent));
+
+	static async Task DispatchAsync(string commandName)
+	{
+		var before = await InvokeOnMainThreadAsync(() => AppleRemoteCommands.Dispatch(AppleRemoteCommands.Get(commandName)));
+		await WaitUntilAsync(() => AppleRemoteCommands.Completions > before, $"MediaPlayer did not report that the {commandName} command was handled.", timeout: 3000);
+	}
+
+	Task WithPlayerAsync(Func<AVPlayer, Metadata, Task> action) =>
+		WithCleanRemoteCommandsAsync(async () =>
+		{
+			AVPlayer player = null!;
+			AVPlayerItem item = null!;
+			Metadata metadata = null!;
+			await InvokeOnMainThreadAsync(() =>
+			{
+				item = new AVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath(longAudioName, "m4a"))));
+				player = new AVPlayer(item) { Muted = true };
+				metadata = new Metadata(player, () =>
+				{
+					playCallbackCount++;
+					player.Play();
+				});
+			});
+
+			try
+			{
+				await WaitUntilAsync(() => item.Status is AVPlayerItemStatus.ReadyToPlay && item.SeekableTimeRanges.Length > 0, "The media did not become ready to play.");
+				await action(player, metadata);
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(() =>
+				{
+					player.Pause();
+					player.Dispose();
+					item.Dispose();
+				});
+			}
+		});
+
+	// A real AVPlayer can have its rate set again shortly after a pause by something other than the Metadata (seen on iOS 18.6),
+	// so the tests that deliver a command through MediaPlayer use a player whose rate only the handlers change.
+	Task WithScriptedPlayerAsync(Func<AppleScriptedAVPlayer, Task> action) =>
+		WithCleanRemoteCommandsAsync(async () =>
+		{
+			using var player = new AppleScriptedAVPlayer();
+			var metadata = await InvokeOnMainThreadAsync(() => new Metadata(player, () =>
+			{
+				playCallbackCount++;
+				player.Play();
+			}));
+
+			try
+			{
+				await action(player);
+			}
+			finally
+			{
+				await InvokeOnMainThreadAsync(metadata.Dispose);
+			}
+		});
 }

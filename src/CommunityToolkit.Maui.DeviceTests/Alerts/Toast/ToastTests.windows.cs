@@ -12,22 +12,6 @@ public partial class ToastTests
 	// clock reads, far below the 1.5 s between the Short and the Long duration.
 	static readonly TimeSpan expirationMargin = TimeSpan.FromMilliseconds(100);
 
-	static async Task ShowAndWaitForDisplayAsync(IToast toast)
-	{
-		await toast.Show();
-		await AssertEventually(async () => await IsDisplayedAsync(), timeout: 10000, message: "Windows does not list the toast that was shown.");
-	}
-
-	static async Task<bool> IsDisplayedAsync() => (await GetToastsAsync()).Count > 0;
-
-	static async Task<IReadOnlyList<string>> GetDisplayedTextsAsync() => [.. (await GetToastsAsync()).Select(notification => notification.Text)];
-
-	// Dispose only sets a flag on Windows: nothing has to be taken off screen first.
-	static Task TakeTheToastOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
-
-	// A Toast is the notification without a button, a Snackbar has one.
-	static async Task<IReadOnlyList<WindowsNotification>> GetToastsAsync() => [.. (await AlertsWindows.GetDisplayedAsync()).Where(notification => !notification.IsSnackbar)];
-
 	// A Toast is an app notification too, so it needs the same opt-in as Snackbar.
 	[Fact]
 	public async Task ShowThrowsWhileTheWindowsOptionIsNotEnabled()
@@ -486,4 +470,20 @@ public partial class ToastTests
 			Assert.Equal(new[] { "Disposed" }, await GetDisplayedTextsAsync());
 		});
 	}
+
+	static async Task ShowAndWaitForDisplayAsync(IToast toast)
+	{
+		await toast.Show();
+		await AssertEventually(async () => await IsDisplayedAsync(), timeout: 10000, message: "Windows does not list the toast that was shown.");
+	}
+
+	static async Task<bool> IsDisplayedAsync() => (await GetToastsAsync()).Count > 0;
+
+	static async Task<IReadOnlyList<string>> GetDisplayedTextsAsync() => [.. (await GetToastsAsync()).Select(notification => notification.Text)];
+
+	// Dispose only sets a flag on Windows: nothing has to be taken off screen first.
+	static Task TakeTheToastOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
+
+	// A Toast is the notification without a button, a Snackbar has one.
+	static async Task<IReadOnlyList<WindowsNotification>> GetToastsAsync() => [.. (await AlertsWindows.GetDisplayedAsync()).Where(notification => !notification.IsSnackbar)];
 }

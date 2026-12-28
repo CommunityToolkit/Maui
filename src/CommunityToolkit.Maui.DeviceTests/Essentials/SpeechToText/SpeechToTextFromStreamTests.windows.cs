@@ -32,31 +32,6 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 	static readonly TimeSpan longRecognitionTimeout = TimeSpan.FromMinutes(4);
 	static readonly SpeechToTextOptions options = new() { Culture = new CultureInfo(installedLanguage) };
 
-	static bool HasInstalledRecognizer(string languageName) =>
-		GetInstalledRecognizerCultures().Any(culture => string.Equals(culture.Name, languageName, StringComparison.OrdinalIgnoreCase));
-
-	static bool HasInstalledRecognizerForLanguage(string twoLetterLanguageName) =>
-		GetInstalledRecognizerCultures().Any(culture => string.Equals(culture.TwoLetterISOLanguageName, twoLetterLanguageName, StringComparison.Ordinal));
-
-	static CultureInfo[] GetInstalledRecognizerCultures()
-	{
-		var installedRecognizers = SpeechRecognitionEngine.InstalledRecognizers();
-		try
-		{
-			return [.. installedRecognizers.Select(static recognizer => recognizer.Culture)];
-		}
-		finally
-		{
-			// Each RecognizerInfo holds a SAPI object token and its registry key until it is disposed
-			foreach (var recognizer in installedRecognizers)
-			{
-				recognizer.Dispose();
-			}
-		}
-	}
-
-	static ISpeechToText GetSpeech(bool isOffline) => isOffline ? OfflineSpeechToText.Default : SpeechToText.Default;
-
 	[Theory]
 	[InlineData(wavAssetName, false)]
 	[InlineData(wavAssetName, true)]
@@ -491,6 +466,31 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 		Assert.Throws<ArgumentNullException>(() => { _ = OfflineSpeechToText.Default.RecognizeAsync(null!, options); });
 		Assert.Throws<ArgumentNullException>(() => { _ = OfflineSpeechToText.Default.RecognizeAsync(stream, null!); });
 	}
+
+	static bool HasInstalledRecognizer(string languageName) =>
+		GetInstalledRecognizerCultures().Any(culture => string.Equals(culture.Name, languageName, StringComparison.OrdinalIgnoreCase));
+
+	static bool HasInstalledRecognizerForLanguage(string twoLetterLanguageName) =>
+		GetInstalledRecognizerCultures().Any(culture => string.Equals(culture.TwoLetterISOLanguageName, twoLetterLanguageName, StringComparison.Ordinal));
+
+	static CultureInfo[] GetInstalledRecognizerCultures()
+	{
+		var installedRecognizers = SpeechRecognitionEngine.InstalledRecognizers();
+		try
+		{
+			return [.. installedRecognizers.Select(static recognizer => recognizer.Culture)];
+		}
+		finally
+		{
+			// Each RecognizerInfo holds a SAPI object token and its registry key until it is disposed
+			foreach (var recognizer in installedRecognizers)
+			{
+				recognizer.Dispose();
+			}
+		}
+	}
+
+	static ISpeechToText GetSpeech(bool isOffline) => isOffline ? OfflineSpeechToText.Default : SpeechToText.Default;
 
 	static async Task<Stream> OpenAssetAsync(string assetName, bool isStreamSeekable)
 	{

@@ -15,20 +15,20 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 	// Leaves time to cancel, trigger again or start another run in the middle of a run, also on an emulator that draws a frame every 100 ms
 	protected const uint runLength = 1000;
 
-	// Only bounds a hang: a shared CI runner can stall the UI thread for several seconds on top of the run being waited for
-	protected static readonly TimeSpan waitTimeout = TimeSpan.FromSeconds(30);
-
 	// A stalled UI thread can let a whole run pass before the test gets to act in the middle of it. Only such an attempt, which proves
 	// nothing either way, is repeated with a fresh run; an attempt that got there keeps every assertion, and running out of attempts fails
 	protected const int attemptsToCatchARunInProgress = 5;
 
+	// Only bounds a hang: a shared CI runner can stall the UI thread for several seconds on top of the run being waited for
+	protected static readonly TimeSpan waitTimeout = TimeSpan.FromSeconds(30);
+
 	// The restore writes the original value itself, so only floating-point noise is tolerated
 	const double valueTolerance = 1e-6;
 
-	ITicker? tickerWithAnimationsOff;
-
 	const string frameProbeHandle = "CommunityToolkit.Maui.DeviceTests.FrameProbe";
 	const string keepMauisTickerRunningHandle = "CommunityToolkit.Maui.DeviceTests.KeepMauisTickerRunning";
+
+	ITicker? tickerWithAnimationsOff;
 
 	protected static Border CreateAnimatedView(IEnumerable<(BindableProperty Property, double Value)> originalValues)
 	{
@@ -190,11 +190,6 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 		return new TickerKeeper(element);
 	}
 
-	sealed class TickerKeeper(VisualElement element) : IDisposable
-	{
-		public void Dispose() => element.AbortAnimation(keepMauisTickerRunningHandle);
-	}
-
 	protected static string? FindNativeMismatch(IPlatformViewHandler handler, VisualElement view)
 	{
 		var actual = DescribeNativeValues(handler);
@@ -335,5 +330,10 @@ public abstract partial class AnimationTestBase : CommunityToolkitHandlerTestBas
 				endedAnimations.Writer.TryWrite(true);
 			}
 		}
+	}
+
+	sealed class TickerKeeper(VisualElement element) : IDisposable
+	{
+		public void Dispose() => element.AbortAnimation(keepMauisTickerRunningHandle);
 	}
 }

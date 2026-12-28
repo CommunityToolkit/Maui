@@ -3,6 +3,11 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
+public static class IndirectReaderOtherTypeReaderDefaults
+{
+	public static readonly int Count = IndirectReaderOtherTypeReaderHost.CountAssignedInStaticConstructor;
+}
+
 public class GeneratedBindablePropertyIndirectStaticConstructorValueTests : BaseTest
 {
 	[Fact]
@@ -57,13 +62,13 @@ public partial class IndirectReaderNestedReaderHost : BindableObject
 		count = ValueAssignedInStaticConstructor;
 	}
 
+	[BindableProperty]
+	public partial int Count { get; set; } = Defaults.Count;
+
 	public static class Defaults
 	{
 		public static readonly int Count = count;
 	}
-
-	[BindableProperty]
-	public partial int Count { get; set; } = Defaults.Count;
 }
 
 public partial class IndirectReaderNestedReaderClearValueHost : BindableObject
@@ -77,13 +82,13 @@ public partial class IndirectReaderNestedReaderClearValueHost : BindableObject
 		count = ValueAssignedInStaticConstructor;
 	}
 
+	[BindableProperty]
+	public partial int Count { get; set; } = Defaults.Count;
+
 	public static class Defaults
 	{
 		public static readonly int Count = count;
 	}
-
-	[BindableProperty]
-	public partial int Count { get; set; } = Defaults.Count;
 }
 
 public partial class IndirectReaderOtherTypeReaderHost : BindableObject
@@ -101,11 +106,6 @@ public partial class IndirectReaderOtherTypeReaderHost : BindableObject
 	public partial int Count { get; set; } = IndirectReaderOtherTypeReaderDefaults.Count;
 }
 
-public static class IndirectReaderOtherTypeReaderDefaults
-{
-	public static readonly int Count = IndirectReaderOtherTypeReaderHost.CountAssignedInStaticConstructor;
-}
-
 public partial class IndirectReaderReferencedFieldHost : BindableObject
 {
 	public const int ValueAssignedInStaticConstructor = 7;
@@ -117,11 +117,11 @@ public partial class IndirectReaderReferencedFieldHost : BindableObject
 		count = ValueAssignedInStaticConstructor;
 	}
 
+	[BindableProperty]
+	public partial int Count { get; set; } = Defaults.Count;
+
 	public static class Defaults
 	{
 		public static readonly int Count = count;
 	}
-
-	[BindableProperty]
-	public partial int Count { get; set; } = Defaults.Count;
 }

@@ -15,33 +15,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 [Category(TestCategory.MauiMediaElementWindows)]
 [Collection(TestCollections.DisableParallelization)]
-public class MauiMediaElementWindowsTests : WinMediaTestBase
+public partial class MauiMediaElementWindowsTests : WinMediaTestBase
 {
-	sealed record ViewFixture(WinMediaView View, MediaPlayerElement Element, MediaPlayer Player, Microsoft.UI.Xaml.Controls.MediaTransportControls StockControls);
-
-	Task<ViewFixture> CreateViewAsync(bool releaseInCleanup = true) =>
-		InvokeOnMainThreadAsync(() =>
-		{
-			var player = new MediaPlayer();
-			var element = new MediaPlayerElement();
-			element.SetMediaPlayer(player);
-			var stockControls = element.TransportControls;
-			var view = new WinMediaView(element);
-
-			// A view whose Dispose(false) ran (the finalizer path) is disposed already: Dispose() then does nothing, so the cleanup releases the
-			// player itself.
-			if (releaseInCleanup)
-			{
-				RegisterCleanup(() =>
-				{
-					view.Dispose();
-					ReleasePlayer(player, element);
-				});
-			}
-
-			return new ViewFixture(view, element, player, stockControls);
-		});
-
 	[Fact]
 	public async Task DisposingViewsWithoutASourceNeverAssignsTheSource()
 	{
@@ -64,24 +39,6 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 				Assert.Equal(0, sourceChanges);
 			});
 		}
-	}
-
-	// Leaves the view in the state of every view that was on screen with its controls enabled: OnTemplateLoaded has subscribed it to the
-	// template's FullWindowButton.
-	async Task ApplyTemplateAsync(MauiMediaElement view, MediaPlayerElement element)
-	{
-		await InvokeOnMainThreadAsync(() =>
-		{
-			view.Width = 320;
-			view.Height = 180;
-		});
-
-		await HostAsync(view, async _ =>
-		{
-			element.AreTransportControlsEnabled = true;
-			var controls = Assert.IsType<CustomTransportControls>(element.TransportControls);
-			await AssertionExtensions.AssertEventually(() => controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
-		});
 	}
 
 	[Fact]
@@ -275,50 +232,6 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 		await AssertTheFinalizerOfAnAbandonedViewCompletesAsync(templateApplied: false);
 	}
 
-	// Dispose(false) is first tried on a pool thread with a view in the same state: an exception in the real finalizer is not caught and ends the
-	// whole run (as it would for users), so the test must fail before it abandons a view.
-	async Task AssertTheFinalizerOfAnAbandonedViewCompletesAsync(bool templateApplied)
-	{
-		SetupWindowsBuilder();
-		await RequireMediaPlayerAsync();
-		var gate = await CreateViewAsync();
-		if (templateApplied)
-		{
-			await ApplyTemplateAsync(gate.View, gate.Element);
-		}
-
-		var failure = await Record.ExceptionAsync(() => Task.Run(() => gate.View.CallDispose(false)));
-		Assert.Null(failure);
-
-		var completedBefore = WinMediaFinalizerProbeView.CompletedFinalizerPaths;
-		var abandoned = await CreateAndAbandonAViewAsync(templateApplied);
-
-		await AssertionExtensions.WaitForGC(abandoned);
-		GC.WaitForPendingFinalizers();
-
-		Assert.True(WinMediaFinalizerProbeView.CompletedFinalizerPaths > completedBefore, "The finalizer of the collected view did not complete Dispose(false).");
-	}
-
-	// Only a weak reference leaves this method, and it is not inlined, so nothing references the view when the collection starts. The player is
-	// released with the view.
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference> CreateAndAbandonAViewAsync(bool templateApplied)
-	{
-		var (view, element) = await InvokeOnMainThreadAsync(() =>
-		{
-			var playerElement = new MediaPlayerElement { Width = 320, Height = 180 };
-			playerElement.SetMediaPlayer(new MediaPlayer());
-			return (new WinMediaFinalizerProbeView(playerElement) { Width = 320, Height = 180 }, playerElement);
-		});
-
-		if (templateApplied)
-		{
-			await ApplyTemplateAsync(view, element);
-		}
-
-		return new WeakReference(view);
-	}
-
 	[Fact]
 	public async Task CurrentPageIsThePageOfTheFirstWindow()
 	{
@@ -402,149 +315,6 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 			Assert.Null(failure);
 			Assert.False(WinMediaReflection.GetField<Popup>(fixture.View, "popup").IsOpen);
 			Assert.Same(fixture.Element, Assert.Single(fixture.View.Children));
-		});
-	}
-
-	sealed class FullScreenContext(WinMediaView view, MediaPlayerElement element, ContentPage page, AppWindow appWindow, Microsoft.UI.Xaml.Window platformWindow)
-	{
-		public WinMediaView View => view;
-
-		public MediaPlayerElement Element => element;
-
-		public ContentPage Page => page;
-
-		public AppWindow AppWindow => appWindow;
-
-		public Microsoft.UI.Xaml.Window PlatformWindow => platformWindow;
-
-		public Popup Popup => WinMediaReflection.GetField<Popup>(view, "popup");
-
-		public IReadOnlyList<Popup> OpenPopups => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(element.XamlRoot);
-
-		public CustomTransportControls Controls => Assert.IsType<CustomTransportControls>(element.TransportControls);
-
-		// The element's window is a plain WinUI window, so no application window shows the element and MauiMediaElement falls back to the first window's
-		// page (Application.Current.Windows.FirstOrDefault()?.Page): a fake application whose only window shows our page is current while the click runs.
-		public void Click() => ClickWhileShowing(page);
-
-		// The page that the application shows when the click runs, as after a navigation while the element was shown full screen
-		public void ClickWhileShowing(Page currentPage)
-		{
-			using var scope = new WinMediaApplicationScope();
-			var application = new WinMediaFakeApplication(() => new Window(currentPage));
-			application.AddWindow();
-
-			WinMediaReflection.Invoke(view, "OnFullScreenButtonClick", null, null);
-		}
-
-		public void ClickWithTheElementInTheSecondWindow(Page firstWindowPage)
-		{
-			using var scope = new WinMediaApplicationScope();
-			var windows = new Queue<Window>([new Window(firstWindowPage), new Window(page) { Handler = new PlatformWindowHandler(platformWindow) }]);
-			var application = new WinMediaFakeApplication(windows.Dequeue);
-			application.AddWindow();
-			application.AddWindow();
-
-			WinMediaReflection.Invoke(view, "OnFullScreenButtonClick", null, null);
-		}
-
-		public Task WaitForPresenterAsync(Func<AppWindowPresenterKind, bool> predicate, string message) =>
-			AssertionExtensions.AssertEventually(() => predicate(appWindow.Presenter.Kind), 5000, 50, message);
-
-		public Task WaitForTheElementInThePopupAsync(string message) =>
-			AssertionExtensions.AssertEventually(() => view.Children.Count is 0 && Popup.IsOpen && Popup.Child is WinGrid popupGrid && popupGrid.Children.Contains(element), 5000, 50, message);
-
-		public Task WaitForTheElementInTheViewAsync(string message) =>
-			AssertionExtensions.AssertEventually(() => view.Children.Contains(element) && !Popup.IsOpen, 5000, 50, message);
-
-		// Once the template is applied, OnTemplateLoaded has subscribed MauiMediaElement to the template's own FullWindowButton
-		public async Task ShowTheFullWindowButtonAsync()
-		{
-			element.AreTransportControlsEnabled = true;
-			await AssertionExtensions.AssertEventually(() => Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
-		}
-
-		public void AssertTheButtonOffersToEnterFullScreen(string when)
-		{
-			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Glyph: "\uE740" }, $"{when}, the button does not show the full-window glyph: {DescribeButtonIcon()}.");
-			AssertTheButtonIsDescribedAs(CustomTransportControls.LoadEnterFullScreenText(), when);
-		}
-
-		public void AssertTheButtonOffersToLeaveFullScreen(string when)
-		{
-			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.SymbolIcon { Symbol: Microsoft.UI.Xaml.Controls.Symbol.BackToWindow }, $"{when}, the button does not show BackToWindow: {DescribeButtonIcon()}.");
-			AssertTheButtonIsDescribedAs(CustomTransportControls.LoadExitFullScreenText(), when);
-		}
-
-		// The name is what Narrator reads; the tooltip is what hovering shows (#3499)
-		void AssertTheButtonIsDescribedAs(string description, string when)
-		{
-			var automationName = WinMediaAutomation.GetName(Controls.FullScreenButton);
-			var toolTipText = WinMediaAutomation.GetToolTipText(Controls.FullScreenButton);
-			Assert.True(automationName == description, $"{when}, assistive technology reads the button as '{automationName}', not '{description}'.");
-			Assert.True(toolTipText == description, $"{when}, the button's tooltip is '{toolTipText ?? "(none)"}', not '{description}'.");
-		}
-
-		string DescribeButtonIcon() => Controls.FullScreenButton.Icon switch
-		{
-			Microsoft.UI.Xaml.Controls.FontIcon fontIcon => $"FontIcon {(int)fontIcon.Glyph.FirstOrDefault():X4}",
-			Microsoft.UI.Xaml.Controls.SymbolIcon symbolIcon => $"SymbolIcon {symbolIcon.Symbol}",
-			null => "no icon",
-			var icon => icon.GetType().Name
-		};
-	}
-
-	// The full-screen click finds the window that shows the element by the platform view of each window's handler, so the other members do nothing.
-	sealed class PlatformWindowHandler(Microsoft.UI.Xaml.Window platformWindow) : IElementHandler
-	{
-		public object? PlatformView => platformWindow;
-
-		public IElement? VirtualView { get; private set; }
-
-		public IMauiContext? MauiContext => null;
-
-		public void SetMauiContext(IMauiContext mauiContext)
-		{
-		}
-
-		public void SetVirtualView(IElement view) => VirtualView = view;
-
-		public void UpdateValue(string property)
-		{
-		}
-
-		public void Invoke(string command, object? args = null)
-		{
-		}
-
-		public void DisconnectHandler() => VirtualView = null;
-	}
-
-	async Task RunFullScreenScenarioAsync(Func<FullScreenContext, Task> scenario)
-	{
-		SetupWindowsBuilder();
-		await RequireMediaPlayerAsync();
-		var fixture = await CreateViewAsync();
-		await InvokeOnMainThreadAsync(() =>
-		{
-			fixture.View.Width = 320;
-			fixture.View.Height = 180;
-		});
-
-		await HostAsync(fixture.View, async window =>
-		{
-			// MauiMediaElement toggles the window that hosts it, whichever window is in front, so the scenarios need not bring it to the front
-			var appWindow = window.AppWindow;
-			var context = new FullScreenContext(fixture.View, fixture.Element, new ContentPage(), appWindow, window);
-			try
-			{
-				await scenario(context);
-			}
-			finally
-			{
-				appWindow.SetPresenter(AppWindowPresenterKind.Default);
-				context.Popup.IsOpen = false;
-			}
 		});
 	}
 
@@ -1122,5 +892,247 @@ public class MauiMediaElementWindowsTests : WinMediaTestBase
 				}
 			}
 		});
+	}
+
+	Task<ViewFixture> CreateViewAsync(bool releaseInCleanup = true) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var player = new MediaPlayer();
+			var element = new MediaPlayerElement();
+			element.SetMediaPlayer(player);
+			var stockControls = element.TransportControls;
+			var view = new WinMediaView(element);
+
+			// A view whose Dispose(false) ran (the finalizer path) is disposed already: Dispose() then does nothing, so the cleanup releases the
+			// player itself.
+			if (releaseInCleanup)
+			{
+				RegisterCleanup(() =>
+				{
+					view.Dispose();
+					ReleasePlayer(player, element);
+				});
+			}
+
+			return new ViewFixture(view, element, player, stockControls);
+		});
+
+	// Leaves the view in the state of every view that was on screen with its controls enabled: OnTemplateLoaded has subscribed it to the
+	// template's FullWindowButton.
+	async Task ApplyTemplateAsync(MauiMediaElement view, MediaPlayerElement element)
+	{
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.Width = 320;
+			view.Height = 180;
+		});
+
+		await HostAsync(view, async _ =>
+		{
+			element.AreTransportControlsEnabled = true;
+			var controls = Assert.IsType<CustomTransportControls>(element.TransportControls);
+			await AssertionExtensions.AssertEventually(() => controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
+		});
+	}
+
+	// Dispose(false) is first tried on a pool thread with a view in the same state: an exception in the real finalizer is not caught and ends the
+	// whole run (as it would for users), so the test must fail before it abandons a view.
+	async Task AssertTheFinalizerOfAnAbandonedViewCompletesAsync(bool templateApplied)
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var gate = await CreateViewAsync();
+		if (templateApplied)
+		{
+			await ApplyTemplateAsync(gate.View, gate.Element);
+		}
+
+		var failure = await Record.ExceptionAsync(() => Task.Run(() => gate.View.CallDispose(false)));
+		Assert.Null(failure);
+
+		var completedBefore = WinMediaFinalizerProbeView.CompletedFinalizerPaths;
+		var abandoned = await CreateAndAbandonAViewAsync(templateApplied);
+
+		await AssertionExtensions.WaitForGC(abandoned);
+		GC.WaitForPendingFinalizers();
+
+		Assert.True(WinMediaFinalizerProbeView.CompletedFinalizerPaths > completedBefore, "The finalizer of the collected view did not complete Dispose(false).");
+	}
+
+	// Only a weak reference leaves this method, and it is not inlined, so nothing references the view when the collection starts. The player is
+	// released with the view.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<WeakReference> CreateAndAbandonAViewAsync(bool templateApplied)
+	{
+		var (view, element) = await InvokeOnMainThreadAsync(() =>
+		{
+			var playerElement = new MediaPlayerElement { Width = 320, Height = 180 };
+			playerElement.SetMediaPlayer(new MediaPlayer());
+			return (new WinMediaFinalizerProbeView(playerElement) { Width = 320, Height = 180 }, playerElement);
+		});
+
+		if (templateApplied)
+		{
+			await ApplyTemplateAsync(view, element);
+		}
+
+		return new WeakReference(view);
+	}
+
+	async Task RunFullScreenScenarioAsync(Func<FullScreenContext, Task> scenario, double viewWidth = 320)
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateViewAsync();
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.View.Width = viewWidth;
+			fixture.View.Height = 180;
+		});
+
+		await HostAsync(fixture.View, async window =>
+		{
+			// MauiMediaElement toggles the window that hosts it, whichever window is in front, so the scenarios need not bring it to the front
+			var appWindow = window.AppWindow;
+			var context = new FullScreenContext(fixture.View, fixture.Element, new ContentPage(), appWindow, window);
+			try
+			{
+				await scenario(context);
+			}
+			finally
+			{
+				appWindow.SetPresenter(AppWindowPresenterKind.Default);
+				context.Popup.IsOpen = false;
+				context.PictureInPicturePopup.IsOpen = false;
+			}
+		});
+	}
+
+	sealed record ViewFixture(WinMediaView View, MediaPlayerElement Element, MediaPlayer Player, Microsoft.UI.Xaml.Controls.MediaTransportControls StockControls);
+
+	sealed class FullScreenContext(WinMediaView view, MediaPlayerElement element, ContentPage page, AppWindow appWindow, Microsoft.UI.Xaml.Window platformWindow)
+	{
+		public WinMediaView View => view;
+
+		public MediaPlayerElement Element => element;
+
+		public ContentPage Page => page;
+
+		public AppWindow AppWindow => appWindow;
+
+		public Microsoft.UI.Xaml.Window PlatformWindow => platformWindow;
+
+		public Popup Popup => WinMediaReflection.GetField<Popup>(view, "popup");
+
+		public Popup PictureInPicturePopup => WinMediaReflection.GetField<Popup>(view, "pictureInPicturePopup");
+
+		public IReadOnlyList<Popup> OpenPopups => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(element.XamlRoot);
+
+		public CustomTransportControls Controls => Assert.IsType<CustomTransportControls>(element.TransportControls);
+
+		// The element's window is a plain WinUI window, so no application window shows the element and MauiMediaElement falls back to the first window's
+		// page (Application.Current.Windows.FirstOrDefault()?.Page): a fake application whose only window shows our page is current while the click runs.
+		public void Click() => ClickWhileShowing(page);
+
+		// The page that the application shows when the click runs, as after a navigation while the element was shown full screen
+		public void ClickWhileShowing(Page currentPage)
+		{
+			using var scope = new WinMediaApplicationScope();
+			var application = new WinMediaFakeApplication(() => new Window(currentPage));
+			application.AddWindow();
+
+			WinMediaReflection.Invoke(view, "OnFullScreenButtonClick", null, null);
+		}
+
+		public void ClickPictureInPicture()
+		{
+			using var scope = new WinMediaApplicationScope();
+			var application = new WinMediaFakeApplication(() => new Window(page));
+			application.AddWindow();
+
+			WinMediaReflection.Invoke(view, "OnPictureInPictureButtonClick", null, null);
+		}
+
+		public void ClickWithTheElementInTheSecondWindow(Page firstWindowPage)
+		{
+			using var scope = new WinMediaApplicationScope();
+			var windows = new Queue<Window>([new Window(firstWindowPage), new Window(page) { Handler = new PlatformWindowHandler(platformWindow) }]);
+			var application = new WinMediaFakeApplication(windows.Dequeue);
+			application.AddWindow();
+			application.AddWindow();
+
+			WinMediaReflection.Invoke(view, "OnFullScreenButtonClick", null, null);
+		}
+
+		public Task WaitForPresenterAsync(Func<AppWindowPresenterKind, bool> predicate, string message) =>
+			AssertionExtensions.AssertEventually(() => predicate(appWindow.Presenter.Kind), 5000, 50, message);
+
+		public Task WaitForTheElementInThePopupAsync(string message) =>
+			AssertionExtensions.AssertEventually(() => view.Children.Count is 0 && Popup.IsOpen && Popup.Child is WinGrid popupGrid && popupGrid.Children.Contains(element), 5000, 50, message);
+
+		public Task WaitForTheElementInTheViewAsync(string message) =>
+			AssertionExtensions.AssertEventually(() => view.Children.Contains(element) && !Popup.IsOpen, 5000, 50, message);
+
+		// Once the template is applied, OnTemplateLoaded has subscribed MauiMediaElement to the template's own FullWindowButton
+		public async Task ShowTheFullWindowButtonAsync()
+		{
+			element.AreTransportControlsEnabled = true;
+			await AssertionExtensions.AssertEventually(() => Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never found.");
+		}
+
+		public void AssertTheButtonOffersToEnterFullScreen(string when)
+		{
+			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Glyph: "\uE740" }, $"{when}, the button does not show the full-window glyph: {DescribeButtonIcon()}.");
+			AssertTheButtonIsDescribedAs(CustomTransportControls.LoadEnterFullScreenText(), when);
+		}
+
+		public void AssertTheButtonOffersToLeaveFullScreen(string when)
+		{
+			Assert.True(Controls.FullScreenButton.Icon is Microsoft.UI.Xaml.Controls.SymbolIcon { Symbol: Microsoft.UI.Xaml.Controls.Symbol.BackToWindow }, $"{when}, the button does not show BackToWindow: {DescribeButtonIcon()}.");
+			AssertTheButtonIsDescribedAs(CustomTransportControls.LoadExitFullScreenText(), when);
+		}
+
+		// The name is what Narrator reads; the tooltip is what hovering shows (#3499)
+		void AssertTheButtonIsDescribedAs(string description, string when)
+		{
+			var automationName = WinMediaAutomation.GetName(Controls.FullScreenButton);
+			var toolTipText = WinMediaAutomation.GetToolTipText(Controls.FullScreenButton);
+			Assert.True(automationName == description, $"{when}, assistive technology reads the button as '{automationName}', not '{description}'.");
+			Assert.True(toolTipText == description, $"{when}, the button's tooltip is '{toolTipText ?? "(none)"}', not '{description}'.");
+		}
+
+		string DescribeButtonIcon() => Controls.FullScreenButton.Icon switch
+		{
+			Microsoft.UI.Xaml.Controls.FontIcon fontIcon => $"FontIcon {(int)fontIcon.Glyph.FirstOrDefault():X4}",
+			Microsoft.UI.Xaml.Controls.SymbolIcon symbolIcon => $"SymbolIcon {symbolIcon.Symbol}",
+			null => "no icon",
+			var icon => icon.GetType().Name
+		};
+	}
+
+	// The full-screen click finds the window that shows the element by the platform view of each window's handler, so the other members do nothing.
+	sealed class PlatformWindowHandler(Microsoft.UI.Xaml.Window platformWindow) : IElementHandler
+	{
+		public object? PlatformView => platformWindow;
+
+		public IElement? VirtualView { get; private set; }
+
+		public IMauiContext? MauiContext => null;
+
+		public void SetMauiContext(IMauiContext mauiContext)
+		{
+		}
+
+		public void SetVirtualView(IElement view) => VirtualView = view;
+
+		public void UpdateValue(string property)
+		{
+		}
+
+		public void Invoke(string command, object? args = null)
+		{
+		}
+
+		public void DisconnectHandler() => VirtualView = null;
 	}
 }

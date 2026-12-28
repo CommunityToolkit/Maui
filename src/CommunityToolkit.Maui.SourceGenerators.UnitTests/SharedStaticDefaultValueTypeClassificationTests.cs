@@ -62,6 +62,28 @@ public class SharedStaticDefaultValueTypeClassificationTests
 		{ "(int, string)", false },
 	};
 
+	public static TheoryData<string, string, string, bool> MemberRows => new()
+	{
+		{ "static field", "public class Holder { public static readonly System.Collections.Generic.List<int> Member = []; }", "Holder", true },
+		{ "static field that is not read-only", "public class Holder { public static System.Collections.Generic.List<int> Member = []; }", "Holder", true },
+		{ "static get-only auto-property", "public class Holder { public static System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", true },
+		{ "static auto-property with a setter", "public class Holder { public static System.Collections.Generic.List<int> Member { get; set; } = []; }", "Holder", true },
+		{ "static property that uses the field keyword", "public class Holder { public static System.Collections.Generic.List<int> Member { get => field; set => field = value; } = []; }", "Holder", true },
+		{ "static property with its own getter", "public class Holder { public static System.Collections.Generic.List<int> Member => []; }", "Holder", false },
+		{ "static property that reads another static", "public class Holder { static readonly System.Collections.Generic.List<int> other = []; public static System.Collections.Generic.List<int> Member => other; }", "Holder", false },
+		{ "static read-only field set to null", "public class Holder { public static readonly System.Collections.Generic.List<int>? Member = null; }", "Holder", false },
+		{ "static read-only field set to default", "public class Holder { public static readonly System.Collections.Generic.List<int>? Member = default; }", "Holder", false },
+		{ "static get-only auto-property set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member { get; } = null; }", "Holder", false },
+		{ "static get-only auto-property set to null!", "public class Holder { public static System.Collections.Generic.List<int> Member { get; } = null!; }", "Holder", false },
+		{ "static field that is not read-only set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member = null; }", "Holder", true },
+		{ "static auto-property with a setter set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member { get; set; } = null; }", "Holder", true },
+		{ "instance field", "public class Holder { public readonly System.Collections.Generic.List<int> Member = []; }", "Holder", false },
+		{ "instance auto-property", "public class Holder { public System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", false },
+		{ "const string", "public class Holder { public const string Member = \"x\"; }", "Holder", false },
+		{ "static field of an immutable type", "public class Holder { public static readonly string Member = \"x\"; }", "Holder", false },
+		{ "static indexer-free property of a value type", "public class Holder { public static int Member { get; } = 1; }", "Holder", false },
+	};
+
 	[Theory]
 	[CultureMemberData(nameof(TypeRows))]
 	public void IsMutableReferenceType_SaysWhetherSharingAnInstanceCanSurpriseAnObject(string cultureName, string typeText, bool expectedIsMutable)
@@ -86,28 +108,6 @@ public class SharedStaticDefaultValueTypeClassificationTests
 		Assert.False(SharedStaticDefaultValueRules.IsMutableReferenceType(typeParameterField.Type));
 		Assert.False(SharedStaticDefaultValueRules.IsMutableReferenceType(dynamicField.Type));
 	}
-
-	public static TheoryData<string, string, string, bool> MemberRows => new()
-	{
-		{ "static field", "public class Holder { public static readonly System.Collections.Generic.List<int> Member = []; }", "Holder", true },
-		{ "static field that is not read-only", "public class Holder { public static System.Collections.Generic.List<int> Member = []; }", "Holder", true },
-		{ "static get-only auto-property", "public class Holder { public static System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", true },
-		{ "static auto-property with a setter", "public class Holder { public static System.Collections.Generic.List<int> Member { get; set; } = []; }", "Holder", true },
-		{ "static property that uses the field keyword", "public class Holder { public static System.Collections.Generic.List<int> Member { get => field; set => field = value; } = []; }", "Holder", true },
-		{ "static property with its own getter", "public class Holder { public static System.Collections.Generic.List<int> Member => []; }", "Holder", false },
-		{ "static property that reads another static", "public class Holder { static readonly System.Collections.Generic.List<int> other = []; public static System.Collections.Generic.List<int> Member => other; }", "Holder", false },
-		{ "static read-only field set to null", "public class Holder { public static readonly System.Collections.Generic.List<int>? Member = null; }", "Holder", false },
-		{ "static read-only field set to default", "public class Holder { public static readonly System.Collections.Generic.List<int>? Member = default; }", "Holder", false },
-		{ "static get-only auto-property set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member { get; } = null; }", "Holder", false },
-		{ "static get-only auto-property set to null!", "public class Holder { public static System.Collections.Generic.List<int> Member { get; } = null!; }", "Holder", false },
-		{ "static field that is not read-only set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member = null; }", "Holder", true },
-		{ "static auto-property with a setter set to null", "public class Holder { public static System.Collections.Generic.List<int>? Member { get; set; } = null; }", "Holder", true },
-		{ "instance field", "public class Holder { public readonly System.Collections.Generic.List<int> Member = []; }", "Holder", false },
-		{ "instance auto-property", "public class Holder { public System.Collections.Generic.List<int> Member { get; } = []; }", "Holder", false },
-		{ "const string", "public class Holder { public const string Member = \"x\"; }", "Holder", false },
-		{ "static field of an immutable type", "public class Holder { public static readonly string Member = \"x\"; }", "Holder", false },
-		{ "static indexer-free property of a value type", "public class Holder { public static int Member { get; } = 1; }", "Holder", false },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(MemberRows))]

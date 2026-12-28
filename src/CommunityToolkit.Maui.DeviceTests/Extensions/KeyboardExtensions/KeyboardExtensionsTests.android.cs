@@ -170,6 +170,7 @@ public partial class KeyboardExtensionsTests
 		{
 			try
 			{
+				await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(view);
 				Assert.True(view.RequestFocus(), "The EditText did not take the focus.");
 				Assert.True(await input.ShowKeyboardAsync(), "The first ShowKeyboardAsync returned false.");
 				Assert.True(await Wait(() => input.IsSoftKeyboardShowing(), imeTimeout), "The soft keyboard did not show.");

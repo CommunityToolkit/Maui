@@ -8,8 +8,6 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 /// </summary>
 public class DeclaredFieldDiagnosticTests
 {
-	static readonly string[] declaredFieldRuleIds = ["MCTSG030", "MCTSG031", "MCTSG032", "MCTSG033", "MCTSG034"];
-
 	const string header =
 		/* language=C#-test */
 		//lang=csharp
@@ -21,6 +19,8 @@ public class DeclaredFieldDiagnosticTests
 
 		""";
 
+	static readonly string[] declaredFieldRuleIds = ["MCTSG030", "MCTSG031", "MCTSG032", "MCTSG033", "MCTSG034"];
+
 	public static TheoryData<string, string> HostsWithoutDeclaredFields => new()
 	{
 		{ "regular", header + "public partial class Host : BindableObject\n{\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int Score { get; private set; }\n}\n" },
@@ -29,16 +29,6 @@ public class DeclaredFieldDiagnosticTests
 		{ "attached constructor", header + "public partial class Host : BindableObject\n{\n\t[AttachedBindableProperty<int>(\"Level\")]\n\tpublic Host() { }\n}\n" },
 		{ "mixed with a static constructor", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tstatic Host() { }\n\n\t[BindableProperty]\n\tpublic partial string Caption { get; set; }\n}\n" },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(HostsWithoutDeclaredFields))]
-	public void HostWithoutADeclaredField_ReportsNoDeclaredFieldRuleBecauseTheAnalyzerSeesOnlyGeneratedFields(string cultureName, string _, string source)
-	{
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-
-		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => declaredFieldRuleIds.Contains(diagnostic.Id));
-		Assert.Empty(result.Diagnostics);
-	}
 
 	public static TheoryData<string, string> WrongShapes => new()
 	{
@@ -50,6 +40,34 @@ public class DeclaredFieldDiagnosticTests
 		{ "attached, foreign initializer", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty = null!;\n}\n" },
 		{ "attached, user static constructor", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tstatic Host() { }\n}\n" },
 	};
+
+	public static TheoryData<string, string> LegalDeclaredAccessorShapes => new()
+	{
+		{ "no access modifier", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tstatic partial void SetLevel(BindableObject bindable, int value);\n\tpublic static partial int GetLevel(BindableObject bindable);\n}\n" },
+		{ "extension getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(this BindableObject bindable);\n}\n" },
+		{ "extension setter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(this BindableObject bindable, int value);\n}\n" },
+		{ "getter implemented by the user", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static partial int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n}\n" },
+		{ "unrelated overload next to a generated getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static int GetLevel(Label label) => GetLevel((BindableObject)label);\n}\n" },
+		{ "unrelated overload next to a partial getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static int GetLevel(Label label) => GetLevel((BindableObject)label);\n}\n" },
+	};
+
+	public static TheoryData<string, string> UnsupportedDeclaredAccessorShapes => new()
+	{
+		{ "generic getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel<T>(BindableObject bindable);\n}\n" },
+		{ "in parameter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(in BindableObject bindable);\n}\n" },
+		{ "ref return", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial ref int GetLevel(BindableObject bindable);\n}\n" },
+		{ "ref value", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, ref int value);\n}\n" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(HostsWithoutDeclaredFields))]
+	public void HostWithoutADeclaredField_ReportsNoDeclaredFieldRuleBecauseTheAnalyzerSeesOnlyGeneratedFields(string cultureName, string _, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => declaredFieldRuleIds.Contains(diagnostic.Id));
+		Assert.Empty(result.Diagnostics);
+	}
 
 	[Theory]
 	[CultureMemberData(nameof(WrongShapes))]
@@ -210,16 +228,6 @@ public class DeclaredFieldDiagnosticTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 	}
 
-	public static TheoryData<string, string> LegalDeclaredAccessorShapes => new()
-	{
-		{ "no access modifier", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tstatic partial void SetLevel(BindableObject bindable, int value);\n\tpublic static partial int GetLevel(BindableObject bindable);\n}\n" },
-		{ "extension getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(this BindableObject bindable);\n}\n" },
-		{ "extension setter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(this BindableObject bindable, int value);\n}\n" },
-		{ "getter implemented by the user", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static partial int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n}\n" },
-		{ "unrelated overload next to a generated getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static int GetLevel(Label label) => GetLevel((BindableObject)label);\n}\n" },
-		{ "unrelated overload next to a partial getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static int GetLevel(Label label) => GetLevel((BindableObject)label);\n}\n" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(LegalDeclaredAccessorShapes))]
 	public void LegalDeclaredAccessorShape_BuildsCleanlyWithoutAnyDiagnostic(string cultureName, string _, string source)
@@ -229,14 +237,6 @@ public class DeclaredFieldDiagnosticTests
 		Assert.Empty(result.Diagnostics);
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 	}
-
-	public static TheoryData<string, string> UnsupportedDeclaredAccessorShapes => new()
-	{
-		{ "generic getter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel<T>(BindableObject bindable);\n}\n" },
-		{ "in parameter", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial int GetLevel(in BindableObject bindable);\n}\n" },
-		{ "ref return", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial ref int GetLevel(BindableObject bindable);\n}\n" },
-		{ "ref value", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static readonly BindableProperty LevelProperty;\n\tpublic static partial void SetLevel(BindableObject bindable, ref int value);\n}\n" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(UnsupportedDeclaredAccessorShapes))]

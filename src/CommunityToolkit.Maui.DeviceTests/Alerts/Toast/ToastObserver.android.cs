@@ -122,33 +122,6 @@ public sealed class ToastObserver : IDisposable
 		return !released || await Wait(() => !accessibilityManager.IsEnabled && !IsAccessibilitySettingEnabled(), timeout: 5000, interval: 50);
 	}
 
-	// The system writes the setting synchronously while it handles the release, whereas AccessibilityManager.IsEnabled can show a brief false
-	// that flips back to true.
-	static bool IsAccessibilitySettingEnabled() => Settings.Secure.GetInt(Android.App.Application.Context.ContentResolver, Settings.Secure.AccessibilityEnabled, 0) != 0;
-
-	// Before API 35 there is no public way to disconnect the instrumentation's UiAutomation; TouchBehaviorTestBase.TryDestroyUiAutomation does the same.
-	static bool TryDestroyUiAutomation(MauiTestInstrumentation instrumentation)
-	{
-		try
-		{
-			var uiAutomation = instrumentation.UiAutomation;
-			if (uiAutomation is null)
-			{
-				return false;
-			}
-
-			using var destroy = uiAutomation.Class.GetDeclaredMethod("destroy");
-			destroy?.Invoke(uiAutomation);
-			return destroy is not null;
-		}
-		catch (Java.Lang.Throwable)
-		{
-			// The platform refuses the hidden method (hidden API restrictions): the accessibility service stays on, which
-			// ReleaseAccessibilityServiceAsync accepts.
-			return false;
-		}
-	}
-
 	// Call it right after the toolkit showed the toast: the accessibility event of the toast is taken to be the first one after the
 	// current count of events.
 	public async Task<ObservedToast> WaitForDisplayAsync(Toast platformToast)
@@ -184,6 +157,33 @@ public sealed class ToastObserver : IDisposable
 	}
 
 	public void Dispose() => listener.Unsubscribe(this);
+
+	// The system writes the setting synchronously while it handles the release, whereas AccessibilityManager.IsEnabled can show a brief false
+	// that flips back to true.
+	static bool IsAccessibilitySettingEnabled() => Settings.Secure.GetInt(Android.App.Application.Context.ContentResolver, Settings.Secure.AccessibilityEnabled, 0) != 0;
+
+	// Before API 35 there is no public way to disconnect the instrumentation's UiAutomation; TouchBehaviorTestBase.TryDestroyUiAutomation does the same.
+	static bool TryDestroyUiAutomation(MauiTestInstrumentation instrumentation)
+	{
+		try
+		{
+			var uiAutomation = instrumentation.UiAutomation;
+			if (uiAutomation is null)
+			{
+				return false;
+			}
+
+			using var destroy = uiAutomation.Class.GetDeclaredMethod("destroy");
+			destroy?.Invoke(uiAutomation);
+			return destroy is not null;
+		}
+		catch (Java.Lang.Throwable)
+		{
+			// The platform refuses the hidden method (hidden API restrictions): the accessibility service stays on, which
+			// ReleaseAccessibilityServiceAsync accepts.
+			return false;
+		}
+	}
 
 	void Receive(ToastEvent toastEvent)
 	{

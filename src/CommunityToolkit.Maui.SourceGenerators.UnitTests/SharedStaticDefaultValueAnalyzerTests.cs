@@ -29,18 +29,6 @@ public class SharedStaticDefaultValueAnalyzerTests
 
 		""";
 
-	static string CreateBindableHost(string members, string otherTypes = "", string baseType = "View") =>
-		$"{header}\npublic partial class Host : {baseType}\n{{\n{members}\n}}\n{otherTypes}";
-
-	static string CreateCreatorHost(string creatorAndStatics, string propertyType = "IList<View>", string creatorName = "CreateViews", string otherTypes = "") =>
-		CreateBindableHost($"\t[BindableProperty(«DefaultValueCreatorMethodName = nameof({creatorName})»)]\n\tpublic partial {propertyType} Views {{ get; set; }}\n\n{creatorAndStatics}", otherTypes);
-
-	static string CreateAttachedCreatorHost(string creatorAndStatics, string propertyType = "IList<View>", string creatorName = "CreateViews", string otherTypes = "") =>
-		$"{header}\n[AttachedBindableProperty<{propertyType}>(\"Views\", «DefaultValueCreatorMethodName = nameof({creatorName})»)]\npublic static partial class Host\n{{\n{creatorAndStatics}\n}}\n{otherTypes}";
-
-	static string CreateInitializerHost(string staticMembers, string initializer, string propertyType = "IList<View>", string otherTypes = "") =>
-		CreateBindableHost($"{staticMembers}\n\t[BindableProperty]\n\tpublic partial {propertyType} Views {{ get; set; }} = {initializer};", otherTypes);
-
 	const string sharedListField = "\tstatic readonly IList<View> SharedViews = new List<View>();\n";
 
 	public static TheoryData<string, string> FlaggedCreators => new()
@@ -249,6 +237,18 @@ public class SharedStaticDefaultValueAnalyzerTests
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
 	}
+
+	static string CreateBindableHost(string members, string otherTypes = "", string baseType = "View") =>
+		$"{header}\npublic partial class Host : {baseType}\n{{\n{members}\n}}\n{otherTypes}";
+
+	static string CreateCreatorHost(string creatorAndStatics, string propertyType = "IList<View>", string creatorName = "CreateViews", string otherTypes = "") =>
+		CreateBindableHost($"\t[BindableProperty(«DefaultValueCreatorMethodName = nameof({creatorName})»)]\n\tpublic partial {propertyType} Views {{ get; set; }}\n\n{creatorAndStatics}", otherTypes);
+
+	static string CreateAttachedCreatorHost(string creatorAndStatics, string propertyType = "IList<View>", string creatorName = "CreateViews", string otherTypes = "") =>
+		$"{header}\n[AttachedBindableProperty<{propertyType}>(\"Views\", «DefaultValueCreatorMethodName = nameof({creatorName})»)]\npublic static partial class Host\n{{\n{creatorAndStatics}\n}}\n{otherTypes}";
+
+	static string CreateInitializerHost(string staticMembers, string initializer, string propertyType = "IList<View>", string otherTypes = "") =>
+		CreateBindableHost($"{staticMembers}\n\t[BindableProperty]\n\tpublic partial {propertyType} Views {{ get; set; }} = {initializer};", otherTypes);
 
 	static void AssertReportedOnce(string cultureName, string scenario, string markedSource)
 	{

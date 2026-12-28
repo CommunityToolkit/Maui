@@ -9,6 +9,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class StatusBarTests
 {
+	internal const int AppViewSize = 10;
+
 	static string UnsupportedStyleMessage => "StatusBarStyle 42 is not yet supported on Android";
 
 	[Theory]
@@ -616,8 +618,6 @@ public partial class StatusBarTests
 			await InvokeOnMainThreadAsync(dialog.Remove);
 		}
 	}
-
-	internal const int AppViewSize = 10;
 
 	internal static AView AddAppViewToTheContent(string tag)
 	{

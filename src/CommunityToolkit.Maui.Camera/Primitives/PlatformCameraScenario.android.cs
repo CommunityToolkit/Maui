@@ -4,6 +4,13 @@ namespace CommunityToolkit.Maui.Core;
 
 public abstract partial class PlatformCameraScenario
 {
+	internal UseCase CreateUseCaseForSession(PlatformCameraSession session)
+	{
+		var useCase = CreateUseCase(session);
+		BeginSession();
+		return useCase ?? throw new CameraException($"{nameof(CreateUseCase)} returned null.");
+	}
+
 	/// <summary>
 	/// Creates the CameraX use case, for example an <c>ImageAnalysis</c> with your analyzer, that the toolkit binds to the camera for one preview session.
 	/// </summary>
@@ -20,11 +27,4 @@ public abstract partial class PlatformCameraScenario
 	/// <para>While a video recording runs, the scenario is not bound: its session ends when the recording starts, and a new one starts when it stops.</para>
 	/// </remarks>
 	protected abstract UseCase CreateUseCase(PlatformCameraSession session);
-
-	internal UseCase CreateUseCaseForSession(PlatformCameraSession session)
-	{
-		var useCase = CreateUseCase(session);
-		BeginSession();
-		return useCase ?? throw new CameraException($"{nameof(CreateUseCase)} returned null.");
-	}
 }

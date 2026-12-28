@@ -91,6 +91,16 @@ static class DeclarationModifiers
 		where TMember : MemberDeclarationSyntax =>
 		SetAccessibilityOfMember(memberDeclaration, accessibility);
 
+	internal static SyntaxKind[] GetAccessibilityKeywordKinds(Accessibility accessibility) => accessibility switch
+	{
+		Accessibility.Public => [SyntaxKind.PublicKeyword],
+		Accessibility.Internal => [SyntaxKind.InternalKeyword],
+		Accessibility.ProtectedOrInternal => [SyntaxKind.ProtectedKeyword, SyntaxKind.InternalKeyword],
+		Accessibility.Protected => [SyntaxKind.ProtectedKeyword],
+		Accessibility.ProtectedAndInternal => [SyntaxKind.PrivateKeyword, SyntaxKind.ProtectedKeyword],
+		_ => [SyntaxKind.PrivateKeyword]
+	};
+
 	static TMember SetAccessibilityOfMember<TMember>(TMember member, Accessibility accessibility)
 		where TMember : MemberDeclarationSyntax
 	{
@@ -152,16 +162,6 @@ static class DeclarationModifiers
 
 		return tokens;
 	}
-
-	internal static SyntaxKind[] GetAccessibilityKeywordKinds(Accessibility accessibility) => accessibility switch
-	{
-		Accessibility.Public => [SyntaxKind.PublicKeyword],
-		Accessibility.Internal => [SyntaxKind.InternalKeyword],
-		Accessibility.ProtectedOrInternal => [SyntaxKind.ProtectedKeyword, SyntaxKind.InternalKeyword],
-		Accessibility.Protected => [SyntaxKind.ProtectedKeyword],
-		Accessibility.ProtectedAndInternal => [SyntaxKind.PrivateKeyword, SyntaxKind.ProtectedKeyword],
-		_ => [SyntaxKind.PrivateKeyword]
-	};
 
 	static bool IsAccessibilityKeyword(SyntaxToken modifier) =>
 		modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.PrivateKeyword or SyntaxKind.ProtectedKeyword or SyntaxKind.InternalKeyword;

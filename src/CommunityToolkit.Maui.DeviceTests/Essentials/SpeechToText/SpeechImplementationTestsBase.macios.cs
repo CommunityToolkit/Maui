@@ -22,154 +22,6 @@ public abstract partial class SpeechImplementationTestsBase
 
 	protected static CultureInfo GermanyCulture => new("de-DE");
 
-	protected partial object[] GetNativeObjects(ISpeechToText speech) => [GetEngine(speech)];
-
-	protected static AVAudioEngine GetEngine(ISpeechToText speech) => SpeechInternals.GetField<AVAudioEngine>(speech, "audioEngine")!;
-
-	protected static SFSpeechRecognizer? GetRecognizer(ISpeechToText speech) => SpeechInternals.GetField<SFSpeechRecognizer>(speech, "speechRecognizer");
-
-	protected static SFSpeechAudioBufferRecognitionRequest? GetRequest(ISpeechToText speech) => SpeechInternals.GetField<SFSpeechAudioBufferRecognitionRequest>(speech, "liveSpeechRequest");
-
-	protected static SFSpeechRecognitionTask? GetTask(ISpeechToText speech) => SpeechInternals.GetField<SFSpeechRecognitionTask>(speech, "recognitionTask");
-
-	protected static IDispatcherTimer? GetSilenceTimer(ISpeechToText speech) => SpeechInternals.GetField<IDispatcherTimer>(speech, "silenceTimer");
-
-	protected static NSError CreateError(string description, nint code = 7) =>
-		new(new NSString("com.communitytoolkit.maui.devicetests"), code, NSDictionary.FromObjectAndKey(new NSString(description), NSError.LocalizedDescriptionKey));
-
-	protected static SpeechFakeRecognitionResult PartialResult(string text) => new(false, text);
-
-	protected static SpeechFakeRecognitionResult FinalResult(string text) => new(true, text);
-
-	protected static Task StartOnMainThreadAsync(ISpeechToText speech, SpeechToTextOptions options, CancellationToken cancellationToken = default) =>
-		InvokeOnMainThreadAsync(() => speech.StartListenAsync(options, cancellationToken));
-
-	// The framework calls the result handler on the main queue.
-	protected static Task DeliverAsync(AppleStart start, SFSpeechRecognitionResult? result, NSError? error) =>
-		InvokeOnMainThreadAsync(() => start.Framework.ResultHandler!(result!, error!));
-
-	protected static SpeechFakeDispatcherTimer UseFakeSilenceTimer(ISpeechToText speech, bool isRunning = false)
-	{
-		// The replaced timer is stopped, so that a timer which the start started cannot tick later.
-		GetSilenceTimer(speech)?.Stop();
-		var timer = new SpeechFakeDispatcherTimer(isRunning);
-		SpeechInternals.SetField(speech, "silenceTimer", timer);
-		return timer;
-	}
-
-	protected static Task<IDispatcherTimer> CreateSilenceTimerAsync(ISpeechToText speech, SpeechToTextOptions options, CancellationToken cancellationToken = default) =>
-		(Task<IDispatcherTimer>)SpeechInternals.Invoke(speech, "CreateSilenceTimer", options, cancellationToken)!;
-
-	// The main thread stays busy (at most 30 s) until body calls the action it gets, so that a start from a background thread waits in
-	// CreateSilenceTimer for its hop to the main thread meanwhile. Call it on a thread-pool thread: the runner resumes a test's awaits on the
-	// main thread.
-	protected static async Task<T> WithTheMainThreadHeldAsync<T>(Func<Action, Task<T>> body)
-	{
-		var mainThreadIsBusy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		using var releaseMainThread = new ManualResetEventSlim();
-		var busyMainThread = InvokeOnMainThreadAsync(() =>
-		{
-			mainThreadIsBusy.SetResult();
-			releaseMainThread.Wait(TimeSpan.FromSeconds(30));
-		});
-		await mainThreadIsBusy.Task.ConfigureAwait(false);
-
-		try
-		{
-			return await body(releaseMainThread.Set).ConfigureAwait(false);
-		}
-		finally
-		{
-			releaseMainThread.Set();
-			await busyMainThread.ConfigureAwait(false);
-		}
-	}
-
-	protected static void AssertStartedRecordingIsReleased(ISpeechToText speech, AppleStart start, SpeechFakeTask task, SFSpeechRecognizer recognizer, IntPtr requestHandle)
-	{
-		Assert.Equal<string>(["installTap", "prepare", "start", "stop", "removeTap"], start.EngineCalls);
-		AotSafeAssert.SequenceEqual<IntPtr>([requestHandle], start.Framework.EndAudioRequests);
-		Assert.Equal(1, task.FinishCount);
-		Assert.True(task.IsDisposed, "StopRecording must dispose the recognition task.");
-		Assert.Equal(NativeHandle.Zero, recognizer.Handle);
-		Assert.Null(GetTask(speech));
-		Assert.Null(GetRecognizer(speech));
-		Assert.Null(GetRequest(speech));
-		Assert.False(start.Engine.FakeInputNode.HasTap);
-		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
-	}
-
-	protected sealed class AppleStart : IDisposable
-	{
-		readonly AudioSessionScope audioSession;
-
-		AppleStart(SpeechFrameworkStub framework, SpeechFakeAudioEngine engine, AudioSessionScope audioSession)
-		{
-			Framework = framework;
-			Engine = engine;
-			this.audioSession = audioSession;
-		}
-
-		public SpeechFrameworkStub Framework { get; }
-
-		public SpeechFakeAudioEngine Engine { get; }
-
-		public IReadOnlyList<string> Calls => Engine.Calls;
-
-		public IReadOnlyList<string> EngineCalls => [.. Engine.Calls.Where(call => !call.StartsWith("session.", StringComparison.Ordinal))];
-
-		public static AppleStart Create(ISpeechToText speech)
-		{
-			var audioSession = new AudioSessionScope();
-			var original = GetEngine(speech);
-			var engine = new SpeechFakeAudioEngine();
-			SpeechInternals.SetField(speech, "audioEngine", engine);
-			original.Dispose();
-
-			var framework = SpeechFrameworkStub.Install();
-			framework.CallLog = engine.Calls;
-
-			return new AppleStart(framework, engine, audioSession);
-		}
-
-		public void Dispose()
-		{
-			try
-			{
-				// Fails the test if a stubbed Objective-C method threw.
-				Framework.Dispose();
-			}
-			finally
-			{
-				audioSession.Dispose();
-			}
-		}
-	}
-
-	protected sealed class AudioSessionScope : IDisposable
-	{
-		readonly AVAudioSession session = AVAudioSession.SharedInstance();
-		readonly NSString category;
-		readonly AVAudioSessionCategoryOptions options;
-		readonly NSString mode;
-		readonly bool supportsMultichannelContent;
-
-		public AudioSessionScope()
-		{
-			category = session.Category;
-			options = session.CategoryOptions;
-			mode = session.Mode;
-			supportsMultichannelContent = session.SupportsMultichannelContent;
-		}
-
-		public void Dispose()
-		{
-			session.SetCategory(category, options, out _);
-			session.SetMode(mode, out _);
-			session.SetSupportsMultichannelContent(supportsMultichannelContent, out _);
-		}
-	}
-
 	[Theory]
 	[InlineData(SFSpeechRecognitionTaskState.Starting, SpeechToTextState.Stopped)]
 	[InlineData(SFSpeechRecognitionTaskState.Running, SpeechToTextState.Listening)]
@@ -1388,31 +1240,6 @@ public abstract partial class SpeechImplementationTestsBase
 		await speech.DisposeAsync();
 	}
 
-	// Hands CreateSilenceTimer the given timers in turn (it creates its timer on the main thread, one start after the other) and leaves
-	// everything else to the dispatcher of the calling thread.
-	sealed class FakeTimerDispatcherProvider(IDispatcherProvider provider, params IDispatcherTimer[] timers) : IDispatcherProvider
-	{
-		readonly Queue<IDispatcherTimer> remainingTimers = new(timers);
-
-		public IDispatcher? GetForCurrentThread() => provider.GetForCurrentThread() is IDispatcher dispatcher ? new FakeTimerDispatcher(dispatcher, remainingTimers) : null;
-
-		sealed class FakeTimerDispatcher(IDispatcher dispatcher, Queue<IDispatcherTimer> timers) : IDispatcher
-		{
-			public bool IsDispatchRequired => dispatcher.IsDispatchRequired;
-
-			public bool Dispatch(Action action) => dispatcher.Dispatch(action);
-
-			public bool DispatchDelayed(TimeSpan delay, Action action) => dispatcher.DispatchDelayed(delay, action);
-
-			public IDispatcherTimer CreateTimer() => timers.Dequeue();
-		}
-	}
-
-	sealed class NoDispatcherProvider : IDispatcherProvider
-	{
-		public IDispatcher? GetForCurrentThread() => null;
-	}
-
 	[Fact]
 	public async Task CreateSilenceTimerThrowsWhenNoDispatcherIsAvailable()
 	{
@@ -1547,5 +1374,178 @@ public abstract partial class SpeechImplementationTestsBase
 		Assert.Equal(SFSpeechRecognizer.AuthorizationStatus is SFSpeechRecognizerAuthorizationStatus.Authorized, granted);
 
 		await speech.DisposeAsync();
+	}
+
+	protected static AVAudioEngine GetEngine(ISpeechToText speech) => SpeechInternals.GetField<AVAudioEngine>(speech, "audioEngine")!;
+
+	protected static SFSpeechRecognizer? GetRecognizer(ISpeechToText speech) => SpeechInternals.GetField<SFSpeechRecognizer>(speech, "speechRecognizer");
+
+	protected static SFSpeechAudioBufferRecognitionRequest? GetRequest(ISpeechToText speech) => SpeechInternals.GetField<SFSpeechAudioBufferRecognitionRequest>(speech, "liveSpeechRequest");
+
+	protected static SFSpeechRecognitionTask? GetTask(ISpeechToText speech) => SpeechInternals.GetField<SFSpeechRecognitionTask>(speech, "recognitionTask");
+
+	protected static IDispatcherTimer? GetSilenceTimer(ISpeechToText speech) => SpeechInternals.GetField<IDispatcherTimer>(speech, "silenceTimer");
+
+	protected static NSError CreateError(string description, nint code = 7) =>
+		new(new NSString("com.communitytoolkit.maui.devicetests"), code, NSDictionary.FromObjectAndKey(new NSString(description), NSError.LocalizedDescriptionKey));
+
+	protected static SpeechFakeRecognitionResult PartialResult(string text) => new(false, text);
+
+	protected static SpeechFakeRecognitionResult FinalResult(string text) => new(true, text);
+
+	protected static Task StartOnMainThreadAsync(ISpeechToText speech, SpeechToTextOptions options, CancellationToken cancellationToken = default) =>
+		InvokeOnMainThreadAsync(() => speech.StartListenAsync(options, cancellationToken));
+
+	// The framework calls the result handler on the main queue.
+	protected static Task DeliverAsync(AppleStart start, SFSpeechRecognitionResult? result, NSError? error) =>
+		InvokeOnMainThreadAsync(() => start.Framework.ResultHandler!(result!, error!));
+
+	protected static SpeechFakeDispatcherTimer UseFakeSilenceTimer(ISpeechToText speech, bool isRunning = false)
+	{
+		// The replaced timer is stopped, so that a timer which the start started cannot tick later.
+		GetSilenceTimer(speech)?.Stop();
+		var timer = new SpeechFakeDispatcherTimer(isRunning);
+		SpeechInternals.SetField(speech, "silenceTimer", timer);
+		return timer;
+	}
+
+	protected static Task<IDispatcherTimer> CreateSilenceTimerAsync(ISpeechToText speech, SpeechToTextOptions options, CancellationToken cancellationToken = default) =>
+		(Task<IDispatcherTimer>)SpeechInternals.Invoke(speech, "CreateSilenceTimer", options, cancellationToken)!;
+
+	// The main thread stays busy (at most 30 s) until body calls the action it gets, so that a start from a background thread waits in
+	// CreateSilenceTimer for its hop to the main thread meanwhile. Call it on a thread-pool thread: the runner resumes a test's awaits on the
+	// main thread.
+	protected static async Task<T> WithTheMainThreadHeldAsync<T>(Func<Action, Task<T>> body)
+	{
+		var mainThreadIsBusy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var releaseMainThread = new ManualResetEventSlim();
+		var busyMainThread = InvokeOnMainThreadAsync(() =>
+		{
+			mainThreadIsBusy.SetResult();
+			releaseMainThread.Wait(TimeSpan.FromSeconds(30));
+		});
+		await mainThreadIsBusy.Task.ConfigureAwait(false);
+
+		try
+		{
+			return await body(releaseMainThread.Set).ConfigureAwait(false);
+		}
+		finally
+		{
+			releaseMainThread.Set();
+			await busyMainThread.ConfigureAwait(false);
+		}
+	}
+
+	protected static void AssertStartedRecordingIsReleased(ISpeechToText speech, AppleStart start, SpeechFakeTask task, SFSpeechRecognizer recognizer, IntPtr requestHandle)
+	{
+		Assert.Equal<string>(["installTap", "prepare", "start", "stop", "removeTap"], start.EngineCalls);
+		AotSafeAssert.SequenceEqual<IntPtr>([requestHandle], start.Framework.EndAudioRequests);
+		Assert.Equal(1, task.FinishCount);
+		Assert.True(task.IsDisposed, "StopRecording must dispose the recognition task.");
+		Assert.Equal(NativeHandle.Zero, recognizer.Handle);
+		Assert.Null(GetTask(speech));
+		Assert.Null(GetRecognizer(speech));
+		Assert.Null(GetRequest(speech));
+		Assert.False(start.Engine.FakeInputNode.HasTap);
+		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
+	}
+
+	protected partial object[] GetNativeObjects(ISpeechToText speech) => [GetEngine(speech)];
+
+	protected sealed class AppleStart : IDisposable
+	{
+		readonly AudioSessionScope audioSession;
+
+		AppleStart(SpeechFrameworkStub framework, SpeechFakeAudioEngine engine, AudioSessionScope audioSession)
+		{
+			Framework = framework;
+			Engine = engine;
+			this.audioSession = audioSession;
+		}
+
+		public SpeechFrameworkStub Framework { get; }
+
+		public SpeechFakeAudioEngine Engine { get; }
+
+		public IReadOnlyList<string> Calls => Engine.Calls;
+
+		public IReadOnlyList<string> EngineCalls => [.. Engine.Calls.Where(call => !call.StartsWith("session.", StringComparison.Ordinal))];
+
+		public static AppleStart Create(ISpeechToText speech)
+		{
+			var audioSession = new AudioSessionScope();
+			var original = GetEngine(speech);
+			var engine = new SpeechFakeAudioEngine();
+			SpeechInternals.SetField(speech, "audioEngine", engine);
+			original.Dispose();
+
+			var framework = SpeechFrameworkStub.Install();
+			framework.CallLog = engine.Calls;
+
+			return new AppleStart(framework, engine, audioSession);
+		}
+
+		public void Dispose()
+		{
+			try
+			{
+				// Fails the test if a stubbed Objective-C method threw.
+				Framework.Dispose();
+			}
+			finally
+			{
+				audioSession.Dispose();
+			}
+		}
+	}
+
+	protected sealed class AudioSessionScope : IDisposable
+	{
+		readonly AVAudioSession session = AVAudioSession.SharedInstance();
+		readonly NSString category;
+		readonly AVAudioSessionCategoryOptions options;
+		readonly NSString mode;
+		readonly bool supportsMultichannelContent;
+
+		public AudioSessionScope()
+		{
+			category = session.Category;
+			options = session.CategoryOptions;
+			mode = session.Mode;
+			supportsMultichannelContent = session.SupportsMultichannelContent;
+		}
+
+		public void Dispose()
+		{
+			session.SetCategory(category, options, out _);
+			session.SetMode(mode, out _);
+			session.SetSupportsMultichannelContent(supportsMultichannelContent, out _);
+		}
+	}
+
+	// Hands CreateSilenceTimer the given timers in turn (it creates its timer on the main thread, one start after the other) and leaves
+	// everything else to the dispatcher of the calling thread.
+	sealed class FakeTimerDispatcherProvider(IDispatcherProvider provider, params IDispatcherTimer[] timers) : IDispatcherProvider
+	{
+		readonly Queue<IDispatcherTimer> remainingTimers = new(timers);
+
+		public IDispatcher? GetForCurrentThread() => provider.GetForCurrentThread() is IDispatcher dispatcher ? new FakeTimerDispatcher(dispatcher, remainingTimers) : null;
+
+		sealed class FakeTimerDispatcher(IDispatcher dispatcher, Queue<IDispatcherTimer> timers) : IDispatcher
+		{
+			public bool IsDispatchRequired => dispatcher.IsDispatchRequired;
+
+			public bool Dispatch(Action action) => dispatcher.Dispatch(action);
+
+			public bool DispatchDelayed(TimeSpan delay, Action action) => dispatcher.DispatchDelayed(delay, action);
+
+			public IDispatcherTimer CreateTimer() => timers.Dequeue();
+		}
+	}
+
+	sealed class NoDispatcherProvider : IDispatcherProvider
+	{
+		public IDispatcher? GetForCurrentThread() => null;
 	}
 }

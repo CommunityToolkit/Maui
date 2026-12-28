@@ -4,11 +4,12 @@ using CommunityToolkit.Maui.SourceGenerators.Models;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 namespace CommunityToolkit.Maui.SourceGenerators;
 
 /// <summary>
-/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039) of [BindableProperty] and [AttachedBindableProperty], and the attribute-line rule MCTSG040 of [AttachedBindableProperty].
+/// Reports the callback rules (MCTSG010, MCTSG011, MCTSG012, MCTSG023, MCTSG024, MCTSG025, MCTSG039, MCTSG044) of [BindableProperty] and [AttachedBindableProperty], and the attribute-line rule MCTSG040 of [AttachedBindableProperty].
 /// An analyzer runs after every source generator, so a callback that another generator writes resolves, and #pragma, [SuppressMessage] and .editorconfig work.
 /// It reads the same declarations as the generators, including user files that look generated (*.g.cs, *.designer.cs or an auto-generated header).
 /// </summary>
@@ -24,6 +25,7 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 		BindablePropertyGeneratorDiagnostics.FileLocalCallbackType,
 		BindablePropertyGeneratorDiagnostics.CallbackTypeIsUnboundGeneric,
 		BindablePropertyGeneratorDiagnostics.CallbackMethodHasNoBody,
+		BindablePropertyGeneratorDiagnostics.CallbackCodeDoesNotCompile,
 		BindablePropertyGeneratorDiagnostics.DocumentationAttributeLineNameIsUnreachable,
 	];
 
@@ -106,8 +108,9 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 #pragma warning disable RS1030
 		var semanticModel = context.Compilation.GetSemanticModel(attributeSyntax.SyntaxTree);
 #pragma warning restore RS1030
-		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHost, needsExpressions: false, context.CancellationToken);
+		var resolution = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, declaringTypeName, fileLocalHost, context.CancellationToken);
 		var diagnostics = resolution.Diagnostics.ToBuilder();
+		diagnostics.AddRange(FindErrorsInCallbackCode(context, attributeData, attributeSyntax, attachedHostType, resolution));
 		if (attachedHostType is not null)
 		{
 			ReportUnreachableDocumentationAttributeNames(semanticModel, attributeData, attachedHostType, diagnostics, context.CancellationToken);
@@ -121,6 +124,37 @@ public sealed class BindablePropertyCallbackAnalyzer : DiagnosticAnalyzer
 			context.ReportDiagnostic(Diagnostic.Create(descriptor, location, additionalLocations, properties: null, diagnosticInfo.MessageArguments.AsImmutableArray().Cast<object?>().ToArray()));
 		}
 	}
+
+	// Only the compiler can judge a callback that holds code, and its own error is in a file that the developer did not write.
+	static IEnumerable<DiagnosticInfo> FindErrorsInCallbackCode(SymbolAnalysisContext context, AttributeData attributeData, AttributeSyntax attributeSyntax, INamedTypeSymbol? attachedHostType, CallbackResolution resolution)
+	{
+		var hostType = attachedHostType ?? context.Symbol.ContainingType;
+		var propertyName = attachedHostType is null ? context.Symbol.Name : attributeData.ConstructorArguments[0].Value as string ?? string.Empty;
+		foreach (var argument in attributeSyntax.ArgumentList?.Arguments ?? default)
+		{
+			var argumentName = argument.NameEquals?.Name.Identifier.ValueText ?? string.Empty;
+			if (!resolution.Expressions.TryGetValue(argumentName, out var expression) || !expression.IsCode
+				|| resolution.Diagnostics.Any(diagnostic => diagnostic.TextSpan == argument.Span)
+				|| hostType.GetMembers(InlineCallbackSources.GetMethodName(propertyName, argumentName)) is not [IMethodSymbol { DeclaringSyntaxReferences: [SyntaxReference reference] }]
+				|| !HoldsCode(reference, expression.Text, context.CancellationToken))
+			{
+				continue;
+			}
+
+#pragma warning disable RS1030
+			var error = context.Compilation.GetSemanticModel(reference.SyntaxTree).GetMethodBodyDiagnostics(reference.Span, context.CancellationToken).FirstOrDefault(static diagnostic => diagnostic.DefaultSeverity is DiagnosticSeverity.Error);
+#pragma warning restore RS1030
+			if (error is not null)
+			{
+				yield return CallbackMethodResolver.CreateCodeDoesNotCompileDiagnostic(argument.GetLocation(), argumentName, error);
+			}
+		}
+	}
+
+	// An IDE runs the generators only on save by default, so until then the generated method can hold the code of the previous save.
+	static bool HoldsCode(SyntaxReference methodReference, string code, CancellationToken cancellationToken) =>
+		methodReference.GetSyntax(cancellationToken) is MethodDeclarationSyntax { ExpressionBody: ArrowExpressionClauseSyntax body } method
+		&& string.Equals(methodReference.SyntaxTree.GetText(cancellationToken).ToString(TextSpan.FromBounds(body.ArrowToken.Span.End, method.SemicolonToken.SpanStart)).Trim(), code, StringComparison.Ordinal);
 
 	static List<Location> CreateAdditionalLocations(Compilation compilation, DiagnosticInfo diagnosticInfo)
 	{

@@ -17,19 +17,6 @@ public partial class SnackbarTests
 	static string? ActionCannotBeClickedReason =>
 		"The button of a Windows app notification can only be pressed by a person (see PressingTheButtonOfTheNotificationRunsTheActionOnTheUiThreadAndDismissesTheSnackbar, a RequiresUserInteraction test, and the PressOfTheButton* tests, which hand the toolkit a press as NotificationInvoked does).";
 
-	// Dispose only sets a flag on Windows: nothing has to be taken off screen first.
-	static Task TakeTheSnackbarOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
-
-	static async Task<IReadOnlyList<string>> GetVisibleMessagesAsync() =>
-		[.. (await AlertsWindows.GetDisplayedAsync()).Where(notification => notification.IsSnackbar).Select(notification => notification.Text)];
-
-	static async Task<IReadOnlyList<string>> GetVisibleActionTextsAsync() =>
-		[.. (await AlertsWindows.GetDisplayedAsync()).Where(notification => notification.IsSnackbar).Select(notification => Assert.Single(notification.Buttons).Content)];
-
-	static async Task<IReadOnlyList<string>> GetAllDisplayedTextsAsync() => [.. (await AlertsWindows.GetDisplayedAsync()).Select(notification => notification.Text)];
-
-	static Task<bool> ClickVisibleActionAsync() => throw new SkipException(ActionCannotBeClickedReason ?? string.Empty);
-
 	[Fact]
 	public async Task ShowBuildsTheNotificationFromTheTextAndTheActionButton()
 	{
@@ -857,6 +844,19 @@ public partial class SnackbarTests
 			await AssertEventually(async () => (await GetVisibleMessagesAsync()).Count == 0, timeout: 10000, message: "Windows still lists the notification whose button was pressed.");
 		});
 	}
+
+	// Dispose only sets a flag on Windows: nothing has to be taken off screen first.
+	static Task TakeTheSnackbarOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
+
+	static async Task<IReadOnlyList<string>> GetVisibleMessagesAsync() =>
+		[.. (await AlertsWindows.GetDisplayedAsync()).Where(notification => notification.IsSnackbar).Select(notification => notification.Text)];
+
+	static async Task<IReadOnlyList<string>> GetVisibleActionTextsAsync() =>
+		[.. (await AlertsWindows.GetDisplayedAsync()).Where(notification => notification.IsSnackbar).Select(notification => Assert.Single(notification.Buttons).Content)];
+
+	static async Task<IReadOnlyList<string>> GetAllDisplayedTextsAsync() => [.. (await AlertsWindows.GetDisplayedAsync()).Select(notification => notification.Text)];
+
+	static Task<bool> ClickVisibleActionAsync() => throw new SkipException(ActionCannotBeClickedReason ?? string.Empty);
 
 	static Dictionary<string, string> GetArgumentsOfAPressOfTheButton()
 	{

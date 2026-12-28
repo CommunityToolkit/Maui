@@ -50,72 +50,6 @@ static class WinMediaHls
 	}
 }
 
-sealed class WinMediaPlainPlayer : IAsyncDisposable
-{
-	readonly TaskCompletionSource<string?> opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-	WinMediaPlainPlayer(MediaPlayer player) => Player = player;
-
-	public MediaPlayer Player { get; }
-
-	public static Task<(WinMediaPlainPlayer Plain, string? Failure)> OpenAsync(Uri source, TimeSpan timeout, Action<MediaPlayer>? configure = null) =>
-		OpenAsync(player =>
-		{
-			configure?.Invoke(player);
-			player.Source = WinMediaAssets.NewPlaybackItem(source);
-		}, timeout);
-
-	/// <summary>Mirrors how the toolkit opens a header source (through an AdaptiveMediaSource), without using the toolkit.</summary>
-	public static async Task<(WinMediaPlainPlayer? Plain, string? Failure)> OpenHlsAsync(Uri playlist, TimeSpan timeout)
-	{
-		var created = await AdaptiveMediaSource.CreateFromUriAsync(playlist).AsTask().WaitAsync(timeout);
-		if (created.Status is not AdaptiveMediaSourceCreationStatus.Success || created.MediaSource is null)
-		{
-			return (null, $"AdaptiveMediaSource.CreateFromUriAsync returned {created.Status}");
-		}
-
-		return await OpenAsync(player => player.Source = WinMediaSource.CreateFromAdaptiveMediaSource(created.MediaSource), timeout);
-	}
-
-	public async ValueTask DisposeAsync() =>
-		await TestDispatcher.Current.DispatchAsync(() =>
-		{
-			try
-			{
-				Player.Pause();
-				var source = WinMediaAssets.TakeSource(Player);
-				source?.Dispose();
-				Player.Dispose();
-			}
-			catch (Exception)
-			{
-				// Already released: nothing left to clean up.
-			}
-		});
-
-	static async Task<(WinMediaPlainPlayer Plain, string? Failure)> OpenAsync(Action<MediaPlayer> setSource, TimeSpan timeout)
-	{
-		var plain = await TestDispatcher.Current.DispatchAsync(() =>
-		{
-			var player = new MediaPlayer { AutoPlay = false };
-			var created = new WinMediaPlainPlayer(player);
-			player.MediaOpened += (_, _) => created.opened.TrySetResult(null);
-			player.MediaFailed += (_, args) => created.opened.TrySetResult($"MediaFailed ({args.Error}, {args.ExtendedErrorCode?.Message ?? args.ErrorMessage})");
-			setSource(player);
-			return created;
-		});
-
-		try
-		{
-			return (plain, await plain.opened.Task.WaitAsync(timeout));
-		}
-		catch (TimeoutException)
-		{
-			return (plain, $"MediaOpened was not raised within {timeout.TotalSeconds} s");
-		}
-	}
-}
-
 /// <summary>
 /// A machine without Media Foundation (for example a Windows Server image without the Server-Media-Foundation feature) cannot create a
 /// MediaPlayer at all; the tests then end as Skipped, with the reason, instead of failing. Every probe asks a plain Windows object (a
@@ -186,84 +120,6 @@ static class WinMediaProbe
 	/// DownloadRequested subscription keeps its handler's target alive and unsubscribing releases it.
 	/// </summary>
 	public static Task<string?> EventSubscriptionControlFailure => eventSubscriptionProbe.Value;
-
-	static string Describe(Exception ex) => $"{ex.GetType().Name} (HRESULT 0x{ex.HResult:X8}): {ex.Message}";
-
-	static Task<string?> ProbePlayerAsync() =>
-		TestDispatcher.Current.DispatchAsync(() =>
-		{
-			try
-			{
-				using var player = new MediaPlayer();
-				return (string?)null;
-			}
-			catch (Exception ex)
-			{
-				return $"A Windows MediaPlayer cannot be created on this machine (is Media Foundation installed?): {ex.GetType().Name}: {ex.Message}";
-			}
-		});
-
-	static async Task<string?> ProbeDecoderAsync()
-	{
-		var playerReason = await PlayerUnavailableReason;
-		if (playerReason is not null)
-		{
-			return playerReason;
-		}
-
-		try
-		{
-			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, openTimeout);
-			await using (plain)
-			{
-				return failure is null ? null : $"Media Foundation cannot open the H.264 test asset: {failure}.";
-			}
-		}
-		catch (Exception ex)
-		{
-			return $"Media Foundation cannot open the H.264 test asset: {Describe(ex)}.";
-		}
-	}
-
-	static async Task<string?> ProbeVideoRenderingAsync()
-	{
-		var decoderReason = await DecoderUnavailableReason;
-		if (decoderReason is not null)
-		{
-			return decoderReason;
-		}
-
-		try
-		{
-			var sizeChanges = 0;
-			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, openTimeout,
-				player => player.PlaybackSession.NaturalVideoSizeChanged += (_, _) => Interlocked.Increment(ref sizeChanges));
-
-			await using (plain)
-			{
-				if (failure is not null)
-				{
-					return $"Media Foundation cannot open the H.264 test asset: {failure}.";
-				}
-
-				var session = plain.Player.PlaybackSession;
-				plain.Player.IsLoopingEnabled = true;
-				plain.Player.Play();
-				var played = await AssertHelpers.Wait(() => session.PlaybackState is MediaPlaybackState.Playing && session.Position > TimeSpan.Zero, 10000, 50);
-				var sizeReported = await AssertHelpers.Wait(() => Volatile.Read(ref sizeChanges) > 0, 1000, 50);
-
-				return played && sizeReported
-					? null
-					: $"Media Foundation opens the H.264 test asset but renders no video on this machine: 10 s after Play() a plain MediaPlayer is {session.PlaybackState} at {session.Position.TotalSeconds:0.##} s and raised NaturalVideoSizeChanged {Volatile.Read(ref sizeChanges)} times.";
-			}
-		}
-		catch (Exception ex)
-		{
-			return $"Media Foundation cannot render the H.264 test asset: {Describe(ex)}.";
-		}
-	}
-
-	static Task<string?> ProbeDisplayUpdaterAsync() => ProbeDisplayUpdaterAsync(WinMediaAssets.ReadThumbnailOnceAsync);
 
 	public static async Task<string?> ProbeDisplayUpdaterAsync(Func<IRandomAccessStreamReference, Task<byte[]>> readThumbnailOnce)
 	{
@@ -352,6 +208,84 @@ static class WinMediaProbe
 			return (null, thumbnail);
 		}
 	}
+
+	static string Describe(Exception ex) => $"{ex.GetType().Name} (HRESULT 0x{ex.HResult:X8}): {ex.Message}";
+
+	static Task<string?> ProbePlayerAsync() =>
+		TestDispatcher.Current.DispatchAsync(() =>
+		{
+			try
+			{
+				using var player = new MediaPlayer();
+				return (string?)null;
+			}
+			catch (Exception ex)
+			{
+				return $"A Windows MediaPlayer cannot be created on this machine (is Media Foundation installed?): {ex.GetType().Name}: {ex.Message}";
+			}
+		});
+
+	static async Task<string?> ProbeDecoderAsync()
+	{
+		var playerReason = await PlayerUnavailableReason;
+		if (playerReason is not null)
+		{
+			return playerReason;
+		}
+
+		try
+		{
+			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, openTimeout);
+			await using (plain)
+			{
+				return failure is null ? null : $"Media Foundation cannot open the H.264 test asset: {failure}.";
+			}
+		}
+		catch (Exception ex)
+		{
+			return $"Media Foundation cannot open the H.264 test asset: {Describe(ex)}.";
+		}
+	}
+
+	static async Task<string?> ProbeVideoRenderingAsync()
+	{
+		var decoderReason = await DecoderUnavailableReason;
+		if (decoderReason is not null)
+		{
+			return decoderReason;
+		}
+
+		try
+		{
+			var sizeChanges = 0;
+			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, openTimeout,
+				player => player.PlaybackSession.NaturalVideoSizeChanged += (_, _) => Interlocked.Increment(ref sizeChanges));
+
+			await using (plain)
+			{
+				if (failure is not null)
+				{
+					return $"Media Foundation cannot open the H.264 test asset: {failure}.";
+				}
+
+				var session = plain.Player.PlaybackSession;
+				plain.Player.IsLoopingEnabled = true;
+				plain.Player.Play();
+				var played = await AssertHelpers.Wait(() => session.PlaybackState is MediaPlaybackState.Playing && session.Position > TimeSpan.Zero, 10000, 50);
+				var sizeReported = await AssertHelpers.Wait(() => Volatile.Read(ref sizeChanges) > 0, 1000, 50);
+
+				return played && sizeReported
+					? null
+					: $"Media Foundation opens the H.264 test asset but renders no video on this machine: 10 s after Play() a plain MediaPlayer is {session.PlaybackState} at {session.Position.TotalSeconds:0.##} s and raised NaturalVideoSizeChanged {Volatile.Read(ref sizeChanges)} times.";
+			}
+		}
+		catch (Exception ex)
+		{
+			return $"Media Foundation cannot render the H.264 test asset: {Describe(ex)}.";
+		}
+	}
+
+	static Task<string?> ProbeDisplayUpdaterAsync() => ProbeDisplayUpdaterAsync(WinMediaAssets.ReadThumbnailOnceAsync);
 
 	static Task<string?> ProbeDisplayRequestCountingAsync() =>
 		TestDispatcher.Current.DispatchAsync(() =>
@@ -822,6 +756,72 @@ static class WinMediaProbe
 	{
 		public void OnDownloadRequested(AdaptiveMediaSource sender, AdaptiveMediaSourceDownloadRequestedEventArgs args)
 		{
+		}
+	}
+}
+
+sealed class WinMediaPlainPlayer : IAsyncDisposable
+{
+	readonly TaskCompletionSource<string?> opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	WinMediaPlainPlayer(MediaPlayer player) => Player = player;
+
+	public MediaPlayer Player { get; }
+
+	public static Task<(WinMediaPlainPlayer Plain, string? Failure)> OpenAsync(Uri source, TimeSpan timeout, Action<MediaPlayer>? configure = null) =>
+		OpenAsync(player =>
+		{
+			configure?.Invoke(player);
+			player.Source = WinMediaAssets.NewPlaybackItem(source);
+		}, timeout);
+
+	/// <summary>Mirrors how the toolkit opens a header source (through an AdaptiveMediaSource), without using the toolkit.</summary>
+	public static async Task<(WinMediaPlainPlayer? Plain, string? Failure)> OpenHlsAsync(Uri playlist, TimeSpan timeout)
+	{
+		var created = await AdaptiveMediaSource.CreateFromUriAsync(playlist).AsTask().WaitAsync(timeout);
+		if (created.Status is not AdaptiveMediaSourceCreationStatus.Success || created.MediaSource is null)
+		{
+			return (null, $"AdaptiveMediaSource.CreateFromUriAsync returned {created.Status}");
+		}
+
+		return await OpenAsync(player => player.Source = WinMediaSource.CreateFromAdaptiveMediaSource(created.MediaSource), timeout);
+	}
+
+	public async ValueTask DisposeAsync() =>
+		await TestDispatcher.Current.DispatchAsync(() =>
+		{
+			try
+			{
+				Player.Pause();
+				var source = WinMediaAssets.TakeSource(Player);
+				source?.Dispose();
+				Player.Dispose();
+			}
+			catch (Exception)
+			{
+				// Already released: nothing left to clean up.
+			}
+		});
+
+	static async Task<(WinMediaPlainPlayer Plain, string? Failure)> OpenAsync(Action<MediaPlayer> setSource, TimeSpan timeout)
+	{
+		var plain = await TestDispatcher.Current.DispatchAsync(() =>
+		{
+			var player = new MediaPlayer { AutoPlay = false };
+			var created = new WinMediaPlainPlayer(player);
+			player.MediaOpened += (_, _) => created.opened.TrySetResult(null);
+			player.MediaFailed += (_, args) => created.opened.TrySetResult($"MediaFailed ({args.Error}, {args.ExtendedErrorCode?.Message ?? args.ErrorMessage})");
+			setSource(player);
+			return created;
+		});
+
+		try
+		{
+			return (plain, await plain.opened.Task.WaitAsync(timeout));
+		}
+		catch (TimeoutException)
+		{
+			return (plain, $"MediaOpened was not raised within {timeout.TotalSeconds} s");
 		}
 	}
 }

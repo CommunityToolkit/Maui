@@ -60,14 +60,6 @@ static partial class DrawingViewTestPlatform
 		_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
 	};
 
-	// The GradientStops setter replaces an empty array with two white stops: only SetGradientStops leaves a gradient without stops.
-	static GradientPaint WithoutStops(GradientPaint paint)
-	{
-		paint.SetGradientStops([], []);
-		Assert.Empty(paint.GradientStops);
-		return paint;
-	}
-
 	internal static void Stroke(MauiDrawingView view, params (double X, double Y)[] points)
 	{
 		TouchDown(view, points[0].X, points[0].Y);
@@ -77,5 +69,13 @@ static partial class DrawingViewTestPlatform
 		}
 
 		TouchUp(view, points[^1].X, points[^1].Y);
+	}
+
+	// The GradientStops setter replaces an empty array with two white stops: only SetGradientStops leaves a gradient without stops.
+	static GradientPaint WithoutStops(GradientPaint paint)
+	{
+		paint.SetGradientStops([], []);
+		Assert.Empty(paint.GradientStops);
+		return paint;
 	}
 }

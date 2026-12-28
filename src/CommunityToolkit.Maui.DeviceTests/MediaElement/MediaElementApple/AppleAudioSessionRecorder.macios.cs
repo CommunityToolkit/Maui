@@ -11,10 +11,10 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // don't run in parallel).
 sealed class AppleAudioSessionRecorder : IDisposable
 {
-	static AppleAudioSessionRecorder? current;
-
 	static readonly SetActiveImplementation setActive = SetActive;
 	static readonly SetActiveWithOptionsImplementation setActiveWithOptions = SetActiveWithOptions;
+
+	static AppleAudioSessionRecorder? current;
 
 	readonly List<ObjectiveCMethodReplacement> replacements = [];
 	readonly List<(bool Active, AVAudioSessionSetActiveOptions Options)> calls = [];
@@ -71,20 +71,6 @@ sealed class AppleAudioSessionRecorder : IDisposable
 		}
 	}
 
-	void Restore()
-	{
-		for (var index = replacements.Count - 1; index >= 0; index--)
-		{
-			replacements[index].Dispose();
-		}
-
-		replacements.Clear();
-		if (ReferenceEquals(current, this))
-		{
-			current = null;
-		}
-	}
-
 	[MonoPInvokeCallback(typeof(SetActiveImplementation))]
 	static byte SetActive(IntPtr self, IntPtr selector, byte active, IntPtr outError) =>
 		Record(active is not 0, default, outError);
@@ -121,6 +107,20 @@ sealed class AppleAudioSessionRecorder : IDisposable
 		{
 			recorder.failures.Add(exception);
 			return 0;
+		}
+	}
+
+	void Restore()
+	{
+		for (var index = replacements.Count - 1; index >= 0; index--)
+		{
+			replacements[index].Dispose();
+		}
+
+		replacements.Clear();
+		if (ReferenceEquals(current, this))
+		{
+			current = null;
 		}
 	}
 }

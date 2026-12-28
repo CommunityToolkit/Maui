@@ -11,10 +11,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 {
-	static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-	static Task WaitAsync(TaskCompletionSource signal) => signal.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
-
 	[Fact]
 	public async Task DisposeDetachesEveryNativeEventHandler()
 	{
@@ -234,4 +230,8 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 			fixture.Manager.Dispose();
 		});
 	}
+
+	static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	static Task WaitAsync(TaskCompletionSource signal) => signal.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 }

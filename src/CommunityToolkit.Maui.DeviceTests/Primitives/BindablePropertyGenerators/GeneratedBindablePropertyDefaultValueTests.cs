@@ -1,5 +1,13 @@
 namespace CommunityToolkit.Maui.DeviceTests;
 
+public enum DeviceDefaultMode
+{
+	Off,
+	On
+}
+
+public readonly record struct DeviceNamedArgumentPair(int First, int Second);
+
 // Defaults are computed in static initializers, so reading them on a device covers the trimmed and NativeAOT output.
 [Category(TestCategory.BindablePropertyGenerators)]
 public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolkitHandlerTestBase
@@ -164,14 +172,6 @@ public sealed class GeneratedBindablePropertyDefaultValueTests : CommunityToolki
 		Assert.Equal("bindable", setterException.ParamName);
 	}
 }
-
-public enum DeviceDefaultMode
-{
-	Off,
-	On
-}
-
-public readonly record struct DeviceNamedArgumentPair(int First, int Second);
 
 public partial class DeviceDoubleInitializerHost : View
 {

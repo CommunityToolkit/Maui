@@ -17,28 +17,6 @@ public partial class ExpanderTests
 
 	static bool HasAccessibilityExpandedStatus => OperatingSystem.IsIOSVersionAtLeast(18) || OperatingSystem.IsMacCatalystVersionAtLeast(18);
 
-	static ExpanderLayoutView GetLayoutView(Expander expander) => Assert.IsType<ExpanderLayoutView>(((ContentView)expander).Content?.Handler?.PlatformView);
-
-	static NSObject[]? GetAccessibilityElements(Expander expander) =>
-		((IUIAccessibilityContainer)GetLayoutView(expander)).GetAccessibilityElements() is NSArray array ? NSArray.FromArray<NSObject>(array) : null;
-
-	static UIAccessibilityElement GetHeaderAccessibilityElement(Expander expander) =>
-		Assert.IsType<UIAccessibilityElement>(Assert.Single(GetAccessibilityElements(expander) ?? [], static element => element is UIAccessibilityElement), exactMatch: false);
-
-	static UIView GetUIView(IView view) => Assert.IsType<UIView>(view.Handler?.PlatformView, exactMatch: false);
-
-	// VoiceOver sends these messages to the element it focuses, so the tests send them through the Objective-C runtime too.
-	static bool AccessibilityActivate(NSObject element) => SendBoolMessage(element.Handle, Selector.GetHandle("accessibilityActivate")) is not 0;
-
-	static UIAccessibilityExpandedStatus GetAccessibilityExpandedStatus(NSObject element) =>
-		(UIAccessibilityExpandedStatus)SendNIntMessage(element.Handle, Selector.GetHandle("accessibilityExpandedStatus"));
-
-	[DllImport(objectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static extern byte SendBoolMessage(IntPtr receiver, IntPtr selector);
-
-	[DllImport(objectiveCLibrary, EntryPoint = "objc_msgSend")]
-	static extern nint SendNIntMessage(IntPtr receiver, IntPtr selector);
-
 	[Fact]
 	public async Task VoiceOverReadsTheWholeHeaderAsOneButton()
 	{
@@ -408,6 +386,28 @@ public partial class ExpanderTests
 		});
 	}
 
+	static ExpanderLayoutView GetLayoutView(Expander expander) => Assert.IsType<ExpanderLayoutView>(((ContentView)expander).Content?.Handler?.PlatformView);
+
+	static NSObject[]? GetAccessibilityElements(Expander expander) =>
+		((IUIAccessibilityContainer)GetLayoutView(expander)).GetAccessibilityElements() is NSArray array ? NSArray.FromArray<NSObject>(array) : null;
+
+	static UIAccessibilityElement GetHeaderAccessibilityElement(Expander expander) =>
+		Assert.IsType<UIAccessibilityElement>(Assert.Single(GetAccessibilityElements(expander) ?? [], static element => element is UIAccessibilityElement), exactMatch: false);
+
+	static UIView GetUIView(IView view) => Assert.IsType<UIView>(view.Handler?.PlatformView, exactMatch: false);
+
+	// VoiceOver sends these messages to the element it focuses, so the tests send them through the Objective-C runtime too.
+	static bool AccessibilityActivate(NSObject element) => SendBoolMessage(element.Handle, Selector.GetHandle("accessibilityActivate")) is not 0;
+
+	static UIAccessibilityExpandedStatus GetAccessibilityExpandedStatus(NSObject element) =>
+		(UIAccessibilityExpandedStatus)SendNIntMessage(element.Handle, Selector.GetHandle("accessibilityExpandedStatus"));
+
+	[DllImport(objectiveCLibrary, EntryPoint = "objc_msgSend")]
+	static extern byte SendBoolMessage(IntPtr receiver, IntPtr selector);
+
+	[DllImport(objectiveCLibrary, EntryPoint = "objc_msgSend")]
+	static extern nint SendNIntMessage(IntPtr receiver, IntPtr selector);
+
 	static bool IsPlatformViewVisible(IView view) => !((UIView)view.Handler!.PlatformView!).Hidden;
 
 	static double GetRowHeight(ListView listView, int row) => GetRowFrame(listView, row).Height;
@@ -421,14 +421,15 @@ public partial class ExpanderTests
 		return table.RectForRowAtIndexPath(NSIndexPath.FromRowSection(row, 0));
 	}
 
-	// A plain UIView as platform view reaches the `as UITableView` null branch.
-	sealed class NonTableListViewHandler : ViewHandler<ListView, UIView>
+	public sealed class ReloadCountingTableView : UITableView
 	{
-		public NonTableListViewHandler() : base(ViewMapper)
-		{
-		}
+		public int ReloadCount { get; private set; }
 
-		protected override UIView CreatePlatformView() => new();
+		public override void ReloadData()
+		{
+			ReloadCount++;
+			base.ReloadData();
+		}
 	}
 
 	internal sealed class ReloadCountingListViewHandler : ViewHandler<ListView, ReloadCountingTableView>
@@ -440,14 +441,13 @@ public partial class ExpanderTests
 		protected override ReloadCountingTableView CreatePlatformView() => new();
 	}
 
-	public sealed class ReloadCountingTableView : UITableView
+	// A plain UIView as platform view reaches the `as UITableView` null branch.
+	sealed class NonTableListViewHandler : ViewHandler<ListView, UIView>
 	{
-		public int ReloadCount { get; private set; }
-
-		public override void ReloadData()
+		public NonTableListViewHandler() : base(ViewMapper)
 		{
-			ReloadCount++;
-			base.ReloadData();
 		}
+
+		protected override UIView CreatePlatformView() => new();
 	}
 }

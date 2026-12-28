@@ -18,6 +18,16 @@ public partial class SnackbarWindowsSetupTests
 	const string documentationUrl = "https://learn.microsoft.com/dotnet/communitytoolkit/maui/alerts/snackbar";
 	const string insightsResourceDll = "Microsoft.WindowsAppRuntime.Insights.Resource.dll";
 
+	static bool IsNotificationManagerRegistered
+	{
+		get => (bool)NotificationManagerRegisteredField.GetValue(null)!;
+		set => NotificationManagerRegisteredField.SetValue(null, value);
+	}
+
+	static FieldInfo NotificationManagerRegisteredField =>
+		typeof(Options).GetField("isSnackbarNotificationManagerRegistered", BindingFlags.Static | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Options.isSnackbarNotificationManagerRegistered was not found.");
+
 	[Fact]
 	public void EnablingTheOptionWithoutABuilderThrows()
 	{
@@ -206,16 +216,6 @@ public partial class SnackbarWindowsSetupTests
 			}
 		});
 	}
-
-	static bool IsNotificationManagerRegistered
-	{
-		get => (bool)NotificationManagerRegisteredField.GetValue(null)!;
-		set => NotificationManagerRegisteredField.SetValue(null, value);
-	}
-
-	static FieldInfo NotificationManagerRegisteredField =>
-		typeof(Options).GetField("isSnackbarNotificationManagerRegistered", BindingFlags.Static | BindingFlags.NonPublic)
-			?? throw new InvalidOperationException("Options.isSnackbarNotificationManagerRegistered was not found.");
 
 	// The delegates of Options.SetShouldEnableSnackbarOnWindows are told apart by their lambdas being nested in Options.
 	List<TDelegate> GetToolkitDelegates<TDelegate>(string eventName)

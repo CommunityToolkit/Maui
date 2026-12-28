@@ -9,6 +9,12 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 	const double headerHeight = ExpanderFrameRig.HeaderHeight;
 	const double expandedHeight = ExpanderFrameRig.HeaderHeight + ExpanderFrameRig.ContentHeight;
 
+	enum NonFiniteValue
+	{
+		NaN,
+		PositiveInfinity
+	}
+
 	public static TheoryData<string> TickerTimings { get; } = BuildTickerTimings();
 
 	public static TheoryData<string, int> TickerTimingsAndFramesBeforeTheSecondChange { get; } = BuildTickerTimingsAndFramesBeforeTheSecondChange();
@@ -393,15 +399,6 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		Assert.Same(laterController, expander.ExpansionController);
 	}
 
-	static void AssertTheGridIsAtRest(ExpanderFrameRig rig, double expectedHeight)
-	{
-		Assert.False(rig.ContentGrid.IsInTransition);
-		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
-		Assert.False(rig.ContentGrid.IsSet(Layout.IsClippedToBoundsProperty));
-		Assert.False(rig.ContentGrid.IsSet(View.VerticalOptionsProperty));
-		Assert.Equal(expectedHeight, rig.MeasureHeight(), 0.000001);
-	}
-
 	[Theory]
 	[MemberData(nameof(TickerTimings))]
 	public void EachDirection_UsesItsOwnLengthAndEasing(string tickerTimingName)
@@ -442,6 +439,15 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		Assert.True(collapseFrameCount >= 2 * expandFrameCount, FormattableString.Invariant($"The expand took {expandFrameCount} frames and the collapse {collapseFrameCount}."));
 	}
 
+	static void AssertTheGridIsAtRest(ExpanderFrameRig rig, double expectedHeight)
+	{
+		Assert.False(rig.ContentGrid.IsInTransition);
+		Assert.False(rig.ContentGrid.IsSet(Maui.Views.Expander.ExpanderLayout.ShownContentFractionProperty));
+		Assert.False(rig.ContentGrid.IsSet(Layout.IsClippedToBoundsProperty));
+		Assert.False(rig.ContentGrid.IsSet(View.VerticalOptionsProperty));
+		Assert.Equal(expectedHeight, rig.MeasureHeight(), 0.000001);
+	}
+
 	static TheoryData<string> BuildTickerTimings()
 	{
 		var rows = new TheoryData<string>();
@@ -467,12 +473,6 @@ public class ExpanderAnimationBehaviorTests : BaseViewTest
 		}
 
 		return rows;
-	}
-
-	enum NonFiniteValue
-	{
-		NaN,
-		PositiveInfinity
 	}
 
 	sealed class MockController : IExpansionController

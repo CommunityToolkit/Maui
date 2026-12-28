@@ -15,21 +15,6 @@ public class MediaManagerStreamSourceAppleTests : AppleMediaElementTestBase
 	const string defaultContentType = "public.mpeg-4";
 	const string quickTimeContentType = "com.apple.quicktime-movie";
 
-	static FileStream OpenBundleFile(string name, string extension) => File.OpenRead(BundlePath(name, extension));
-
-	static string GetStreamContentType(Stream stream) =>
-		(string)typeof(MediaManager).GetMethod("GetStreamContentType", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [stream])!;
-
-	// An ISO base media header: size, "ftyp", major brand, minor version, padding.
-	static byte[] FileTypeBox(string brand, int totalLength = 24)
-	{
-		var bytes = new byte[totalLength];
-		bytes[3] = 0x14;
-		"ftyp"u8.CopyTo(bytes.AsSpan(4));
-		System.Text.Encoding.ASCII.GetBytes(brand).CopyTo(bytes, 8);
-		return bytes;
-	}
-
 	[Theory]
 	[InlineData("video", "mp4")]
 	[InlineData("video_moovend", "mp4")]
@@ -336,5 +321,20 @@ public class MediaManagerStreamSourceAppleTests : AppleMediaElementTestBase
 		using var stream = new AppleRecordingStream(new MemoryStream(FileTypeBox("qt  ", 40))) { MaxBytesPerRead = 4 };
 
 		Assert.Equal(quickTimeContentType, GetStreamContentType(stream));
+	}
+
+	static FileStream OpenBundleFile(string name, string extension) => File.OpenRead(BundlePath(name, extension));
+
+	static string GetStreamContentType(Stream stream) =>
+		(string)typeof(MediaManager).GetMethod("GetStreamContentType", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [stream])!;
+
+	// An ISO base media header: size, "ftyp", major brand, minor version, padding.
+	static byte[] FileTypeBox(string brand, int totalLength = 24)
+	{
+		var bytes = new byte[totalLength];
+		bytes[3] = 0x14;
+		"ftyp"u8.CopyTo(bytes.AsSpan(4));
+		System.Text.Encoding.ASCII.GetBytes(brand).CopyTo(bytes, 8);
+		return bytes;
 	}
 }

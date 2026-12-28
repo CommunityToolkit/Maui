@@ -23,26 +23,6 @@ public class SharedStaticDefaultValueReferencedProjectTests
 		{ "compiled image", "image" },
 	};
 
-	static CSharpCompilation CreateLibrary() => CSharpCompilation.Create(
-		"ReferencedLibrary",
-		[CSharpSyntaxTree.ParseText(SourceText.From(libraryWithSharedCreator, Encoding.UTF8), new CSharpParseOptions(LanguageVersion.Preview), "Library.cs")],
-		GeneratorCultureTests.GetReferences(),
-		new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-
-	static MetadataReference CreateReference(string referenceKind)
-	{
-		var library = CreateLibrary();
-		if (referenceKind is "compilation")
-		{
-			return library.ToMetadataReference();
-		}
-
-		using var stream = new MemoryStream();
-		var emitResult = library.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
-		Assert.True(emitResult.Success);
-		return MetadataReference.CreateFromImage(stream.ToArray());
-	}
-
 	[Theory]
 	[CultureMemberData(nameof(ReferenceKinds))]
 	public void CreatorInAReferencedProject_IsNotAnalyzedAndDoesNotFailTheAnalyzer(string cultureName, string scenario, string referenceKind)
@@ -102,5 +82,25 @@ public class SharedStaticDefaultValueReferencedProjectTests
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences: [CreateReference(referenceKind)]);
 
 		Assert.Single(result.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
+	}
+
+	static CSharpCompilation CreateLibrary() => CSharpCompilation.Create(
+		"ReferencedLibrary",
+		[CSharpSyntaxTree.ParseText(SourceText.From(libraryWithSharedCreator, Encoding.UTF8), new CSharpParseOptions(LanguageVersion.Preview), "Library.cs")],
+		GeneratorCultureTests.GetReferences(),
+		new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+	static MetadataReference CreateReference(string referenceKind)
+	{
+		var library = CreateLibrary();
+		if (referenceKind is "compilation")
+		{
+			return library.ToMetadataReference();
+		}
+
+		using var stream = new MemoryStream();
+		var emitResult = library.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+		Assert.True(emitResult.Success);
+		return MetadataReference.CreateFromImage(stream.ToArray());
 	}
 }

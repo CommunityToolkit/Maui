@@ -49,6 +49,7 @@ $script:DeviceTestExitCodeNames = @{
 # Get-DeviceTestVerdict never returns one of the codes below for results that contain a failed test, and
 # Invoke-DeviceTestWithRetries never retries such a verdict.
 $script:DeviceTestInfraExitCodes = @(78, 81, 83, 84, 86, 88, 89, 90, 91, 92)
+$script:DeviceTestPlatformCrashRetries = 2
 
 function Get-DeviceTestExitCodeName {
     param([int]$ExitCode)
@@ -1113,7 +1114,7 @@ function Get-DeviceTestPlatformCrashMessage {
     }
 
     if ($WillRetry) {
-        return "$known The leg ran once more; attempt $($Number + 1) decides the result."
+        return "$known The leg ran again as attempt $($Number + 1)."
     }
 
     return "$known It was not retried: $NotRetriedBecause."
@@ -1131,6 +1132,7 @@ function Invoke-DeviceTestWithRetries {
 
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $retried = @()
+    $retriedPlatformCrashIds = @()
     $attempts = @()
     $notes = @()
     $number = 1
@@ -1141,7 +1143,6 @@ function Invoke-DeviceTestWithRetries {
         # An attempt can say that another one cannot help (NoRetry), for example when the device it ran on is gone.
         $noRetry = $null -ne $verdict.PSObject.Properties['NoRetry'] -and $verdict.NoRetry
         $hasRetryLeft = $number -le $Context.InfraRetries
-        $isFirstRetry = $retried.Count -eq 0
 
         $platformCrash = $null
         if ($null -ne $FindPlatformCrash -and $verdict.ExitCode -ne 0 -and -not $isInfrastructureFailure -and -not $noRetry) {
@@ -1158,7 +1159,10 @@ function Invoke-DeviceTestWithRetries {
 
         $isPlatformCrashRetry = $null -ne $platformCrash -and $platformCrash.Explained -eq $true -and -not $platformCrash.Error
         $isInfrastructureRetry = $isInfrastructureFailure -and -not $hasFailedTests
-        $willRetry = $verdict.ExitCode -ne 0 -and -not $noRetry -and $hasRetryLeft -and ($isInfrastructureRetry -or ($isPlatformCrashRetry -and $isFirstRetry))
+        # Two different platform bugs can hit one leg. The same bug twice in a row, or a third one, needs a person to look at it.
+        $wasEveryRetryForAnotherPlatformCrash = $isPlatformCrashRetry -and $retried.Count -eq $retriedPlatformCrashIds.Count -and $retriedPlatformCrashIds -cnotcontains $platformCrash.Id
+        $hasPlatformCrashRetryLeft = $Context.InfraRetries -gt 0 -and $retried.Count -lt $script:DeviceTestPlatformCrashRetries -and $wasEveryRetryForAnotherPlatformCrash
+        $willRetry = $verdict.ExitCode -ne 0 -and -not $noRetry -and (($isInfrastructureRetry -and $hasRetryLeft) -or $hasPlatformCrashRetryLeft)
 
         $attemptRecord = New-Object PSObject -Property ([ordered]@{
             Attempt           = $number
@@ -1192,8 +1196,11 @@ function Invoke-DeviceTestWithRetries {
                 elseif (-not $platformCrash.Explained) {
                     $attemptRecord.NotRetriedBecause = $platformCrash.Blocker
                 }
-                elseif (-not $isFirstRetry) {
-                    $attemptRecord.NotRetriedBecause = 'the single retry was already used'
+                elseif ($retriedPlatformCrashIds -ccontains $platformCrash.Id) {
+                    $attemptRecord.NotRetriedBecause = 'an earlier attempt was already retried for the same crash'
+                }
+                elseif ($retried.Count -gt 0) {
+                    $attemptRecord.NotRetriedBecause = "no retry is left after $($retried -join ' and ')"
                 }
                 else {
                     $attemptRecord.NotRetriedBecause = 'it would be retried once on CI (-InfraRetries is 0 here)'
@@ -1212,6 +1219,7 @@ function Invoke-DeviceTestWithRetries {
         if ($willRetry -and $isPlatformCrashRetry) {
             Write-DeviceTestWarning -Title "Device tests ($($Context.Leg))" -Message "$($Project.Name): attempt $number ended with $($verdict.ExitCode) ($($verdict.ExitCodeName)) in the known platform crash $($platformCrash.Id); retrying."
             $retried += "$($verdict.ExitCode) ($($verdict.ExitCodeName)), known platform crash $($platformCrash.Id)"
+            $retriedPlatformCrashIds += $platformCrash.Id
         }
         else {
             Write-DeviceTestWarning -Title "Device tests ($($Context.Leg))" -Message "$($Project.Name): attempt $number ended with $($verdict.ExitCode) ($($verdict.ExitCodeName)), an infrastructure failure; retrying."
@@ -1339,7 +1347,7 @@ function Write-DeviceTestSummary {
             }
 
             if ($verdict.Retried.Count -gt 0) {
-                $result = "$result (RETRIED after $($verdict.Retried -join ', '))"
+                $result = "$result (RETRIED after $($verdict.Retried -join ' and '))"
             }
 
             $lines.Add("| $($verdict.Project) | $result | $($verdict.Total) | $($verdict.Passed) | $($verdict.Failed) | $($verdict.Skipped) | $($verdict.Errors) | $($verdict.ExitCode) ($($verdict.ExitCodeName)) | $(Format-DeviceTestDuration $verdict.Duration) |")
@@ -1758,6 +1766,41 @@ function Save-AndroidEvidenceOutput {
     return $result
 }
 
+function Restart-AndroidDeadlockedSystemUi {
+    # Every test that needs System UI fails until Android ends a deadlocked one (see AndroidSystemUiDeadlockPattern), which takes over a minute or
+    # never happens. A System UI that works never logs the wait, so 10 s without an end to it is proof enough.
+    param([string]$Adb, [string]$Serial)
+
+    $deadlockSeconds = 10
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $readShell = {
+        param([string]$Command, [int]$TimeoutSeconds = 20)
+        [string](Invoke-DeviceTestProcess -FilePath $Adb -ArgumentList @('-s', $Serial, 'shell', $Command) -TimeoutSeconds $TimeoutSeconds).Output
+    }
+
+    $output = & $readShell 'now=$(date +%s); echo "now $now"; logcat -d -v epoch -T "$((now - 120)).0" -s BLASTBufferQueue:D'
+    $now = [regex]::Match($output, '(?m)^now (\d+)', [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $wait = [regex]::Match($output, '(?m)^\s*(\d+)\.\d+\s+(\d+)\s+(\d+) D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers', [System.Text.RegularExpressions.RegexOptions]'CultureInvariant, RightToLeft')
+    if (-not $now.Success -or -not $wait.Success -or ([long]::Parse($now.Groups[1].Value, $invariant) - [long]::Parse($wait.Groups[1].Value, $invariant)) -lt $deadlockSeconds) {
+        return
+    }
+
+    $processId = $wait.Groups[2].Value
+    $threadId = $wait.Groups[3].Value
+    $state = & $readShell "tr '\0' ' ' < /proc/$processId/cmdline; cat /proc/$processId/task/$threadId/wchan"
+    if (-not $state.StartsWith('com.android.systemui ', [System.StringComparison]::Ordinal) -or $state.IndexOf('futex', [System.StringComparison]::Ordinal) -lt 0) {
+        return
+    }
+
+    # The stacks that SIGQUIT leaves in /data/anr prove the deadlock to Get-AndroidPlatformCrash. An older file can hold stacks of the same process,
+    # so only one more end marker than before says that the new ones are complete.
+    $countEndMarkers = "cat /data/anr/* 2>/dev/null | grep -c -- '----- end $processId -----'"
+    $restart = "log -t CtmDeviceTests 'Restarting System UI (pid $processId): deadlocked while it resized the picture-in-picture menu'; " +
+        "before=`$($countEndMarkers); kill -3 $processId; " +
+        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ `$($countEndMarkers) -gt `$before ] && break; sleep 1; done; kill -9 $processId"
+    [void](& $readShell $restart 40)
+}
+
 function Get-AndroidEvidenceProcesses {
     # toybox 'ps -A' (API 26+) and toolbox 'ps' (API 25) both print the user first, the pid second and the name last.
     param([string]$PsOutput)
@@ -1963,12 +2006,15 @@ function Save-AndroidDeviceEvidence {
     return $Directory
 }
 
-# Known Android platform crashes that a failed leg may retry once (see Invoke-DeviceTestWithRetries).
+# Known Android platform crashes that a failed leg may retry, once for each of up to two different ones (see Invoke-DeviceTestWithRetries).
 # Strings are matched ordinally: Turkish casing would corrupt these ASCII keywords.
 $script:AndroidCrashDeadlineChecks = 5000
 $script:AndroidCrashDebugWindow = 150
 $script:AndroidRunnerStartMarker = '[Runner executing:'
-$script:AndroidFailedTestPattern = ' DOTNET\s*: \t\[FAIL\] (.*)$'
+# XHarness's main branch writes '    <test> [FAIL]' when a test fails, its release/11.0 branch '\t[FAIL] <test>', and a version bump can switch between
+# builds of the two. The summary at the end of the run repeats each failure with a number in front.
+$script:AndroidFailedTestMarker = '[FAIL]'
+$script:AndroidFailedTestPattern = '^(?<time>\S+ \S+).* DOTNET\s*:\s+(?!\s*\d+\) )(?<before>.*?)\[FAIL\](?<after>.*)$'
 $script:AndroidFatalSignalPattern = ' F libc\s*: Fatal signal 11 \(SIGSEGV\), code (-?\d+)(?: \([A-Z_]+\))?, fault addr 0x([0-9a-f]+) in tid (\d+) \(([^)]*)\), pid \d+ \(([^)]*)\)'
 
 # Android 11 lacks the null check of AOSP 162f643 (https://android.googlesource.com/platform/frameworks/native/+/162f643), so Media3's
@@ -1991,6 +2037,25 @@ $script:AndroidCameraWedgeOrigin = 'The camera stack of this process is wedged; 
 $script:AndroidCameraWedgeFailFast = 'An earlier camera test left the camera stack of this process wedged, so this camera test can not run. '
 $script:AndroidCameraWedgeDetectors = @('is still inside CameraDeviceImpl.close', 'CameraX lists no camera in two samples')
 
+# Android 12 to 14 can deadlock in the app when the surface of a SurfaceView is destroyed while the camera streams into it: dequeueBuffer
+# or cancelBuffer calls its consumer listener with the BufferQueue lock held, and releasing the last reference to that listener takes the same lock
+# (fixed by AOSP 266f31ae0799).
+# The camera then never finishes closing, and Android ends the app when the finalizer of a capture session has waited 10 s for that close.
+$script:AndroidCameraFinalizerPattern = '^\S+ \S+\s+(\d+)\s+\d+ E AndroidRuntime: java\.util\.concurrent\.TimeoutException: android\.hardware\.camera2\.impl\.CameraCaptureSessionImpl\.finalize\(\) timed out'
+# Without parameter lists, because Android 14 prints none
+$script:AndroidBufferQueueDeadlockFrames = @('(android::BufferQueueConsumer::disconnect', '(android::BufferQueue::ProxyConsumerListener::onFrame', '(android::BufferQueueProducer::')
+
+# Android 13's System UI can deadlock while it resizes the menu of a picture-in-picture window that opened with the system bars hidden:
+# BLASTBufferQueue::onFrameAvailable waits without a timeout for a buffer that the stuck System UI would have to free. Picture-in-picture
+# may then not start until System UI ends, and the restarted System UI can deadlock again at once.
+# The app's code has no part in it.
+$script:AndroidSystemUiDeadlockPattern = '^(\S+ \S+)\s+(\d+)\s+\d+ D BLASTBufferQueue: \[VRI\[PipMenuView\]#\d+\].* waiting until no queued buffers'
+# System UI crashes when a thread of it waits too long for the stuck one. Otherwise nothing ends it, and Restart-AndroidDeadlockedSystemUi does.
+$script:AndroidSystemUiEndedPattern = '^(\S+ \S+)\s+(?:(?<pid>\d+)\s+\d+ E AndroidRuntime: Process: com\.android\.systemui, PID: \d+|\d+\s+\d+ I ActivityManager: Process com\.android\.systemui \(pid (?<pid>\d+)\) has died)'
+$script:AndroidSystemUiDeadlockFrames = @('(android::BLASTBufferQueue::onFrameAvailable(')
+# A test that began during the deadlock waits up to 30 s for picture-in-picture and up to 30 s more in its cleanup
+$script:AndroidSystemUiRecoverySeconds = 60
+
 function Read-AndroidLogcatMarkers {
     # One streaming pass; the logcat of a long run has about 250,000 lines.
     param([string]$Path, [string]$PackageName, [datetime]$DeadlineUtc)
@@ -2002,6 +2067,7 @@ function Read-AndroidLogcatMarkers {
         LineCount       = 0
         RunnerStartLine = 0
         FailedTests     = New-Object System.Collections.Generic.List[string]
+        FailedTestTimes = New-Object System.Collections.Generic.List[string]
         Signals         = New-Object System.Collections.Generic.List[object]
         DebugHeaders    = New-Object System.Collections.Generic.List[object]
         FrameLines      = New-Object System.Collections.Generic.List[int]
@@ -2009,6 +2075,9 @@ function Read-AndroidLogcatMarkers {
         TeardownLines   = New-Object System.Collections.Generic.List[int]
         WedgedLine      = 0
         WatchdogLine    = 0
+        FinalizerLine   = 0
+        FinalizerPid    = ''
+        SystemUiHangs   = New-Object System.Collections.Generic.List[object]
     }
 
     if ([datetime]::UtcNow -ge $DeadlineUtc) {
@@ -2016,6 +2085,7 @@ function Read-AndroidLogcatMarkers {
     }
 
     $layerMarker = $script:AndroidSurfaceTeardownLayerMarker + $PackageName + '/'
+    $lastSystemUiWait = $null
     $number = 0
     foreach ($line in [System.IO.File]::ReadLines($Path)) {
         $number++
@@ -2027,10 +2097,11 @@ function Read-AndroidLogcatMarkers {
             if ($markers.RunnerStartLine -eq 0 -and $line.IndexOf($script:AndroidRunnerStartMarker, $ordinal) -ge 0) {
                 $markers.RunnerStartLine = $number
             }
-            elseif ($line.IndexOf("`t[FAIL] ", $ordinal) -ge 0) {
+            elseif ($line.IndexOf($script:AndroidFailedTestMarker, $ordinal) -ge 0) {
                 $failed = [regex]::Match($line, $script:AndroidFailedTestPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
                 if ($failed.Success) {
-                    $markers.FailedTests.Add($failed.Groups[1].Value.Trim())
+                    $markers.FailedTests.Add(($failed.Groups['before'].Value + $failed.Groups['after'].Value).Trim())
+                    $markers.FailedTestTimes.Add($failed.Groups['time'].Value)
                 }
             }
         }
@@ -2074,6 +2145,31 @@ function Read-AndroidLogcatMarkers {
                 $markers.WatchdogLine = $number
             }
         }
+        elseif ($line.IndexOf('CameraCaptureSessionImpl.finalize() timed out', $ordinal) -ge 0) {
+            $finalizer = [regex]::Match($line, $script:AndroidCameraFinalizerPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($finalizer.Success) {
+                $markers.FinalizerLine = $number
+                $markers.FinalizerPid = $finalizer.Groups[1].Value
+            }
+        }
+        elseif ($line.IndexOf('PipMenuView', $ordinal) -ge 0) {
+            $wait = [regex]::Match($line, $script:AndroidSystemUiDeadlockPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($wait.Success) {
+                $lastSystemUiWait = $wait
+            }
+        }
+        elseif ($null -ne $lastSystemUiWait -and $line.IndexOf('com.android.systemui', $ordinal) -ge 0) {
+            $ended = [regex]::Match($line, $script:AndroidSystemUiEndedPattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+            if ($ended.Success -and $ended.Groups['pid'].Value -ceq $lastSystemUiWait.Groups[2].Value) {
+                $markers.SystemUiHangs.Add((New-Object PSObject -Property @{
+                            ProcessId = $ended.Groups['pid'].Value
+                            HungAt    = $lastSystemUiWait.Groups[1].Value
+                            EndedAt   = $ended.Groups[1].Value
+                            EndLine   = $number
+                        }))
+                $lastSystemUiWait = $null
+            }
+        }
     }
 
     $markers.LineCount = $number
@@ -2094,6 +2190,35 @@ function Get-AndroidCrashBlocker {
 
     if (($Verdict.Failed + $Verdict.Errors) -gt 0) {
         return "the results file reports $($Verdict.Failed + $Verdict.Errors) failed test(s)"
+    }
+
+    return ''
+}
+
+function Get-AndroidSystemUiDeadlockBlocker {
+    # The failed tests don't name a deadlock, so it explains only those that ended while System UI was stuck or restarting.
+    param($Markers, [object[]]$Deadlocks, $Verdict)
+
+    $failedCount = $Verdict.Failed + $Verdict.Errors
+    if ($Markers.FailedTests.Count -ne $failedCount) {
+        return "the results report $failedCount failed test(s), but the logcat lists $($Markers.FailedTests.Count)"
+    }
+
+    $readTime = { param([string]$Time) [datetime]::ParseExact($Time, 'MM-dd HH:mm:ss.fff', [System.Globalization.CultureInfo]::InvariantCulture) }
+    $explainedPeriods = @($Deadlocks | ForEach-Object {
+            New-Object PSObject -Property @{
+                Start = & $readTime $_.HungAt
+                End   = (& $readTime $_.EndedAt).AddSeconds($script:AndroidSystemUiRecoverySeconds)
+            }
+        })
+    $others = @(for ($index = 0; $index -lt $failedCount; $index++) {
+            $failedAt = & $readTime $Markers.FailedTestTimes[$index]
+            if (@($explainedPeriods | Where-Object { $failedAt -ge $_.Start -and $failedAt -le $_.End }).Count -eq 0) {
+                $Markers.FailedTests[$index]
+            }
+        })
+    if ($others.Count -gt 0) {
+        return "$($others.Count) test(s) failed outside the $($Deadlocks.Count) deadlock(s) and are not explained by them (first: $(@($others | Select-Object -First 5) -join ', '))"
     }
 
     return ''
@@ -2249,6 +2374,39 @@ function Get-AndroidCameraWedgeDetail {
     return "$detail $($Wedge.FailFastCount) more camera test(s) failed fast on the same reason."
 }
 
+function Find-AndroidBufferQueueDeadlock {
+    # The process id keeps a trace that an earlier run left on the device from explaining this crash.
+    param([string]$Directory, [string]$ProcessId, [string[]]$Frames, [datetime]$DeadlineUtc)
+
+    $ordinal = [System.StringComparison]::Ordinal
+    foreach ($trace in @(Get-ChildItem -LiteralPath $Directory -File -ErrorAction SilentlyContinue)) {
+        $number = 0
+        $matchedFrames = 0
+        $isCrashedProcess = $false
+        foreach ($line in [System.IO.File]::ReadLines($trace.FullName)) {
+            $number++
+            if (($number % $script:AndroidCrashDeadlineChecks) -eq 0 -and [datetime]::UtcNow -ge $DeadlineUtc) {
+                throw "the time budget for reading the ANR traces ran out at $($trace.Name) line $number"
+            }
+
+            if ($line.StartsWith('----- pid ', $ordinal)) {
+                $isCrashedProcess = $line.StartsWith("----- pid $ProcessId at ", $ordinal)
+            }
+            elseif ($line.StartsWith('"', $ordinal)) {
+                $matchedFrames = 0
+            }
+            elseif ($isCrashedProcess -and $line.IndexOf($Frames[$matchedFrames], $ordinal) -ge 0) {
+                $matchedFrames++
+                if ($matchedFrames -eq $Frames.Count) {
+                    return "$($trace.Name) line $number"
+                }
+            }
+        }
+    }
+
+    return ''
+}
+
 function Get-AndroidPlatformCrash {
     # Never throws and never changes the verdict: an error here must not turn into a retry or a pass.
     param($Verdict, [string]$Directory, [int]$ApiLevel, [string]$PackageName, [int]$TimeoutSeconds = 60)
@@ -2288,9 +2446,46 @@ function Get-AndroidPlatformCrash {
             return $null
         }
 
-        if (($ApiLevel -eq 32 -or $ApiLevel -eq 33) -and $exitCode -eq 1) {
+        if ($ApiLevel -ge 32 -and $ApiLevel -le 34 -and $exitCode -eq 80 -and $logcat.Count -gt 0) {
+            $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
+            if ($markers.FinalizerLine -eq 0) {
+                return $null
+            }
+
+            $deadlock = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $markers.FinalizerPid -Frames $script:AndroidBufferQueueDeadlockFrames -DeadlineUtc $deadline
+            if (-not $deadlock) {
+                return $null
+            }
+
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-34' `
+                -Title 'Android 12-14 emulator camera wedge (deadlock in BufferQueueProducer::dequeueBuffer; the image lacks AOSP 266f31ae0799)' `
+                -Blocker (Get-AndroidCrashBlocker -Markers $markers -Verdict $Verdict) `
+                -Evidence @("$($logcat[0].Name) line $($markers.FinalizerLine)", "device-evidence/anr/$deadlock")
+        }
+
+        if ($ApiLevel -ge 32 -and $ApiLevel -le 34 -and $exitCode -eq 1) {
             $wedge = Test-AndroidCameraWedge -Verdict $Verdict
             if ($null -eq $wedge) {
+                if ($ApiLevel -eq 33 -and $logcat.Count -gt 0) {
+                    $markers = Read-AndroidLogcatMarkers -Path $logcat[0].FullName -PackageName $PackageName -DeadlineUtc $deadline
+                    $deadlocks = @()
+                    $evidence = @()
+                    foreach ($hang in $markers.SystemUiHangs) {
+                        $trace = Find-AndroidBufferQueueDeadlock -Directory (Join-Path (Join-Path $Directory 'device-evidence') 'anr') -ProcessId $hang.ProcessId -Frames $script:AndroidSystemUiDeadlockFrames -DeadlineUtc $deadline
+                        if ($trace) {
+                            $deadlocks += $hang
+                            $evidence += "$($logcat[0].Name) line $($hang.EndLine)", "device-evidence/anr/$trace"
+                        }
+                    }
+
+                    if ($deadlocks.Count -gt 0) {
+                        return New-AndroidPlatformCrash -Id 'systemui-pip-deadlock-api33' `
+                            -Title 'Android 13 System UI deadlock in BLASTBufferQueue::onFrameAvailable while it resized the picture-in-picture menu' `
+                            -Blocker (Get-AndroidSystemUiDeadlockBlocker -Markers $markers -Deadlocks $deadlocks -Verdict $Verdict) `
+                            -Evidence $evidence
+                    }
+                }
+
                 return $null
             }
 
@@ -2320,7 +2515,7 @@ function Get-AndroidPlatformCrash {
                 $cause = 'stuck CameraDevice.close'
             }
 
-            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-33' -Title "Android 12/13 emulator camera wedge ($cause)" -Blocker $wedge.Blocker -Evidence $evidence -Detail (Get-AndroidCameraWedgeDetail -Wedge $wedge)
+            return New-AndroidPlatformCrash -Id 'camera-wedge-api32-34' -Title "Android 12-14 emulator camera wedge ($cause)" -Blocker $wedge.Blocker -Evidence $evidence -Detail (Get-AndroidCameraWedgeDetail -Wedge $wedge)
         }
     }
     catch {

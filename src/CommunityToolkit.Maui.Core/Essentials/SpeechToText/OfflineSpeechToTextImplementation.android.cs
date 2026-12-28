@@ -19,12 +19,12 @@ public sealed partial class OfflineSpeechToTextImplementation
 	const int maxKeptStreamRecognizers = 2;
 	static readonly TimeSpan stoppedSessionOutcomeTimeout = TimeSpan.FromSeconds(10);
 
-	SpeechRecognizer? speechRecognizer;
-	SpeechRecognitionListener? listener;
-
 	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside).
 	// The recognizers of recognized streams have no listener: they are destroyed the same way, or when the instance has been idle for a while (see ScheduleIdleRelease).
 	readonly List<(SpeechRecognizer Recognizer, SpeechRecognitionListener? Listener)> replacedSessions = [];
+
+	SpeechRecognizer? speechRecognizer;
+	SpeechRecognitionListener? listener;
 
 	int idleReleaseGeneration;
 
@@ -93,6 +93,17 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	[SupportedOSPlatformGuard("android34.0")]
 	static bool IsSpeechRecognitionAvailable() => OperatingSystem.IsAndroidVersionAtLeast(34) && SpeechRecognizer.IsOnDeviceRecognitionAvailable(Application.Context);
+
+	static void ReleaseSession(SpeechRecognizer? recognizer, SpeechRecognitionListener? recognitionListener)
+	{
+		// A released session reports nothing
+		recognitionListener?.End();
+
+		// The listener's Java peer is not disposed: before Android 15 Destroy() keeps messages already queued on the main looper, which
+		// attach the listener again and answer it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
+		recognizer?.Destroy();
+		recognizer?.Dispose();
+	}
 
 	[MemberNotNull(nameof(speechRecognizer), nameof(listener))]
 	async Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
@@ -348,17 +359,6 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 		ReleaseSession(recognizer, recognitionListener);
 		ReleaseReplacedSessions();
-	}
-
-	static void ReleaseSession(SpeechRecognizer? recognizer, SpeechRecognitionListener? recognitionListener)
-	{
-		// A released session reports nothing
-		recognitionListener?.End();
-
-		// The listener's Java peer is not disposed: before Android 15 Destroy() keeps messages already queued on the main looper, which
-		// attach the listener again and answer it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
-		recognizer?.Destroy();
-		recognizer?.Dispose();
 	}
 
 	class SpeechRecognitionListener(OfflineSpeechToTextImplementation speechToText) : Java.Lang.Object, IRecognitionListener

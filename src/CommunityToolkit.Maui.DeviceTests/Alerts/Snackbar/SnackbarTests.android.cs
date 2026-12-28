@@ -22,28 +22,6 @@ public partial class SnackbarTests
 {
 	static string? ActionCannotBeClickedReason => null;
 
-	static Task<IReadOnlyList<string>> GetVisibleMessagesAsync() =>
-		Task.FromResult<IReadOnlyList<string>>([.. AlertsAndroid.GetSnackbarLayouts().Select(layout => AlertsAndroid.GetMessageView(layout).Text ?? string.Empty)]);
-
-	static Task<IReadOnlyList<string>> GetVisibleActionTextsAsync() =>
-		Task.FromResult<IReadOnlyList<string>>([.. AlertsAndroid.GetSnackbarLayouts().Select(layout => AlertsAndroid.GetActionView(layout).Text ?? string.Empty)]);
-
-	static Task<bool> ClickVisibleActionAsync()
-	{
-		var layout = AlertsAndroid.GetSnackbarLayouts().LastOrDefault();
-		var clicked = layout is not null && AlertsAndroid.GetActionView(layout).PerformClick();
-		return Task.FromResult(clicked);
-	}
-
-	// Disposing the Java peer of a snackbar that is still shown would leave it on screen for good, and in Material's SnackbarManager, which
-	// would dismiss it into the next test (see AlertsAndroid.RemoveSnackbarsThatCannotBeDismissedAsync). The dismissed Material snackbar
-	// stays the toolkit's platform snackbar, which Dispose then disposes.
-	static async Task TakeTheSnackbarOffScreenBeforeItIsDisposedAsync()
-	{
-		AlertsAndroid.GetNativeSnackbar(GetPlatformSnackbar()).Dismiss();
-		await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 0 && !Snackbar.IsShown, timeout: 10000, message: "The snackbar did not go away before it was disposed.");
-	}
-
 	[Fact]
 	public async Task SnackbarViewIsAddedToTheActivityContent()
 	{
@@ -1017,6 +995,28 @@ public partial class SnackbarTests
 			Assert.Equal(ViewStates.Gone, AlertsAndroid.GetActionView(layout).Visibility);
 			Assert.Equal("No action text", AlertsAndroid.GetMessageView(layout).Text);
 		});
+	}
+
+	static Task<IReadOnlyList<string>> GetVisibleMessagesAsync() =>
+		Task.FromResult<IReadOnlyList<string>>([.. AlertsAndroid.GetSnackbarLayouts().Select(layout => AlertsAndroid.GetMessageView(layout).Text ?? string.Empty)]);
+
+	static Task<IReadOnlyList<string>> GetVisibleActionTextsAsync() =>
+		Task.FromResult<IReadOnlyList<string>>([.. AlertsAndroid.GetSnackbarLayouts().Select(layout => AlertsAndroid.GetActionView(layout).Text ?? string.Empty)]);
+
+	static Task<bool> ClickVisibleActionAsync()
+	{
+		var layout = AlertsAndroid.GetSnackbarLayouts().LastOrDefault();
+		var clicked = layout is not null && AlertsAndroid.GetActionView(layout).PerformClick();
+		return Task.FromResult(clicked);
+	}
+
+	// Disposing the Java peer of a snackbar that is still shown would leave it on screen for good, and in Material's SnackbarManager, which
+	// would dismiss it into the next test (see AlertsAndroid.RemoveSnackbarsThatCannotBeDismissedAsync). The dismissed Material snackbar
+	// stays the toolkit's platform snackbar, which Dispose then disposes.
+	static async Task TakeTheSnackbarOffScreenBeforeItIsDisposedAsync()
+	{
+		AlertsAndroid.GetNativeSnackbar(GetPlatformSnackbar()).Dismiss();
+		await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 0 && !Snackbar.IsShown, timeout: 10000, message: "The snackbar did not go away before it was disposed.");
 	}
 
 	// Material builds the snackbar's background as a GradientDrawable under a Material Components theme and as a MaterialShapeDrawable

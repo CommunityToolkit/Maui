@@ -127,9 +127,6 @@ public partial class FileSaverWriteStreamTests
 			}
 		}
 
-		[StructLayout(LayoutKind.Sequential)]
-		record struct ResourceLimit(ulong Current, ulong Maximum);
-
 		[DllImport(libSystem, SetLastError = true)]
 		static extern int getrlimit(int resource, out ResourceLimit limit);
 
@@ -138,5 +135,8 @@ public partial class FileSaverWriteStreamTests
 
 		[DllImport(libSystem)]
 		static extern IntPtr signal(int signalNumber, IntPtr handler);
+
+		[StructLayout(LayoutKind.Sequential)]
+		record struct ResourceLimit(ulong Current, ulong Maximum);
 	}
 }

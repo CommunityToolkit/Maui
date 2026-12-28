@@ -315,17 +315,6 @@ public partial class FolderPickerTests
 		Assert.Empty(session.Launches);
 	}
 
-	async Task<FilesPickerSession> StartSessionAsync()
-	{
-		var session = await FilesPickerSession.StartAsync();
-		AddCleanup(() => session.DisposeAsync().AsTask());
-		AddCleanup(() => FilesActivityResultManagerState.PendingKeys.ToList().ForEach(FilesActivityResultManagerState.Untrack));
-		return session;
-	}
-
-	// A pick that is not asked about must never reach the real document picker, so every test has the fake one in front.
-	Task PrepareHostAsync() => StartSessionAsync();
-
 	static Task AssertNoPickerWasStartedAsync()
 	{
 		Assert.Empty(FilesFakePicker.Launches);
@@ -352,4 +341,15 @@ public partial class FolderPickerTests
 
 	static AndroidUri InitialUri(Intent intent) =>
 		intent.GetParcelableExtra(DocumentsContract.ExtraInitialUri) as AndroidUri ?? throw new InvalidOperationException("The intent has no initial URI.");
+
+	async Task<FilesPickerSession> StartSessionAsync()
+	{
+		var session = await FilesPickerSession.StartAsync();
+		AddCleanup(() => session.DisposeAsync().AsTask());
+		AddCleanup(() => FilesActivityResultManagerState.PendingKeys.ToList().ForEach(FilesActivityResultManagerState.Untrack));
+		return session;
+	}
+
+	// A pick that is not asked about must never reach the real document picker, so every test has the fake one in front.
+	Task PrepareHostAsync() => StartSessionAsync();
 }

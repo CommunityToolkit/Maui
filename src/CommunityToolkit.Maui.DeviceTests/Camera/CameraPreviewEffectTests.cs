@@ -209,10 +209,6 @@ public partial class CameraPreviewEffectTests : CameraHandlerTestBase
 		public int AnalyzedFrameCount => Volatile.Read(ref analyzedFrameCount);
 		public TimeSpan AnalysisDuration { get; set; }
 
-		protected override void OnAttached() => AttachCount++;
-
-		protected override void OnDetached() => DetachCount++;
-
 		public override void AnalyzeFrame(CameraFrame frame)
 		{
 			if (AnalysisDuration > TimeSpan.Zero)
@@ -222,6 +218,10 @@ public partial class CameraPreviewEffectTests : CameraHandlerTestBase
 
 			Interlocked.Increment(ref analyzedFrameCount);
 		}
+
+		protected override void OnAttached() => AttachCount++;
+
+		protected override void OnDetached() => DetachCount++;
 	}
 }
 #endif

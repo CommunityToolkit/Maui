@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using CommunityToolkit.Maui.Converters;
 using CommunityToolkit.Maui.Core;
@@ -20,7 +21,7 @@ sealed partial class PopupPage<T>(Popup<T> popup, IPopupOptions? popupOptions)
 	{
 	}
 
-	public Task CloseAsync(PopupResult<T> result, CancellationToken token = default) => base.CloseAsync(result, token);
+	public Task<IPopupResult> CloseAsync(PopupResult<T> result, CancellationToken token = default) => base.CloseAsync(result, token);
 }
 
 partial class PopupPage : ContentPage, IQueryAttributable
@@ -32,6 +33,9 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	/// </summary>
 	static readonly SemaphoreSlim navigationSemaphoreSlim = new(1, 1);
 
+	// One field for every PopupPage, because CloseAsync sets it only while it holds navigationSemaphoreSlim
+	static PopupPage? popupPageBeingClosed;
+
 #if !ANDROID
 	// .NET MAUI leaves some removed PopupPages connected, and destroying their window disposes the services their handlers use: a later popup re-maps the old Borders through the
 	// shared default Shadow, Shape and Stroke, and the same Popup shown again sets up its gestures with its old handler. Android keeps the services for the next activity.
@@ -41,12 +45,10 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	readonly Popup popup;
 	readonly IPopupOptions popupOptions;
 	readonly Command tapOutsideOfPopupCommand;
+	readonly TaskCompletionSource<IPopupResult> closedResultSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-	NavigationPage? navigationPageObservedForDismissal;
 	Window? windowObservedForDismissal;
 	bool hasNotifiedPopupIsOpened;
-	bool isCloseAsyncRunning;
-	bool hasRaisedPopupClosed;
 
 	public PopupPage(View view, IPopupOptions? popupOptions)
 		: this(view as Popup ?? CreatePopupFromView<Popup>(view), popupOptions)
@@ -73,7 +75,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			}
 			catch (InvalidPopupOperationException)
 			{
-				// An earlier tap, the back button or navigation already closed this popup, or another page was shown above it while the tap waited; the command runs as async void, so an exception here would crash the app
+				// Another page was shown above this popup while the tap waited; the command runs as async void, so an exception here would crash the app
 			}
 			catch (OperationCanceledException)
 			{
@@ -158,44 +160,47 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		}
 	}
 
-	public async Task CloseAsync(PopupResult result, CancellationToken token = default)
+	public async Task<IPopupResult> CloseAsync(PopupResult result, CancellationToken token = default)
 	{
-		// We first call `.ThrowIfCancellationRequested()` to ensure we don't throw one of the `InvalidOperationException`s (below) if the `CancellationToken` has already been canceled.
-		// This ensures we throw the correct `OperationCanceledException` in the rare scenario where a developer cancels the token, then manually calls `Navigation.PopModalAsync()` before calling `Popup.CloseAsync()`
-		// It may feel a bit redundant, given that we again call `ThrowIfCancellationRequested` later in this method, however, this ensures we propagate the correct Exception to the developer.
+		// Checked first, so that a canceled token throws OperationCanceledException, even if the popup is already closed or one of the checks below would throw
 		token.ThrowIfCancellationRequested();
 
-		var navigationPageOnModalStackContainingPopupPage = GetContainerAndThrowIfNotOnTopOfModalStack();
+		// Closing a popup again is not an error: users tap a button twice, or tap outside right before the app closes the popup, and an exception would crash an async void caller
+		if (IsClosedOrBeingRemovedByNavigation())
+		{
+			return await closedResultSource.Task.WaitAsync(token);
+		}
 
+		// .NET MAUI takes the PopupPage off the ModalStack before the platform has dismissed it, so while an earlier CloseAsync removes this PopupPage the check would throw
+		var navigationPageOnModalStackContainingPopupPage = popupPageBeingClosed == this ? null : GetContainerAndThrowIfNotOnTopOfModalStack();
 		var popupConfirmedPoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		var parentWindow = GetParentWindow();
-		parentWindow.ModalPopped += HandleModalPagePopped;
-		NavigatedFrom += HandleNavigatedFrom;
+
+		await navigationSemaphoreSlim.WaitAsync(token);
+
+		// An earlier CloseAsync or navigation closed the popup, or started to remove it, while this CloseAsync waited for the semaphore: continuing would throw, because the popup is no longer on the ModalStack.
+		// The semaphore is released first, because waiting for the removal must not block the other popups of the app
+		if (IsClosedOrBeingRemovedByNavigation())
+		{
+			navigationSemaphoreSlim.Release();
+			return await closedResultSource.Task.WaitAsync(token);
+		}
 
 		try
 		{
-			// navigationSemaphoreSlim must be in the outer try/finally block to ensure we unsubscribe ModalPopped and NavigatedFrom events when CancellationToken is canceled
-			// When CancellationToken is canceled during navigationSemaphoreSlim.WaitAsync(), the SemaphoreSlim is never acquired. We only want to release navigationSemaphoreSlim in a finally block if it has been acquired (i.e. after navigationSemaphoreSlim.WaitAsync executes successfully)
-			// The inner try/finally block ensures we release navigationSemaphoreSlim after its acquisition if any subsequent line of code throws an exception or completes successfully
-			await navigationSemaphoreSlim.WaitAsync(token);
+			// Another page (e.g. a popup whose ShowAsync waited for the semaphore before this CloseAsync) may have been pushed above this PopupPage while CloseAsync waited.
+			// Popping now would remove that page instead of this popup.
+			navigationPageOnModalStackContainingPopupPage = GetContainerAndThrowIfNotOnTopOfModalStack();
+
+			var parentWindow = GetParentWindow();
+			parentWindow.ModalPopped += HandleModalPagePopped;
+			NavigatedFrom += HandleNavigatedFrom;
+
+			// CloseAsync reports the result itself, so the pop it causes must not be reported again as a dismissal by navigation.
+			// Set only after the semaphore is acquired, otherwise a removal that happens while CloseAsync waits would be ignored.
+			popupPageBeingClosed = this;
 
 			try
 			{
-				// Navigation removed this PopupPage while CloseAsync waited for the semaphore, and that removal already reported the result.
-				// Continuing would pop whichever page is on top of the navigation stack now.
-				if (hasRaisedPopupClosed)
-				{
-					throw new PopupNotFoundException();
-				}
-
-				// Another page (e.g. a popup whose ShowAsync waited for the semaphore before this CloseAsync) may have been pushed above this PopupPage while CloseAsync waited.
-				// Popping now would remove that page, and the confirmation that this PopupPage was popped would never come, leaving the semaphore held.
-				navigationPageOnModalStackContainingPopupPage = GetContainerAndThrowIfNotOnTopOfModalStack();
-
-				// CloseAsync reports the result itself, so the pop it causes must not be reported again as a dismissal by navigation.
-				// Set only after the semaphore is acquired, otherwise a removal that happens while CloseAsync waits would be ignored.
-				isCloseAsyncRunning = true;
-
 				try
 				{
 					// With a Shell as the root page, .NET MAUI pushes a popup that is shown on top of a modal NavigationPage onto the navigation stack of that NavigationPage.
@@ -234,23 +239,25 @@ partial class PopupPage : ContentPage, IQueryAttributable
 				// Wait for MAUI to confirm the PopupPage has been popped before invoking the PopupClosed event and notifying the Popup that it may invoke its `Popup.Closed` event.
 				// This guarantees the Popup has been removed from MAUI's ModalStack
 				await popupConfirmedPoppedTcs.Task;
+
+				// Before the semaphore is released, so that a CloseAsync that waits for it finds the popup closed
+				MarkPopupClosed(result);
 			}
 			finally
 			{
-				// Cleared by the holder of the semaphore only: a concurrent CloseAsync that is canceled while it waits never set the flag, and must not clear the flag of the CloseAsync that is popping this page.
-				// Nothing awaits between here and RaisePopupClosed, so no navigation event can be mistaken for a dismissal in between.
-				isCloseAsyncRunning = false;
-				navigationSemaphoreSlim.Release();
+				popupPageBeingClosed = null;
+				parentWindow.ModalPopped -= HandleModalPagePopped;
+				NavigatedFrom -= HandleNavigatedFrom;
 			}
-
-			// Raised after navigationSemaphoreSlim is released because PopupClosed completes ShowPopupAsync, whose caller may show another popup right away
-			RaisePopupClosed(result);
 		}
 		finally
 		{
-			parentWindow.ModalPopped -= HandleModalPagePopped;
-			NavigatedFrom -= HandleNavigatedFrom;
+			navigationSemaphoreSlim.Release();
 		}
+
+		// Raised after navigationSemaphoreSlim is released because PopupClosed completes ShowPopupAsync, whose caller may show another popup right away
+		InvokePopupClosed(result);
+		return result;
 
 		void HandleModalPagePopped(object? sender, ModalPoppedEventArgs e)
 		{
@@ -293,6 +300,17 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		{
 			popupContentIQueryAttributable.ApplyQueryAttributes(query);
 		}
+	}
+
+	// The ModalStack does not tell which popup is closing, because .NET MAUI takes the PopupPage off it before the platform has dismissed the popup.
+	// Every INavigation of a Window returns the same ModalStack instance, which tells the popups of different windows apart
+	internal static bool TryGetPopupPageBeingClosed(INavigation navigation, [NotNullWhen(true)] out PopupPage? popupPage)
+	{
+		popupPage = popupPageBeingClosed is PopupPage popupPageBeingRemoved && popupPageBeingRemoved.windowObservedForDismissal?.Navigation.ModalStack == navigation.ModalStack
+			? popupPageBeingRemoved
+			: null;
+
+		return popupPage is not null;
 	}
 
 	internal bool TryExecuteTapOutsideOfPopupCommand()
@@ -406,6 +424,10 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		return navigationPageOnModalStackContainingPopupPage;
 	}
 
+	// Shell.GoToAsync or PopModalAsync called by the app also takes the PopupPage off the ModalStack before the platform has dismissed it
+	bool IsClosedOrBeingRemovedByNavigation() => closedResultSource.Task.IsCompleted
+		|| (popupPageBeingClosed != this && windowObservedForDismissal is Window window && !IsOnModalStack(window));
+
 	// Static PopupOptions (e.g. PopupOptions.Empty) outlive the PopupPage, so every path that closes the popup must unsubscribe from them; the -= calls are idempotent
 	void ReleasePopupResources()
 	{
@@ -417,17 +439,10 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		}
 	}
 
-	// Claims the right to report the result; the first caller wins, so PopupClosed and Popup.Closed are raised once whichever path closes the popup
-	bool TryMarkPopupClosed()
+	void MarkPopupClosed(IPopupResult result)
 	{
-		if (hasRaisedPopupClosed)
-		{
-			return false;
-		}
-
-		hasRaisedPopupClosed = true;
+		closedResultSource.TrySetResult(result);
 		StopObservingDismissalByNavigation();
-		return true;
 	}
 
 	void InvokePopupClosed(IPopupResult result)
@@ -436,26 +451,20 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		popup.NotifyPopupIsClosed();
 	}
 
-	void RaisePopupClosed(IPopupResult result)
-	{
-		if (TryMarkPopupClosed())
-		{
-			InvokePopupClosed(result);
-		}
-	}
-
 	// Navigation removed the PopupPage without CloseAsync. Outside a Shell, .NET MAUI raises the NavigatedFrom and NavigatedTo of the removal after Window.ModalPopped, for the page on top by then,
 	// so the result is raised through the Dispatcher: a Closed handler that shows another popup must not run before .NET MAUI has finished the removal
 	void RaisePopupClosedForDismissalByNavigation()
 	{
-		if (!TryMarkPopupClosed())
+		// PopupClosed and Popup.Closed are raised once, whichever path closes the popup first
+		if (closedResultSource.Task.IsCompleted)
 		{
 			return;
 		}
 
+		var result = new PopupResult(true);
+		MarkPopupClosed(result);
 		ReleasePopupResources();
 
-		var result = new PopupResult(true);
 		Dispatcher.Dispatch(() => InvokePopupClosed(result));
 	}
 
@@ -463,7 +472,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// ObserveDismissalByNavigation unsubscribes first, so observing here and in OnNavigatedTo, in either order, subscribes once
 	void ObserveDismissalByNavigationIfNotClosed()
 	{
-		if (!hasRaisedPopupClosed)
+		if (!closedResultSource.Task.IsCompleted)
 		{
 			ObserveDismissalByNavigation();
 		}
@@ -488,33 +497,26 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		DisconnectHandlersWhenWindowIsDestroyed(windowObservedForDismissal);
 #endif
 
-		// Removing a page from a NavigationPage (PopAsync, PopToRootAsync, RemovePage, or Shell popping it) raises neither ModalPopped nor PropertyChanged of the Window
-		if (Parent is NavigationPage containingNavigationPage)
-		{
-			navigationPageObservedForDismissal = containingNavigationPage;
-			containingNavigationPage.ChildRemoved += HandleChildRemovedWithoutCloseAsync;
-		}
+		// Two removals raise neither ModalPopped nor PropertyChanged of the Window: a NavigationPage that loses the page (PopAsync, PopToRootAsync, RemovePage, or Shell popping it),
+		// and .NET MAUI dropping a popup that the app showed in OnAppearing while a modal page above that page was closing
+		ParentChanged += HandleParentChangedWithoutCloseAsync;
 	}
 
 	void StopObservingDismissalByNavigation()
 	{
+		ParentChanged -= HandleParentChangedWithoutCloseAsync;
+
 		if (windowObservedForDismissal is not null)
 		{
 			windowObservedForDismissal.ModalPopped -= HandleModalPoppedWithoutCloseAsync;
 			windowObservedForDismissal.PropertyChanged -= HandleWindowPropertyChangedWithoutCloseAsync;
 			windowObservedForDismissal = null;
 		}
-
-		if (navigationPageObservedForDismissal is not null)
-		{
-			navigationPageObservedForDismissal.ChildRemoved -= HandleChildRemovedWithoutCloseAsync;
-			navigationPageObservedForDismissal = null;
-		}
 	}
 
 	void HandleModalPoppedWithoutCloseAsync(object? sender, ModalPoppedEventArgs e)
 	{
-		if (isCloseAsyncRunning)
+		if (popupPageBeingClosed == this)
 		{
 			return;
 		}
@@ -530,9 +532,9 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		}
 	}
 
-	void HandleChildRemovedWithoutCloseAsync(object? sender, ElementEventArgs e)
+	void HandleParentChangedWithoutCloseAsync(object? sender, EventArgs e)
 	{
-		if (!isCloseAsyncRunning && e.Element == this)
+		if (popupPageBeingClosed != this && Parent is null)
 		{
 			RaisePopupClosedForDismissalByNavigation();
 		}
@@ -541,7 +543,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// Replacing Window.Page drops the whole modal stack without raising ModalPopped
 	void HandleWindowPropertyChangedWithoutCloseAsync(object? sender, PropertyChangedEventArgs e)
 	{
-		if (isCloseAsyncRunning
+		if (popupPageBeingClosed == this
 			|| e.PropertyName != nameof(Window.Page)
 			|| sender is not Window window)
 		{
@@ -642,7 +644,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// A page that is not in a Window yet also leaves the PopupPage without a Parent, but keeps it on its ModalStack and pushes it once the page is attached: that push was not canceled
 	void ThrowIfTheAppCanceledThePush(INavigation navigation)
 	{
-		if (Parent is null && !hasRaisedPopupClosed && !navigation.ModalStack.Contains(this))
+		if (Parent is null && !closedResultSource.Task.IsCompleted && !navigation.ModalStack.Contains(this))
 		{
 			ReleasePopupResources();
 			throw new OperationCanceledException("The Popup was not shown because the app canceled the navigation that displays it, for example in a Shell.Navigating handler.");
@@ -800,9 +802,9 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			PopupBorder.SetBinding(Border.HorizontalOptionsProperty, static (Popup popup) => popup.HorizontalOptions, source: popupContent, mode: BindingMode.OneWay, converter: new HorizontalOptionsConverter());
 
 			// Bind `PopupOptions` values through to Border using OneWay Bindings
-			PopupBorder.SetBinding(Border.ShadowProperty, static (IPopupOptions options) => options.Shadow, source: options, mode: BindingMode.OneWay);
+			PopupBorder.SetBinding(Border.ShadowProperty, static (IPopupOptions options) => options.Shadow, source: options, mode: BindingMode.OneWay, converter: new ShadowConverter());
 			PopupBorder.SetBinding(Border.StrokeProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay, converter: new BorderStrokeConverter());
-			PopupBorder.SetBinding(Border.StrokeShapeProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay);
+			PopupBorder.SetBinding(Border.StrokeShapeProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay, converter: new StrokeShapeConverter());
 			PopupBorder.SetBinding(Border.StrokeThicknessProperty, static (IPopupOptions options) => options.Shape, source: options, mode: BindingMode.OneWay, converter: new BorderStrokeThicknessConverter());
 
 			var overlayTapGestureRecognizer = new TapGestureRecognizer();
@@ -872,6 +874,35 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			public override Brush? DefaultConvertReturnValue { get; set; } = Options.DefaultPopupOptionsSettings.Shape?.Stroke;
 
 			public override Brush? ConvertFrom(Shape? value, CultureInfo? culture) => value?.Stroke;
+		}
+
+		sealed partial class StrokeShapeConverter : BaseConverterOneWay<Shape?, IShape?>
+		{
+			public override IShape? DefaultConvertReturnValue { get; set; } = null;
+
+			public override IShape? ConvertFrom(Shape? value, CultureInfo? culture) => value is RoundRectangle shape && ReferenceEquals(shape, DefaultPopupOptionsSettings.PopupOptionsDefaults.Shape)
+				? new RoundRectangle
+				{
+					CornerRadius = shape.CornerRadius,
+					StrokeThickness = shape.StrokeThickness,
+					Stroke = shape.Stroke
+				}
+				: value;
+		}
+
+		sealed partial class ShadowConverter : BaseConverterOneWay<Shadow?, Shadow?>
+		{
+			public override Shadow? DefaultConvertReturnValue { get; set; } = null;
+
+			public override Shadow? ConvertFrom(Shadow? value, CultureInfo? culture) => value is not null && ReferenceEquals(value, DefaultPopupOptionsSettings.PopupOptionsDefaults.Shadow)
+				? new Shadow
+				{
+					Brush = value.Brush,
+					Offset = value.Offset,
+					Radius = value.Radius,
+					Opacity = value.Opacity
+				}
+				: value;
 		}
 
 		sealed partial class HorizontalOptionsConverter : BaseConverterOneWay<LayoutOptions, LayoutOptions>

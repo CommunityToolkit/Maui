@@ -73,13 +73,6 @@ public partial class ExpanderAnimationBehaviorTests
 		});
 	}
 
-	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
-	static AView? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as AView;
-
-	static AView GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
-
-	static float GetDensity(AView platformView) => platformView.Context?.Resources?.DisplayMetrics?.Density ?? throw new InvalidOperationException("The platform view has no display metrics.");
-
 	internal static bool IsPlatformViewVisible(IView view) => GetOutermostPlatformView(view).Visibility == ViewStates.Visible;
 
 	internal static Rect GetPlatformRect(IView view)
@@ -90,6 +83,13 @@ public partial class ExpanderAnimationBehaviorTests
 		platformView.GetLocationInWindow(locationInWindow);
 		return new Rect(locationInWindow[0] / density, locationInWindow[1] / density, platformView.Width / density, platformView.Height / density);
 	}
+
+	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
+	static AView? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as AView;
+
+	static AView GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
+
+	static float GetDensity(AView platformView) => platformView.Context?.Resources?.DisplayMetrics?.Density ?? throw new InvalidOperationException("The platform view has no display metrics.");
 
 	// Android cuts the rect by every ancestor's bounds and ClipBounds, which is what the user sees
 	static Rect? GetVisibleRect(IView view)

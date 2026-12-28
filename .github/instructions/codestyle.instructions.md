@@ -235,7 +235,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		ArgumentNullException.ThrowIfNull(order);
 	}
 	```
-- Never use null-forgiving operator:
+- Never use null-forgiving operator, also not in documentation (docs pages, XML docs, the wiki, READMEs, release notes and their code samples):
 	```csharp
 	public class OrderValidator
 	{
@@ -646,37 +646,42 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 
 ### Element Positioning
 
-Ensure code always adheres to the following Style Cop rules for organizing code in a file when possible:
-- [Style Cop SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md)
-- [Style Cop SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md)
-- [Style Cop SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md)
-- [Style Cop SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md)
-- [Style Cop SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md)
+Write new and modified code in this order from the start. It is the order of StyleCop's [SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md), [SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md), [SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md), [SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md) and [SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md) (version 1.3.180, which reports SA1215 as SA1214).
 
-Elements at the file root level, or within a namespace, should be positioned in the following order:
+In a file or namespace, after the extern aliases, `using` directives and namespace:
 
-1. Extern Alias Directives
-2. Using Directives
-3. Namespaces
-4. Delegates
-5. Enums
-6. Interfaces
-7. Records
-8. Structs
-9. Classes
+1. Delegates
+2. Enums
+3. Interfaces
+4. Structs, record structs and unions
+5. Classes and records
 
-Within a class, struct, or interface, elements should be positioned in the following order:
+Within a class, record, struct or interface:
 
 1. Fields
 2. Constructors
-3. Finalizers (Destructors)
+3. Finalizers
 4. Delegates
 5. Events
 6. Enums
 7. Interfaces
-8. Properties
-9. Indexers
-10. Methods
-11. Records
-12. Structs
-13. Classes
+8. Extension blocks
+9. Properties
+10. Indexers
+11. Conversion operators
+12. Operators
+13. Methods
+14. Structs, record structs and unions
+15. Classes and records
+
+Then, within the same kind:
+
+1. By access level: public, internal, protected internal, protected, private protected, private
+2. Static before instance
+3. Readonly fields before other fields, both static and instance (SA1214 and SA1215)
+
+Initialization order wins over these rules for a static field that depends on another one, and declaration order wins for the fields of a struct whose memory layout matters. Keep such members between `#pragma warning disable SA1201, SA1202, SA1204, SA1214, SA1215` and `#pragma warning restore`, with a comment that says why. The bot puts a whole file back, with a warning, when a move would change the field order of a struct or could move a static field across one that its initializer reads, also through a method, property, constructor or generated method ([`eng/check-reordered-members.cs`](../../eng/check-reordered-members.cs)). That check matches names in one file, so keep the `#pragma` for an order that matters. The bot also can't move a member past a `#if` or `#pragma` line, so put those in order by hand.
+
+StyleCop isn't referenced by any project, so builds, IDEs and pull request CI don't check this order. [`eng/format.ps1`](../../eng/format.ps1) references it for its own run only and moves members into order. A nightly bot runs the script and opens a pull request with the result. You can run it yourself, but you don't have to.
+
+**Reviewers, Copilot included: don't comment on member order or formatting.** The nightly bot fixes them, so they never block a pull request or cost another review round.

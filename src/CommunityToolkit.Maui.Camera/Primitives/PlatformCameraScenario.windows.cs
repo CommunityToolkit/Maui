@@ -4,6 +4,8 @@ namespace CommunityToolkit.Maui.Core;
 
 public abstract partial class PlatformCameraScenario : CameraScenario
 {
+	internal MediaCaptureMemoryPreference SessionMemoryPreference => MemoryPreference;
+
 	/// <summary>
 	/// Gets where Windows keeps camera frames for this scenario. Override it to return <see cref="MediaCaptureMemoryPreference.Cpu"/>
 	/// when your processing reads pixels from <c>SoftwareBitmap</c>s.
@@ -15,6 +17,9 @@ public abstract partial class PlatformCameraScenario : CameraScenario
 	/// <para>The toolkit reads it once per session, on the main thread, before it opens the camera.</para>
 	/// </remarks>
 	protected virtual MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Auto;
+
+	internal Task<IDisposable?> AttachToMediaCaptureForSession(PlatformCameraSession session, CancellationToken token) =>
+		AttachToMediaCapture(session, token);
 
 	/// <summary>
 	/// Starts your processing on the session's <see cref="PlatformCameraSession.MediaCapture"/>, for example by creating and starting a
@@ -37,9 +42,4 @@ public abstract partial class PlatformCameraScenario : CameraScenario
 	/// </remarks>
 	protected virtual Task<IDisposable?> AttachToMediaCapture(PlatformCameraSession session, CancellationToken token) =>
 		Task.FromResult<IDisposable?>(null);
-
-	internal MediaCaptureMemoryPreference SessionMemoryPreference => MemoryPreference;
-
-	internal Task<IDisposable?> AttachToMediaCaptureForSession(PlatformCameraSession session, CancellationToken token) =>
-		AttachToMediaCapture(session, token);
 }

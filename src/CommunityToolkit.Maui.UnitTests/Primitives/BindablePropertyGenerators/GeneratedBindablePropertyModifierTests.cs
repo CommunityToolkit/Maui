@@ -2,6 +2,21 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
+public partial struct StructConstructorAttachedModifierHost
+{
+	[AttachedBindableProperty<int>("Rank")]
+	public StructConstructorAttachedModifierHost(int unused)
+	{
+	}
+}
+
+public partial record struct RecordStructConstructorAttachedModifierHost
+{
+	[AttachedBindableProperty<int>("Rank")]
+	public RecordStructConstructorAttachedModifierHost(int unused) : this()
+	{
+	}
+}
 public class GeneratedBindablePropertyModifierTests : BaseTest
 {
 	[Fact]
@@ -253,22 +268,6 @@ public partial record RecordConstructorAttachedModifierHost
 {
 	[AttachedBindableProperty<int>("Rank")]
 	public RecordConstructorAttachedModifierHost()
-	{
-	}
-}
-
-public partial struct StructConstructorAttachedModifierHost
-{
-	[AttachedBindableProperty<int>("Rank")]
-	public StructConstructorAttachedModifierHost(int unused)
-	{
-	}
-}
-
-public partial record struct RecordStructConstructorAttachedModifierHost
-{
-	[AttachedBindableProperty<int>("Rank")]
-	public RecordStructConstructorAttachedModifierHost(int unused) : this()
 	{
 	}
 }

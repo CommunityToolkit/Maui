@@ -11,9 +11,6 @@ public class CallbackDiagnosticLocationTests
 	const string hostHeader = "using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n";
 	const string changedParameters = "BindableObject bindable, object oldValue, object newValue";
 
-	static string CreateHost(string argument, string members = "", string followingTypes = "") =>
-		$"{hostHeader}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n{members}}}\n{followingTypes}";
-
 	public static TheoryData<string, string, string> PointedAtRows => new()
 	{
 		{ "MCTSG011", CreateHost("PropertyChangedMethodName = nameof(OnTextChanged)", $"\n\tvoid OnTextChanged({changedParameters}) {{ }}\n"), $"void OnTextChanged({changedParameters}) {{ }}" },
@@ -23,6 +20,15 @@ public class CallbackDiagnosticLocationTests
 		{ "MCTSG012", CreateHost("PropertyChangedMethodName = \"Callbacks.OnChanged\"", followingTypes: "\npublic static class Callbacks\n{\n\tpublic static void OnChanged(string oldValue) { }\n}\n"), "public static void OnChanged(string oldValue) { }" },
 		{ "MCTSG025", CreateHost("PropertyChangedMethodName = nameof(OnChanged)", $"\n\tstatic partial void OnChanged({changedParameters});\n"), $"static partial void OnChanged({changedParameters});" },
 		{ "MCTSG039", CreateHost("PropertyChangedMethodName = \"Helpers.OnChanged\"", followingTypes: $"\npublic static class Helpers\n{{\n\tstatic void OnChanged({changedParameters}) {{ }}\n}}\n"), $"static void OnChanged({changedParameters}) {{ }}" },
+	};
+
+	public static TheoryData<string, string> NotPointedAtRows => new()
+	{
+		{ "MCTSG010", CreateHost("PropertyChangedMethodName = \"OnTextChangd\"") },
+		{ "MCTSG011", CreateHost("PropertyChangedMethodName = nameof(OnTextChanged)", $"\n\tvoid OnTextChanged({changedParameters}) {{ }}\n\n\tvoid OnTextChanged(string text) {{ }}\n") },
+		{ "MCTSG012", CreateHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(object oldValue) { }\n\n\tstatic void OnTextChanged(string oldValue) { }\n") },
+		{ "MCTSG025", CreateHost("PropertyChangedMethodName = nameof(OnChanged)", $"\n\t[System.Diagnostics.Conditional(\"DEBUG\")]\n\tstatic void OnChanged({changedParameters}) {{ }}\n") },
+		{ "MCTSG039", CreateHost("ValidateValueMethodName = \"System.Delegate.CombineImpl\"") },
 	};
 
 	[Theory]
@@ -36,15 +42,6 @@ public class CallbackDiagnosticLocationTests
 		var callbackLocation = Assert.Single(diagnostic.AdditionalLocationSpans);
 		Assert.Equal(expectedDeclarationText, GetText(source, callbackLocation));
 	}
-
-	public static TheoryData<string, string> NotPointedAtRows => new()
-	{
-		{ "MCTSG010", CreateHost("PropertyChangedMethodName = \"OnTextChangd\"") },
-		{ "MCTSG011", CreateHost("PropertyChangedMethodName = nameof(OnTextChanged)", $"\n\tvoid OnTextChanged({changedParameters}) {{ }}\n\n\tvoid OnTextChanged(string text) {{ }}\n") },
-		{ "MCTSG012", CreateHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\n\tstatic void OnTextChanged(object oldValue) { }\n\n\tstatic void OnTextChanged(string oldValue) { }\n") },
-		{ "MCTSG025", CreateHost("PropertyChangedMethodName = nameof(OnChanged)", $"\n\t[System.Diagnostics.Conditional(\"DEBUG\")]\n\tstatic void OnChanged({changedParameters}) {{ }}\n") },
-		{ "MCTSG039", CreateHost("ValidateValueMethodName = \"System.Delegate.CombineImpl\"") },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(NotPointedAtRows))]
@@ -73,6 +70,9 @@ public class CallbackDiagnosticLocationTests
 		Assert.Equal(7, callbackLocation.Start.Line);
 		Assert.Equal($"static void OnChanged({changedParameters}) {{ }}", GetText(callbackSource.Text, callbackLocation));
 	}
+
+	static string CreateHost(string argument, string members = "", string followingTypes = "") =>
+		$"{hostHeader}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n{members}}}\n{followingTypes}";
 
 	static string GetText(string source, Microsoft.CodeAnalysis.Text.LinePositionSpan span)
 	{

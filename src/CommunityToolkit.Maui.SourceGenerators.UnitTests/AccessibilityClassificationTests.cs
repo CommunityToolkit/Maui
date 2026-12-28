@@ -51,9 +51,6 @@ public class AccessibilityClassificationTests
 		[AccessModifier.None] = new(Accessibility.Public, null, IsReadOnlySetter: true, IsProtectedFamily: false, ProtectedFamilyName: null, IsValidForBindablePropertyField: false, IsValidForAccessor: true),
 	};
 
-	// Roslyn also names Friend, ProtectedAndFriend and ProtectedOrFriend as aliases of the Internal values, so Enum.GetValues repeats them.
-	static Accessibility[] DistinctAccessibilities { get; } = [.. Enum.GetValues<Accessibility>().Distinct()];
-
 	public static TheoryData<Accessibility> AllAccessibilities => [.. DistinctAccessibilities];
 
 	public static TheoryData<AccessModifier> AllAccessModifiers => [.. Enum.GetValues<AccessModifier>()];
@@ -93,6 +90,9 @@ public class AccessibilityClassificationTests
 			return data;
 		}
 	}
+
+	// Roslyn also names Friend, ProtectedAndFriend and ProtectedOrFriend as aliases of the Internal values, so Enum.GetValues repeats them.
+	static Accessibility[] DistinctAccessibilities { get; } = [.. Enum.GetValues<Accessibility>().Distinct()];
 
 	[Fact]
 	public void EveryRoslynAccessibility_IsClassified()

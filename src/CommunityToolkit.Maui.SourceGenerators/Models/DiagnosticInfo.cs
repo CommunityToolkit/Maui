@@ -6,6 +6,10 @@ using Microsoft.CodeAnalysis.Text;
 namespace CommunityToolkit.Maui.SourceGenerators.Models;
 
 /// <summary>
+/// A span of a source file, as values only, so a <see cref="DiagnosticInfo"/> stays comparable between generator runs.
+/// </summary>
+public readonly record struct SourceLocationInfo(string FilePath, TextSpan TextSpan);
+/// <summary>
 /// The callback resolver's location-free result, shared by the generator and the callback analyzer. It holds only values, never a <see cref="Location"/>, <see cref="ISymbol"/> or syntax node.
 /// </summary>
 public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSpan TextSpan, EquatableArray<string> MessageArguments, EquatableArray<SourceLocationInfo> AdditionalLocations = default)
@@ -54,8 +58,3 @@ public sealed record DiagnosticInfo(string DescriptorId, string FilePath, TextSp
 		return this with { AdditionalLocations = locations.IsDefaultOrEmpty ? ImmutableArray.Create(location) : locations.Add(location) };
 	}
 }
-
-/// <summary>
-/// A span of a source file, as values only, so a <see cref="DiagnosticInfo"/> stays comparable between generator runs.
-/// </summary>
-public readonly record struct SourceLocationInfo(string FilePath, TextSpan TextSpan);

@@ -9,41 +9,10 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // that Android makes.
 public partial class SelectAllTextBehaviorTests
 {
-	static bool CanAssertPlatformViewIsCollected => false;
-
-	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
-
-	static partial void ReplaceSoftwareKeyboard(InputView input) => SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
-
 	public static TheoryData<InputKind> InputKinds =>
 		[InputKind.Entry, InputKind.Editor, InputKind.SearchBar, InputKind.Material3Entry, InputKind.Material3Editor, InputKind.Material3SearchBar];
 
-	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder)
-	{
-		switch (kind)
-		{
-			case InputKind.Material3Entry:
-				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<Entry, EntryHandler2>());
-				break;
-
-			case InputKind.Material3Editor:
-				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<Editor, EditorHandler2>());
-				break;
-
-			case InputKind.Material3SearchBar:
-				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<SearchBar, SearchBarHandler2>());
-				break;
-		}
-	}
-
-	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
-	{
-		var editText = EditTextHelpers.GetEditText(platformView);
-
-		return (editText.SelectionStart, editText.SelectionEnd - editText.SelectionStart);
-	}
-
-	static void CollapseNativeSelection(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).SetSelection(0);
+	static bool CanAssertPlatformViewIsCollected => false;
 
 	[Fact]
 	public async Task AttachingAndDetachingDoNothingForAPlatformViewWithoutAnEditText()
@@ -78,4 +47,35 @@ public partial class SelectAllTextBehaviorTests
 			_ = await SoftKeyboardHelpers.HideAsync();
 		}
 	}
+
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
+
+	static partial void ReplaceSoftwareKeyboard(InputView input) => SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
+
+	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder)
+	{
+		switch (kind)
+		{
+			case InputKind.Material3Entry:
+				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<Entry, EntryHandler2>());
+				break;
+
+			case InputKind.Material3Editor:
+				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<Editor, EditorHandler2>());
+				break;
+
+			case InputKind.Material3SearchBar:
+				builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<SearchBar, SearchBarHandler2>());
+				break;
+		}
+	}
+
+	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
+	{
+		var editText = EditTextHelpers.GetEditText(platformView);
+
+		return (editText.SelectionStart, editText.SelectionEnd - editText.SelectionStart);
+	}
+
+	static void CollapseNativeSelection(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).SetSelection(0);
 }

@@ -33,6 +33,8 @@ public class SharedHelperTests
 
 		""";
 
+	public static TheoryData<string, object, string> ConstantFormatCases { get; } = CreateConstantFormatCases();
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
@@ -249,8 +251,6 @@ public class SharedHelperTests
 		Assert.Null(GeneratedTypeNames.FindFileLocalType(GetFieldType("CleanGeneric")));
 		Assert.Null(GeneratedTypeNames.FindFileLocalType(null));
 	}
-
-	public static TheoryData<string, object, string> ConstantFormatCases { get; } = CreateConstantFormatCases();
 
 	[Theory]
 	[MemberData(nameof(ConstantFormatCases))]

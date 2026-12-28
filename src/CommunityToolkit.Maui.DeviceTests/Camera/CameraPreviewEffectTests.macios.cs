@@ -158,6 +158,50 @@ public partial class CameraPreviewEffectTests
 		Assert.True(movieOutput.RecordedDuration.Seconds > durationBefore, $"The recording stopped growing after {cause}.");
 	}
 
+	static async Task StartVideoRecordingAsync(EffectRun run, Stream recording)
+	{
+		using var startTimeout = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
+		startTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+		try
+		{
+			await run.Manager.StartVideoRecording(recording, startTimeout.Token);
+		}
+		catch (OperationCanceledException) when (!run.Token.IsCancellationRequested)
+		{
+			throw new Xunit.Sdk.XunitException("AVFoundation never reported the start of the recording.");
+		}
+	}
+
+	// The handler's mapper starts the new effect as soon as the property changes
+	static Task SetPreviewEffectAsync(EffectRun run, CameraPreviewEffect? previewEffect) =>
+		InvokeOnMainThreadAsync(() => run.View.PreviewEffect = previewEffect);
+
+	static async Task AssertPreviewEffectIsRunningAsync(EffectRun run)
+	{
+		await WaitUntilAsync(() => run.Effect.HookCallCount >= 10, "The preview effect ran fewer than 10 times.", TimeSpan.FromSeconds(10), run.Token);
+		Assert.Equal(0, run.Effect.OffMainThreadCallCount);
+		await AssertHelpers.AssertEventually(async () => await IsMetalViewVisibleAsync(run), timeout: 10000, message: "The Metal view never showed a frame.");
+	}
+
+	static async Task AssertInvalidationFromABackgroundThreadAsync(EffectRun run)
+	{
+		var effect = run.Effect;
+		await WaitUntilAsync(() => effect.HookCallCount > 0, "The preview effect never ran.", TimeSpan.FromSeconds(10), run.Token);
+		effect.Throws = true;
+		await WaitUntilAsync(() => run.Reports.Snapshot().Count is 1, "The failing preview effect was not reported.", TimeSpan.FromSeconds(10), run.Token);
+		await AssertHelpers.AssertEventually(async () => !await IsMetalViewVisibleAsync(run), timeout: 5000, message: "The Metal view stayed visible after the failure.");
+
+		effect.Throws = false;
+		var callsBefore = effect.HookCallCount;
+		await Task.Run(effect.Invalidate, run.Token);
+
+		await WaitUntilAsync(() => effect.HookCallCount > callsBefore, "The invalidation did not make the effect run again.", TimeSpan.FromSeconds(10), run.Token);
+		await AssertHelpers.AssertEventually(async () => await IsMetalViewVisibleAsync(run), timeout: 5000, message: "The Metal view did not show again.");
+	}
+
+	static Task<bool> IsMetalViewVisibleAsync(EffectRun run) =>
+		InvokeOnMainThreadAsync(() => (run.PlatformView as UIView)?.Subviews.OfType<MTKView>().SingleOrDefault() is MTKView metalView && !metalView.Hidden);
+
 	async Task RunAsync(Func<EffectRun, Task> verifyEffect, Action<RecordingPreviewEffect>? configureEffect = null, Action<AnalyzingScenario>? configureScenario = null, PlatformCameraScenario? platformScenario = null, bool startsWithEffectAndScenario = true)
 	{
 		await AppleCameraEnvironment.SkipUnlessCaptureSessionsStartPromptlyAsync();
@@ -208,50 +252,6 @@ public partial class CameraPreviewEffectTests
 			}
 		});
 	}
-
-	static async Task StartVideoRecordingAsync(EffectRun run, Stream recording)
-	{
-		using var startTimeout = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
-		startTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-		try
-		{
-			await run.Manager.StartVideoRecording(recording, startTimeout.Token);
-		}
-		catch (OperationCanceledException) when (!run.Token.IsCancellationRequested)
-		{
-			throw new Xunit.Sdk.XunitException("AVFoundation never reported the start of the recording.");
-		}
-	}
-
-	// The handler's mapper starts the new effect as soon as the property changes
-	static Task SetPreviewEffectAsync(EffectRun run, CameraPreviewEffect? previewEffect) =>
-		InvokeOnMainThreadAsync(() => run.View.PreviewEffect = previewEffect);
-
-	static async Task AssertPreviewEffectIsRunningAsync(EffectRun run)
-	{
-		await WaitUntilAsync(() => run.Effect.HookCallCount >= 10, "The preview effect ran fewer than 10 times.", TimeSpan.FromSeconds(10), run.Token);
-		Assert.Equal(0, run.Effect.OffMainThreadCallCount);
-		await AssertHelpers.AssertEventually(async () => await IsMetalViewVisibleAsync(run), timeout: 10000, message: "The Metal view never showed a frame.");
-	}
-
-	static async Task AssertInvalidationFromABackgroundThreadAsync(EffectRun run)
-	{
-		var effect = run.Effect;
-		await WaitUntilAsync(() => effect.HookCallCount > 0, "The preview effect never ran.", TimeSpan.FromSeconds(10), run.Token);
-		effect.Throws = true;
-		await WaitUntilAsync(() => run.Reports.Snapshot().Count is 1, "The failing preview effect was not reported.", TimeSpan.FromSeconds(10), run.Token);
-		await AssertHelpers.AssertEventually(async () => !await IsMetalViewVisibleAsync(run), timeout: 5000, message: "The Metal view stayed visible after the failure.");
-
-		effect.Throws = false;
-		var callsBefore = effect.HookCallCount;
-		await Task.Run(effect.Invalidate, run.Token);
-
-		await WaitUntilAsync(() => effect.HookCallCount > callsBefore, "The invalidation did not make the effect run again.", TimeSpan.FromSeconds(10), run.Token);
-		await AssertHelpers.AssertEventually(async () => await IsMetalViewVisibleAsync(run), timeout: 5000, message: "The Metal view did not show again.");
-	}
-
-	static Task<bool> IsMetalViewVisibleAsync(EffectRun run) =>
-		InvokeOnMainThreadAsync(() => (run.PlatformView as UIView)?.Subviews.OfType<MTKView>().SingleOrDefault() is MTKView metalView && !metalView.Hidden);
 
 	sealed partial class RecordingPreviewEffect
 	{

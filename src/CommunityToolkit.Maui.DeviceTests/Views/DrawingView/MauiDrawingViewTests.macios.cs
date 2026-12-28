@@ -350,10 +350,13 @@ public partial class MauiDrawingViewTests
 		}
 	}
 
-	sealed class DisposeProbe : MauiDrawingView
-	{
-		public void CallDispose(bool disposing) => Dispose(disposing);
-	}
+	// Read defensively through reflection: another implementation may change the private scrollViewParents field (for example to weak references,
+	// which are resolved to their targets) or remove it. A missing or unreadable field gives null, and the callers then keep only their
+	// assertions on observable behavior.
+	static List<object>? TryGetCachedScrollViews(MauiDrawingView view) =>
+		typeof(MauiDrawingView).GetField("scrollViewParents", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(view) is IEnumerable cache
+			? cache.Cast<object?>().Select(item => item is WeakReference<UIScrollView> weak ? (weak.TryGetTarget(out var target) ? target : null) : item).OfType<object>().ToList()
+			: null;
 
 	async Task WithScrollParents(Action<MauiDrawingView, UIScrollView, UIScrollView> body)
 	{
@@ -372,11 +375,8 @@ public partial class MauiDrawingViewTests
 		await InvokeOnMainThreadAsync(async () => await outer.AttachAndRun(() => body(view, outer, inner)));
 	}
 
-	// Read defensively through reflection: another implementation may change the private scrollViewParents field (for example to weak references,
-	// which are resolved to their targets) or remove it. A missing or unreadable field gives null, and the callers then keep only their
-	// assertions on observable behavior.
-	static List<object>? TryGetCachedScrollViews(MauiDrawingView view) =>
-		typeof(MauiDrawingView).GetField("scrollViewParents", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(view) is IEnumerable cache
-			? cache.Cast<object?>().Select(item => item is WeakReference<UIScrollView> weak ? (weak.TryGetTarget(out var target) ? target : null) : item).OfType<object>().ToList()
-			: null;
+	sealed class DisposeProbe : MauiDrawingView
+	{
+		public void CallDispose(bool disposing) => Dispose(disposing);
+	}
 }

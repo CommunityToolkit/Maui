@@ -41,6 +41,7 @@ MCTSG040 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnost
 MCTSG041 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 MCTSG042 | BindablePropertyGenerator | Info | BindablePropertyGeneratorDiagnostics
 MCTSG043 | BindablePropertyGenerator | Warning | BindablePropertyGeneratorDiagnostics
+MCTSG044 | BindablePropertyGenerator | Error | BindablePropertyGeneratorDiagnostics
 
 ### Changed Rules
 

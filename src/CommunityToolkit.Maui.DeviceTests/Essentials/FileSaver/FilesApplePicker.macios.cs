@@ -13,6 +13,12 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // its delegate, the call that UIKit makes when the user picks or cancels.
 public static class FilesApplePicker
 {
+	// How long the library keeps a picker that is off screen (DocumentPickerRelease)
+	public static readonly TimeSpan TimeAPickerIsKept = TimeSpan.FromSeconds(30);
+
+	// The library checks every 500 ms, and an overloaded CI machine delays the checks
+	static readonly TimeSpan releaseTimeout = TimeAPickerIsKept + TimeSpan.FromSeconds(30);
+
 	public static Task<bool> IsPickerPresentedAsync() => MainThread.InvokeOnMainThreadAsync(() => Platform.GetCurrentUIViewController() is UIDocumentPickerViewController);
 
 	// Reads the presented view controller as a bare handle: a managed wrapper would keep the native picker alive until GC and hide the
@@ -25,15 +31,6 @@ public static class FilesApplePicker
 		var root = WindowStateManager.Default.GetCurrentUIWindow()?.RootViewController;
 		return root is null ? IntPtr.Zero : ObjcMessageSend(root.Handle, Selector.GetHandle("presentedViewController"));
 	}
-
-	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-	static extern IntPtr ObjcMessageSend(IntPtr receiver, IntPtr selector);
-
-	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-	static extern byte ObjcMessageSendReturningBool(IntPtr receiver, IntPtr selector);
-
-	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "object_getClassName")]
-	static extern IntPtr ObjcGetClassName(IntPtr instance);
 
 	public static Task WaitUntilAnyViewControllerIsPresentedAsync() =>
 		AssertionExtensions.AssertEventuallyAsync(IsAnyViewControllerPresentedWithoutWrapperAsync, timeout: 15000, message: "No view controller was presented.");
@@ -75,10 +72,20 @@ public static class FilesApplePicker
 		return onTop!;
 	}
 
+	public static bool IsKept(WeakReference picker) => picker.Target is NSObject keptPicker && keptPicker.Handle != NativeHandle.Zero;
+
 	// The library keeps the picker until it has been off screen for a while (DocumentPickerRelease). Waiting for that release before
 	// WaitForGCAsync keeps the parked collection passes, which slow down every delayed check, out of the GC budget.
 	public static Task WaitUntilReleasedAsync(WeakReference picker) =>
-		AssertionExtensions.AssertEventuallyAsync(() => Task.FromResult(picker.Target is not NSObject releasedPicker || releasedPicker.Handle == NativeHandle.Zero), timeout: 10000, message: "The picker was never released.");
+		AssertionExtensions.AssertEventuallyAsync(() => Task.FromResult(!IsKept(picker)), timeout: (int)releaseTimeout.TotalMilliseconds, message: "The picker was never released.");
+
+	// Lets the last pickers of a test be released inside that test, where a crash is blamed on it
+	public static Task WaitUntilEveryClosedPickerIsReleasedAsync()
+	{
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		return Task.Delay(TimeAPickerIsKept + TimeSpan.FromSeconds(1));
+	}
 
 	public static Task<object> GetDelegateAsync(UIDocumentPickerViewController picker) =>
 		MainThread.InvokeOnMainThreadAsync(() => (object)picker.Delegate);
@@ -123,6 +130,15 @@ public static class FilesApplePicker
 			await picker.DismissViewControllerAsync(false);
 		}
 	}
+
+	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+	static extern IntPtr ObjcMessageSend(IntPtr receiver, IntPtr selector);
+
+	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+	static extern byte ObjcMessageSendReturningBool(IntPtr receiver, IntPtr selector);
+
+	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "object_getClassName")]
+	static extern IntPtr ObjcGetClassName(IntPtr instance);
 
 	static Task DismissAsync(UIDocumentPickerViewController picker) =>
 		MainThread.InvokeOnMainThreadAsync(() => picker.DismissViewControllerAsync(false));

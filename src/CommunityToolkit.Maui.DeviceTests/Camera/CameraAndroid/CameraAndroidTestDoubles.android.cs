@@ -13,13 +13,13 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 sealed class StubCameraProvider : ICameraProvider
 {
+	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
+
 	public IReadOnlyList<CameraInfo>? AvailableCameras { get; set; }
 
 	public IReadOnlyList<CameraInfo>? CamerasAfterRefresh { get; set; }
 
 	public int RefreshCount { get; private set; }
-
-	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
 
 	public Task RefreshAvailableCameras(CancellationToken token)
 	{

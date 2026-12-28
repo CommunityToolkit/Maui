@@ -15,19 +15,21 @@ public class DeclaredMemberCodeFixTests
 	const string useFactoryForStaticConstructorKey = "MCTSG034:UseFactory";
 	const string removeMemberKey = "MCTSG041:RemoveMember";
 
-	static string RegularCaption(string diagnosticId) =>
-		$"\t[BindableProperty]\n\tpublic partial string {{|{diagnosticId}:Caption|}} {{ get; set; }}";
-
 	const string fixedRegularCaption = "\t[BindableProperty]\n\tpublic partial string Caption { get; set; }";
 
-	static string CreateAttachedHost(string attribute, string members = "", string declaration = "public static partial class Host") =>
-		$"{HostHeader}{attribute}\n{declaration}\n{{\n{members}}}\n";
+	const string point = "\npublic record struct Point(int X, int Y);\n";
 
-	static string AttachedLevel(string diagnosticId, string arguments = "") =>
-		$"[{{|{diagnosticId}:AttachedBindableProperty<int>(\"Level\"{arguments})|}}]";
+	const string createCaptionCall = "BindableProperty.Create(\"Caption\", typeof(string), typeof(Host))";
 
-	static string FixedAttachedLevel(string arguments = "") =>
-		$"[AttachedBindableProperty<int>(\"Level\"{arguments})]";
+	const string levelField = "\tpublic static readonly BindableProperty LevelProperty;\n";
+	const string getterInFull = "\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n";
+
+	const string initializedCaptionField = "\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n";
+	const string uninitializedCaptionField = "\tpublic static readonly BindableProperty CaptionProperty;\n\n";
+	const string uninitializedCaptionFieldWithError = "\tpublic static readonly BindableProperty {|CS8618:CaptionProperty|};\n\n";
+	const string ownFactory = "\tstatic BindableProperty CreateCaptionProperty() => " + createCaptionCall + ";\n\n";
+
+	const string ideAttachedLevel = "[AttachedBindableProperty<int>(\"Level\")]";
 
 	// Names that start with i or I are case-mapped differently by Turkish and Azerbaijani, so a fix that cased text with the current culture would show.
 	public static TheoryData<string, string, string, string> AddMissingModifiersRows => new()
@@ -94,41 +96,6 @@ public class DeclaredMemberCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(AddMissingModifiersRows))]
-	public Task AddMissingModifiers_MakesTheFieldStaticReadonly(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, addMissingModifiersKey, title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddMissingModifiers_EditsTheDocumentThatDeclaresTheField(string cultureName)
-	{
-		var source = CreateHost(RegularCaption("MCTSG030"));
-		var fixedSource = CreateHost(fixedRegularCaption);
-		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic BindableProperty {{|CS8618:CaptionProperty|}};\n}}\n";
-		var fieldFixedSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, addMissingModifiersKey, "Make 'CaptionProperty' static readonly", otherDocuments: [("Field.cs", fieldSource, fieldFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddMissingModifiers_FixAll_FixesEveryFieldInEveryDocument(string cultureName)
-	{
-		var source = CreateHost(RegularCaption("MCTSG030"));
-		var fixedSource = CreateHost(fixedRegularCaption);
-		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic BindableProperty {{|CS8618:CaptionProperty|}};\n}}\n";
-		var fieldFixedSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
-		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG030"), "\tpublic BindableProperty {|CS8618:LevelProperty|};\n", "public partial class Other : View");
-		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty;\n", "public partial class Other : View");
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, addMissingModifiersKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
-	}
-
 	public static TheoryData<string, string> AddMissingModifiersNoFixRows => new()
 	{
 		{ "wrong type", CreateHost("\tpublic static readonly int CaptionProperty;\n\n" + RegularCaption("MCTSG030")) },
@@ -140,13 +107,6 @@ public class DeclaredMemberCodeFixTests
 		{ "reserved factory name", CreateHost("\tpublic BindableProperty {|CS8618:CaptionProperty|};\n\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n\n" + RegularCaption("MCTSG030")) },
 		{ "attached wrong type", CreateAttachedHost(AttachedLevel("MCTSG030"), "\tpublic static int LevelProperty;\n") },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(AddMissingModifiersNoFixRows))]
-	public Task AddMissingModifiers_OffersNoFixWhenTheMemberIsNotAFieldOfTheRightType(string cultureName, string _, string source) =>
-		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: addMissingModifiersKey);
-
-	const string point = "\npublic record struct Point(int X, int Y);\n";
 
 	public static TheoryData<string, string, string, string> UseGeneratedSignatureRows => new()
 	{
@@ -236,68 +196,12 @@ public class DeclaredMemberCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(UseGeneratedSignatureRows))]
-	public Task UseGeneratedSignature_RewritesThePartialDeclaration(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task UseGeneratedSignature_EditsTheDocumentThatDeclaresTheAccessor(string cultureName)
-	{
-		var source = CreateAttachedHost(AttachedLevel("MCTSG031"));
-		var fixedSource = CreateAttachedHost(FixedAttachedLevel());
-		var accessorSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial string GetLevel(BindableObject bindable);\n}}\n";
-		var accessorFixedSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial int GetLevel(BindableObject bindable);\n}}\n";
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, "Declare 'GetLevel' with the signature the generator writes", otherDocuments: [("Accessor.cs", accessorSource, accessorFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task UseGeneratedSignature_FixAll_FixesBothAccessorsOfOneAttributeInOnePass(string cultureName)
-	{
-		const string wrongAccessors = "\tpublic static partial string GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, string value);\n";
-		const string rightAccessors = "\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, int value);\n";
-		var source = CreateAttachedHost("[{|MCTSG031:{|MCTSG031:AttachedBindableProperty<int>(\"Level\")|}|}]", wrongAccessors);
-		var fixedSource = CreateAttachedHost(FixedAttachedLevel(), rightAccessors);
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, expectedTitle: null);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task UseGeneratedSignature_FixAll_FixesEveryAccessorInEveryDocument(string cultureName)
-	{
-		var source = CreateAttachedHost(AttachedLevel("MCTSG031"));
-		var fixedSource = CreateAttachedHost(FixedAttachedLevel());
-		var accessorSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial string GetLevel(BindableObject bindable);\n}}\n";
-		var accessorFixedSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial int GetLevel(BindableObject bindable);\n}}\n";
-		var otherSource = CreateAttachedHost("[{|MCTSG031:AttachedBindableProperty<int>(\"Index\")|}]", "\tpublic static partial void SetIndex(BindableObject bindable, string value);\n", "public static partial class Other");
-		var otherFixedSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\tpublic static partial void SetIndex(BindableObject bindable, int value);\n", "public static partial class Other");
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, expectedTitle: null, otherDocuments: [("Accessor.cs", accessorSource, accessorFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
-	}
-
 	public static TheoryData<string, string> UseGeneratedSignatureNoFixRows => new()
 	{
 		{ "getter written in full", CreateAttachedHost(AttachedLevel("MCTSG031"), "\tpublic static string GetLevel(BindableObject bindable) => \"\";\n") },
 		{ "setter written in full", CreateAttachedHost(AttachedLevel("MCTSG031"), "\tpublic static int SetLevel(BindableObject bindable, int value) => value;\n") },
 		{ "partial getter with an implementing part", CreateAttachedHost(AttachedLevel("MCTSG031"), "\tpublic static partial string GetLevel(BindableObject bindable);\n\n\tpublic static partial string GetLevel(BindableObject bindable) => \"\";\n") },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(UseGeneratedSignatureNoFixRows))]
-	public Task UseGeneratedSignature_OffersNoFixWhenTheBodyDependsOnTheDeclaredTypes(string cultureName, string _, string source) =>
-		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: useGeneratedSignatureKey);
-
-	const string createCaptionCall = "BindableProperty.Create(\"Caption\", typeof(string), typeof(Host))";
 
 	public static TheoryData<string, string, string, string, string> FactoryInitializerRows => new()
 	{
@@ -345,69 +249,11 @@ public class DeclaredMemberCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(FactoryInitializerRows))]
-	public async Task FactoryInitializer_OffersTheFactoryAndRemovingTheInitializer(string cultureName, string _, string source, string useFactorySource, string removeInitializerSource, string fieldName)
-	{
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, useFactorySource, useFactoryKey, $"Initialize '{fieldName}' with 'Create{fieldName}()'");
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removeInitializerSource, removeInitializerKey, $"Remove the initializer of '{fieldName}'");
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task FactoryInitializer_EditsTheDocumentThatDeclaresTheField(string cultureName)
-	{
-		var source = CreateHost(RegularCaption("MCTSG032"));
-		var fixedSource = CreateHost(fixedRegularCaption);
-		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = null!;\n}}\n";
-		var useFactorySource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n}}\n";
-		var removeInitializerSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
-
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryKey, "Initialize 'CaptionProperty' with 'CreateCaptionProperty()'", otherDocuments: [("Field.cs", fieldSource, useFactorySource)]);
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, "Remove the initializer of 'CaptionProperty'", otherDocuments: [("Field.cs", fieldSource, removeInitializerSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task FactoryInitializer_FixAll_FixesEveryFieldInEveryDocument(string cultureName)
-	{
-		var source = CreateHost(RegularCaption("MCTSG032"));
-		var fixedSource = CreateHost(fixedRegularCaption);
-		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = null!;\n}}\n";
-		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG032"), "\tpublic static readonly BindableProperty LevelProperty = null!;\n", "public static partial class Other");
-		var useFactoryFieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n}}\n";
-		var useFactoryOtherSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n", "public static partial class Other");
-		var removeFieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
-		var removeOtherSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty;\n", "public static partial class Other");
-
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, useFactoryFieldSource), ("Other.cs", otherSource, useFactoryOtherSource)]);
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, removeFieldSource), ("Other.cs", otherSource, removeOtherSource)]);
-	}
-
 	public static TheoryData<string, string> RemoveInitializerNoFixRows => new()
 	{
 		{ "a user static constructor makes the field fail with MCTSG034", CreateHost("\tpublic static readonly BindableProperty CaptionProperty = null!;\n\n\tstatic Host() { }\n\n" + RegularCaption("MCTSG032")) },
 		{ "a user static constructor in another declaration", CreateHost("\tpublic static readonly BindableProperty CaptionProperty = null!;\n\n" + RegularCaption("MCTSG032")) + $"\npublic partial class Host\n{{\n\tstatic Host() {{ }}\n}}\n" },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(RemoveInitializerNoFixRows))]
-	public Task RemoveInitializer_IsNotOfferedWhenTheFieldWouldThenFailWithMCTSG034(string cultureName, string _, string source) =>
-		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: removeInitializerKey);
-
-	[Theory]
-	[CultureMemberData(nameof(RemoveInitializerNoFixRows))]
-	public Task UseFactory_IsOfferedEvenWhenTheClassHasAUserStaticConstructor(string cultureName, string _, string source)
-	{
-		var fixedSource = source
-			.Replace("{|MCTSG032:Caption|}", "Caption", StringComparison.Ordinal)
-			.Replace("CaptionProperty = null!", "CaptionProperty = CreateCaptionProperty()", StringComparison.Ordinal);
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryKey, "Initialize 'CaptionProperty' with 'CreateCaptionProperty()'");
-	}
 
 	public static TheoryData<string, string, string, string> StaticConstructorRows => new()
 	{
@@ -436,30 +282,6 @@ public class DeclaredMemberCodeFixTests
 			"Initialize 'LevelProperty' with 'CreateLevelProperty()'"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(StaticConstructorRows))]
-	public Task StaticConstructor_InitializesTheFieldWithTheFactory(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryForStaticConstructorKey, title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task StaticConstructor_FixAll_FixesEveryFieldInEveryDocument(string cultureName)
-	{
-		var source = CreateHost(RegularCaption("MCTSG034") + "\n\n\tstatic {|CS8618:Host|}() { }\n");
-		var fixedSource = CreateHost(fixedRegularCaption + "\n\n\tstatic Host() { }\n");
-		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
-		var fieldFixedSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n}}\n";
-		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG034"), "\tpublic static readonly BindableProperty LevelProperty;\n\n\tstatic {|CS8618:Other|}() { }\n", "public partial class Other : View");
-		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic Other() { }\n", "public partial class Other : View");
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryForStaticConstructorKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
-	}
-
-	const string levelField = "\tpublic static readonly BindableProperty LevelProperty;\n";
-	const string getterInFull = "\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n";
 
 	public static TheoryData<string, string, string, string, string, string> IgnoredSettingRows => new()
 	{
@@ -585,14 +407,6 @@ public class DeclaredMemberCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(IgnoredSettingRows))]
-	public async Task IgnoredSetting_CanBeRemovedOrMovedToTheDeclaration(string cultureName, string _, string source, string removedSource, string movedSource, string settingName, string memberName)
-	{
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, $"Remove '{settingName}' from the attribute");
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, $"Move '{settingName}' to '{memberName}'");
-	}
-
 	public static TheoryData<string, string, string, string> IgnoredSettingNoMoveRows => new()
 	{
 		{
@@ -638,68 +452,6 @@ public class DeclaredMemberCodeFixTests
 			"GetterAccessibility"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(IgnoredSettingNoMoveRows))]
-	public async Task IgnoredSetting_IsOnlyRemovedWhenTheSettingCannotBeCopiedExactly(string cultureName, string _, string source, string removedSource, string settingName)
-	{
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, $"Remove '{settingName}' from the attribute");
-		await VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: moveToDeclarationKey);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task IgnoredSetting_EditsTheAttributeAndTheDocumentThatDeclaresTheMember(string cultureName)
-	{
-		var source = CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"));
-		var removedSource = CreateAttachedHost(FixedAttachedLevel());
-		var fieldSource = $"{HostHeader}public static partial class Host\n{{\n{levelField}}}\n";
-		var movedFieldSource = $"{HostHeader}public static partial class Host\n{{\n\tinternal static readonly BindableProperty LevelProperty;\n}}\n";
-
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, "Remove 'BindablePropertyAccessibility' from the attribute", otherDocuments: [("Field.cs", fieldSource, fieldSource)]);
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, moveToDeclarationKey, "Move 'BindablePropertyAccessibility' to 'LevelProperty'", otherDocuments: [("Field.cs", fieldSource, movedFieldSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task IgnoredSetting_FixAll_FixesEverySettingInEveryDocument(string cultureName)
-	{
-		var source = CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"));
-		var removedSource = CreateAttachedHost(FixedAttachedLevel());
-		var fieldSource = $"{HostHeader}public static partial class Host\n{{\n{levelField}}}\n";
-		var movedFieldSource = $"{HostHeader}public static partial class Host\n{{\n\tinternal static readonly BindableProperty LevelProperty;\n}}\n";
-		var otherSource = CreateAttachedHost("[{|MCTSG033:AttachedBindableProperty<int>(\"Index\", BindablePropertyXmlDocumentation = \"/// <summary>The index.</summary>\")|}]", "\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
-		var removedOtherSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
-		var movedOtherSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\t/// <summary>The index.</summary>\n\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
-
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldSource), ("Other.cs", otherSource, removedOtherSource)]);
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, moveToDeclarationKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, movedFieldSource), ("Other.cs", otherSource, movedOtherSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	// The two edits share a comma, so the batch fixer keeps one and a second iteration applies the other.
-	public async Task IgnoredSetting_FixAll_FixesTwoSettingsOfOneAttribute(string cultureName)
-	{
-		var attributeArguments = ", BindablePropertyAccessibility = AccessModifier.Internal, BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\"";
-		var source = CreateAttachedHost($"[{{|MCTSG033:{{|MCTSG033:AttachedBindableProperty<int>(\"Level\"{attributeArguments})|}}|}}]", levelField);
-		var removedSource = CreateAttachedHost(FixedAttachedLevel(), levelField);
-		var movedSource = CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>The level.</summary>\n\tinternal static readonly BindableProperty LevelProperty;\n");
-
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, numberOfFixAllIterations: 2);
-		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, expectedTitle: null, numberOfFixAllIterations: 2);
-	}
-
-	const string initializedCaptionField = "\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\n";
-	const string uninitializedCaptionField = "\tpublic static readonly BindableProperty CaptionProperty;\n\n";
-	const string uninitializedCaptionFieldWithError = "\tpublic static readonly BindableProperty {|CS8618:CaptionProperty|};\n\n";
-	const string ownFactory = "\tstatic BindableProperty CreateCaptionProperty() => " + createCaptionCall + ";\n\n";
 
 	public static TheoryData<string, string, string, string> ReservedFactoryRows => new()
 	{
@@ -765,41 +517,6 @@ public class DeclaredMemberCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(ReservedFactoryRows))]
-	public Task ReservedFactory_RemovesTheMember(string cultureName, string _, string source, string fixedSource, string memberName) =>
-		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, $"Remove '{memberName}'");
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task ReservedFactory_EditsTheDocumentThatDeclaresTheMember(string cultureName)
-	{
-		var source = CreateHost(initializedCaptionField + RegularCaption("MCTSG041"));
-		var fixedSource = CreateHost(initializedCaptionField + fixedRegularCaption);
-		var memberSource = $"{HostHeader}public partial class Host\n{{\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n}}\n";
-		var memberFixedSource = $"{HostHeader}public partial class Host\n{{\n}}\n";
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, "Remove 'CreateCaptionProperty'", otherDocuments: [("Member.cs", memberSource, memberFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task ReservedFactory_FixAll_RemovesEveryMemberInEveryDocument(string cultureName)
-	{
-		var source = CreateHost(initializedCaptionField + RegularCaption("MCTSG041"));
-		var fixedSource = CreateHost(initializedCaptionField + fixedRegularCaption);
-		var memberSource = $"{HostHeader}public partial class Host\n{{\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n}}\n";
-		var memberFixedSource = $"{HostHeader}public partial class Host\n{{\n}}\n";
-		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG041"), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic BindableProperty CreateLevelProperty() => null!;\n", "public static partial class Other");
-		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n", "public static partial class Other");
-
-		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, expectedTitle: null, otherDocuments: [("Member.cs", memberSource, memberFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
-	}
-
 	public static TheoryData<string, string> ReservedFactoryNoFixRows => new()
 	{
 		{ "an uninitialized field and a static constructor call the method", CreateHost(uninitializedCaptionField + ownFactory + "\tstatic {|CS8618:Host|}()\n\t{\n\t\t_ = CreateCaptionProperty();\n\t}\n\n" + RegularCaption("MCTSG041")) },
@@ -808,16 +525,6 @@ public class DeclaredMemberCodeFixTests
 		{ "a partial method has two declarations", CreateHost(uninitializedCaptionFieldWithError + "\tstatic partial void CreateCaptionProperty();\n\n\tstatic partial void CreateCaptionProperty()\n\t{\n\t}\n\n" + RegularCaption("MCTSG041")) },
 		{ "two declarators share a field", CreateHost(uninitializedCaptionFieldWithError + "\tstatic int CreateCaptionProperty, other;\n\n" + RegularCaption("MCTSG041")) },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(ReservedFactoryNoFixRows))]
-	public Task ReservedFactory_OffersNoFixWhenRemovingTheMemberWouldBreakOrChangeTheCode(string cultureName, string _, string source) =>
-		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: removeMemberKey);
-
-	const string ideAttachedLevel = "[AttachedBindableProperty<int>(\"Level\")]";
-
-	static string CreateIdeAttachedHost(string members, string declaration = "public static partial class Host") =>
-		$"{HostHeader}{ideAttachedLevel}\n{declaration}\n{{\n{members}}}\n";
 
 	public static TheoryData<string, string, string, string, string, string> IdeDeclaredMemberRows => new()
 	{
@@ -864,10 +571,303 @@ public class DeclaredMemberCodeFixTests
 	};
 
 	[Theory]
+	[CultureMemberData(nameof(AddMissingModifiersRows))]
+	public Task AddMissingModifiers_MakesTheFieldStaticReadonly(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, addMissingModifiersKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddMissingModifiers_EditsTheDocumentThatDeclaresTheField(string cultureName)
+	{
+		var source = CreateHost(RegularCaption("MCTSG030"));
+		var fixedSource = CreateHost(fixedRegularCaption);
+		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic BindableProperty {{|CS8618:CaptionProperty|}};\n}}\n";
+		var fieldFixedSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, addMissingModifiersKey, "Make 'CaptionProperty' static readonly", otherDocuments: [("Field.cs", fieldSource, fieldFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddMissingModifiers_FixAll_FixesEveryFieldInEveryDocument(string cultureName)
+	{
+		var source = CreateHost(RegularCaption("MCTSG030"));
+		var fixedSource = CreateHost(fixedRegularCaption);
+		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic BindableProperty {{|CS8618:CaptionProperty|}};\n}}\n";
+		var fieldFixedSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
+		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG030"), "\tpublic BindableProperty {|CS8618:LevelProperty|};\n", "public partial class Other : View");
+		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty;\n", "public partial class Other : View");
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, addMissingModifiersKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(AddMissingModifiersNoFixRows))]
+	public Task AddMissingModifiers_OffersNoFixWhenTheMemberIsNotAFieldOfTheRightType(string cultureName, string _, string source) =>
+		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: addMissingModifiersKey);
+
+	[Theory]
+	[CultureMemberData(nameof(UseGeneratedSignatureRows))]
+	public Task UseGeneratedSignature_RewritesThePartialDeclaration(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UseGeneratedSignature_EditsTheDocumentThatDeclaresTheAccessor(string cultureName)
+	{
+		var source = CreateAttachedHost(AttachedLevel("MCTSG031"));
+		var fixedSource = CreateAttachedHost(FixedAttachedLevel());
+		var accessorSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial string GetLevel(BindableObject bindable);\n}}\n";
+		var accessorFixedSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial int GetLevel(BindableObject bindable);\n}}\n";
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, "Declare 'GetLevel' with the signature the generator writes", otherDocuments: [("Accessor.cs", accessorSource, accessorFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UseGeneratedSignature_FixAll_FixesBothAccessorsOfOneAttributeInOnePass(string cultureName)
+	{
+		const string wrongAccessors = "\tpublic static partial string GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, string value);\n";
+		const string rightAccessors = "\tpublic static partial int GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, int value);\n";
+		var source = CreateAttachedHost("[{|MCTSG031:{|MCTSG031:AttachedBindableProperty<int>(\"Level\")|}|}]", wrongAccessors);
+		var fixedSource = CreateAttachedHost(FixedAttachedLevel(), rightAccessors);
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UseGeneratedSignature_FixAll_FixesEveryAccessorInEveryDocument(string cultureName)
+	{
+		var source = CreateAttachedHost(AttachedLevel("MCTSG031"));
+		var fixedSource = CreateAttachedHost(FixedAttachedLevel());
+		var accessorSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial string GetLevel(BindableObject bindable);\n}}\n";
+		var accessorFixedSource = $"{HostHeader}public static partial class Host\n{{\n\tpublic static partial int GetLevel(BindableObject bindable);\n}}\n";
+		var otherSource = CreateAttachedHost("[{|MCTSG031:AttachedBindableProperty<int>(\"Index\")|}]", "\tpublic static partial void SetIndex(BindableObject bindable, string value);\n", "public static partial class Other");
+		var otherFixedSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\tpublic static partial void SetIndex(BindableObject bindable, int value);\n", "public static partial class Other");
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useGeneratedSignatureKey, expectedTitle: null, otherDocuments: [("Accessor.cs", accessorSource, accessorFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(UseGeneratedSignatureNoFixRows))]
+	public Task UseGeneratedSignature_OffersNoFixWhenTheBodyDependsOnTheDeclaredTypes(string cultureName, string _, string source) =>
+		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: useGeneratedSignatureKey);
+
+	[Theory]
+	[CultureMemberData(nameof(FactoryInitializerRows))]
+	public async Task FactoryInitializer_OffersTheFactoryAndRemovingTheInitializer(string cultureName, string _, string source, string useFactorySource, string removeInitializerSource, string fieldName)
+	{
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, useFactorySource, useFactoryKey, $"Initialize '{fieldName}' with 'Create{fieldName}()'");
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removeInitializerSource, removeInitializerKey, $"Remove the initializer of '{fieldName}'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task FactoryInitializer_EditsTheDocumentThatDeclaresTheField(string cultureName)
+	{
+		var source = CreateHost(RegularCaption("MCTSG032"));
+		var fixedSource = CreateHost(fixedRegularCaption);
+		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = null!;\n}}\n";
+		var useFactorySource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n}}\n";
+		var removeInitializerSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryKey, "Initialize 'CaptionProperty' with 'CreateCaptionProperty()'", otherDocuments: [("Field.cs", fieldSource, useFactorySource)]);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, "Remove the initializer of 'CaptionProperty'", otherDocuments: [("Field.cs", fieldSource, removeInitializerSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task FactoryInitializer_FixAll_FixesEveryFieldInEveryDocument(string cultureName)
+	{
+		var source = CreateHost(RegularCaption("MCTSG032"));
+		var fixedSource = CreateHost(fixedRegularCaption);
+		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = null!;\n}}\n";
+		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG032"), "\tpublic static readonly BindableProperty LevelProperty = null!;\n", "public static partial class Other");
+		var useFactoryFieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n}}\n";
+		var useFactoryOtherSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n", "public static partial class Other");
+		var removeFieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
+		var removeOtherSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty;\n", "public static partial class Other");
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, useFactoryFieldSource), ("Other.cs", otherSource, useFactoryOtherSource)]);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, removeFieldSource), ("Other.cs", otherSource, removeOtherSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveInitializerNoFixRows))]
+	public Task RemoveInitializer_IsNotOfferedWhenTheFieldWouldThenFailWithMCTSG034(string cultureName, string _, string source) =>
+		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: removeInitializerKey);
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveInitializerNoFixRows))]
+	public Task UseFactory_IsOfferedEvenWhenTheClassHasAUserStaticConstructor(string cultureName, string _, string source)
+	{
+		var fixedSource = source
+			.Replace("{|MCTSG032:Caption|}", "Caption", StringComparison.Ordinal)
+			.Replace("CaptionProperty = null!", "CaptionProperty = CreateCaptionProperty()", StringComparison.Ordinal);
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryKey, "Initialize 'CaptionProperty' with 'CreateCaptionProperty()'");
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(StaticConstructorRows))]
+	public Task StaticConstructor_InitializesTheFieldWithTheFactory(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryForStaticConstructorKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task StaticConstructor_FixAll_FixesEveryFieldInEveryDocument(string cultureName)
+	{
+		var source = CreateHost(RegularCaption("MCTSG034") + "\n\n\tstatic {|CS8618:Host|}() { }\n");
+		var fixedSource = CreateHost(fixedRegularCaption + "\n\n\tstatic Host() { }\n");
+		var fieldSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty;\n}}\n";
+		var fieldFixedSource = $"{HostHeader}public partial class Host\n{{\n\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n}}\n";
+		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG034"), "\tpublic static readonly BindableProperty LevelProperty;\n\n\tstatic {|CS8618:Other|}() { }\n", "public partial class Other : View");
+		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic Other() { }\n", "public partial class Other : View");
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, useFactoryForStaticConstructorKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(IgnoredSettingRows))]
+	public async Task IgnoredSetting_CanBeRemovedOrMovedToTheDeclaration(string cultureName, string _, string source, string removedSource, string movedSource, string settingName, string memberName)
+	{
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, $"Remove '{settingName}' from the attribute");
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, $"Move '{settingName}' to '{memberName}'");
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(IgnoredSettingNoMoveRows))]
+	public async Task IgnoredSetting_IsOnlyRemovedWhenTheSettingCannotBeCopiedExactly(string cultureName, string _, string source, string removedSource, string settingName)
+	{
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, $"Remove '{settingName}' from the attribute");
+		await VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: moveToDeclarationKey);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task IgnoredSetting_EditsTheAttributeAndTheDocumentThatDeclaresTheMember(string cultureName)
+	{
+		var source = CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"));
+		var removedSource = CreateAttachedHost(FixedAttachedLevel());
+		var fieldSource = $"{HostHeader}public static partial class Host\n{{\n{levelField}}}\n";
+		var movedFieldSource = $"{HostHeader}public static partial class Host\n{{\n\tinternal static readonly BindableProperty LevelProperty;\n}}\n";
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, "Remove 'BindablePropertyAccessibility' from the attribute", otherDocuments: [("Field.cs", fieldSource, fieldSource)]);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, moveToDeclarationKey, "Move 'BindablePropertyAccessibility' to 'LevelProperty'", otherDocuments: [("Field.cs", fieldSource, movedFieldSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task IgnoredSetting_FixAll_FixesEverySettingInEveryDocument(string cultureName)
+	{
+		var source = CreateAttachedHost(AttachedLevel("MCTSG033", ", BindablePropertyAccessibility = AccessModifier.Internal"));
+		var removedSource = CreateAttachedHost(FixedAttachedLevel());
+		var fieldSource = $"{HostHeader}public static partial class Host\n{{\n{levelField}}}\n";
+		var movedFieldSource = $"{HostHeader}public static partial class Host\n{{\n\tinternal static readonly BindableProperty LevelProperty;\n}}\n";
+		var otherSource = CreateAttachedHost("[{|MCTSG033:AttachedBindableProperty<int>(\"Index\", BindablePropertyXmlDocumentation = \"/// <summary>The index.</summary>\")|}]", "\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
+		var removedOtherSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
+		var movedOtherSource = CreateAttachedHost("[AttachedBindableProperty<int>(\"Index\")]", "\t/// <summary>The index.</summary>\n\tpublic static readonly BindableProperty IndexProperty;\n", "public static partial class Other");
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, fieldSource), ("Other.cs", otherSource, removedOtherSource)]);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, moveToDeclarationKey, expectedTitle: null, otherDocuments: [("Field.cs", fieldSource, movedFieldSource), ("Other.cs", otherSource, movedOtherSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	// The two edits share a comma, so the batch fixer keeps one and a second iteration applies the other.
+	public async Task IgnoredSetting_FixAll_FixesTwoSettingsOfOneAttribute(string cultureName)
+	{
+		var attributeArguments = ", BindablePropertyAccessibility = AccessModifier.Internal, BindablePropertyXmlDocumentation = \"/// <summary>The level.</summary>\"";
+		var source = CreateAttachedHost($"[{{|MCTSG033:{{|MCTSG033:AttachedBindableProperty<int>(\"Level\"{attributeArguments})|}}|}}]", levelField);
+		var removedSource = CreateAttachedHost(FixedAttachedLevel(), levelField);
+		var movedSource = CreateAttachedHost(FixedAttachedLevel(), "\t/// <summary>The level.</summary>\n\tinternal static readonly BindableProperty LevelProperty;\n");
+
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, removedSource, removeSettingKey, expectedTitle: null, numberOfFixAllIterations: 2);
+		await VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, movedSource, moveToDeclarationKey, expectedTitle: null, numberOfFixAllIterations: 2);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(ReservedFactoryRows))]
+	public Task ReservedFactory_RemovesTheMember(string cultureName, string _, string source, string fixedSource, string memberName) =>
+		VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, $"Remove '{memberName}'");
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task ReservedFactory_EditsTheDocumentThatDeclaresTheMember(string cultureName)
+	{
+		var source = CreateHost(initializedCaptionField + RegularCaption("MCTSG041"));
+		var fixedSource = CreateHost(initializedCaptionField + fixedRegularCaption);
+		var memberSource = $"{HostHeader}public partial class Host\n{{\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n}}\n";
+		var memberFixedSource = $"{HostHeader}public partial class Host\n{{\n}}\n";
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, "Remove 'CreateCaptionProperty'", otherDocuments: [("Member.cs", memberSource, memberFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task ReservedFactory_FixAll_RemovesEveryMemberInEveryDocument(string cultureName)
+	{
+		var source = CreateHost(initializedCaptionField + RegularCaption("MCTSG041"));
+		var fixedSource = CreateHost(initializedCaptionField + fixedRegularCaption);
+		var memberSource = $"{HostHeader}public partial class Host\n{{\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n}}\n";
+		var memberFixedSource = $"{HostHeader}public partial class Host\n{{\n}}\n";
+		var otherSource = CreateAttachedHost(AttachedLevel("MCTSG041"), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n\n\tstatic BindableProperty CreateLevelProperty() => null!;\n", "public static partial class Other");
+		var otherFixedSource = CreateAttachedHost(FixedAttachedLevel(), "\tpublic static readonly BindableProperty LevelProperty = CreateLevelProperty();\n", "public static partial class Other");
+
+		return VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, removeMemberKey, expectedTitle: null, otherDocuments: [("Member.cs", memberSource, memberFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(ReservedFactoryNoFixRows))]
+	public Task ReservedFactory_OffersNoFixWhenRemovingTheMemberWouldBreakOrChangeTheCode(string cultureName, string _, string source) =>
+		VerifyNoFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, equivalenceKey: removeMemberKey);
+
+	[Theory]
 	[CultureMemberData(nameof(IdeDeclaredMemberRows))]
 	public Task DeclaredMemberFix_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string diagnosticId, string equivalenceKey, string expectedTitle)
 	{
 		Assert.NotEmpty(name);
 		return IdeCodeFixTestHelper.VerifyFixAsync<DeclaredMemberCodeFixProvider>(cultureName, source, fixedSource, diagnosticId, equivalenceKey, expectedTitle: expectedTitle);
 	}
+
+	static string RegularCaption(string diagnosticId) =>
+		$"\t[BindableProperty]\n\tpublic partial string {{|{diagnosticId}:Caption|}} {{ get; set; }}";
+
+	static string CreateAttachedHost(string attribute, string members = "", string declaration = "public static partial class Host") =>
+		$"{HostHeader}{attribute}\n{declaration}\n{{\n{members}}}\n";
+
+	static string AttachedLevel(string diagnosticId, string arguments = "") =>
+		$"[{{|{diagnosticId}:AttachedBindableProperty<int>(\"Level\"{arguments})|}}]";
+
+	static string FixedAttachedLevel(string arguments = "") =>
+		$"[AttachedBindableProperty<int>(\"Level\"{arguments})]";
+
+	static string CreateIdeAttachedHost(string members, string declaration = "public static partial class Host") =>
+		$"{HostHeader}{ideAttachedLevel}\n{declaration}\n{{\n{members}}}\n";
 }

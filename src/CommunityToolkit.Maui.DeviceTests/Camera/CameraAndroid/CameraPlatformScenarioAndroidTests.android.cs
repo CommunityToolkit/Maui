@@ -168,8 +168,6 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 		public bool? WasBoundInOnDetached { get; private set; }
 		public string? SessionCameraDeviceId { get; private set; }
 
-		bool? IsBound() => useCase is UseCase boundUseCase ? Provider?.IsBound(boundUseCase) : null;
-
 		protected override UseCase CreateUseCase(PlatformCameraSession session)
 		{
 			CreateCount++;
@@ -202,5 +200,7 @@ public class CameraPlatformScenarioAndroidTests : CameraAndroidTestBase
 				throw new InvalidOperationException("Test OnDetached failure.");
 			}
 		}
+
+		bool? IsBound() => useCase is UseCase boundUseCase ? Provider?.IsBound(boundUseCase) : null;
 	}
 }

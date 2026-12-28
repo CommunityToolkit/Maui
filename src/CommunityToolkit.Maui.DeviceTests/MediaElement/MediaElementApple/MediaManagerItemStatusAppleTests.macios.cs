@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // These tests pin the obsolete MetadataArtworkUrl, which keeps working
 using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
@@ -17,42 +18,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 {
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
-	static AVAsset VideoAsset() => AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("video", "mp4")));
-
-	static NSError ItemError(string description, string? reason = null)
-	{
-		var userInfo = reason is null
-			? NSDictionary.FromObjectAndKey(new NSString(description), NSError.LocalizedDescriptionKey)
-			: NSDictionary.FromObjectsAndKeys(
-				new NSObject[] { new NSString(description), new NSString(reason) },
-				new NSObject[] { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
-		return new NSError(new NSString("test-domain"), 7, userInfo);
-	}
-
 	const string noTracksToPlayMessage = "The media has no tracks to play.";
-
-	static UIView Overlay(AppleMediaElementHandler handler) => handler.Manager!.NativePlayerViewController!.ContentOverlayView!;
-
-	static async Task WithFakePlayerAsync(AppleMediaManager manager, AppleFakeAVPlayer fake, Func<Task> action)
-	{
-		var player = manager.NativePlayer;
-		manager.NativePlayer = fake;
-		try
-		{
-			await action();
-		}
-		finally
-		{
-			// Dispose needs the real player.
-			manager.NativePlayer = player;
-			fake.AfterNextReplace = fake.AfterPlay = fake.AfterRateSet = null;
-			fake.Pause();
-			fake.ReplaceCurrentItemWithPlayerItem(null);
-			fake.Dispose();
-		}
-	}
 
 	[Fact]
 	public async Task ReadyToPlayStatusOpensTheMediaOnlyOnce()
@@ -150,6 +116,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task HandlerOfAReplacedItemDoesNothing()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		var events = new MediaElementEvents(mediaElement);
@@ -164,8 +131,10 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			// A status that the handler would report, of an item whose token a newer source has cancelled.
 			var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.Failed, ErrorOverride = ItemError("The item failed.") };
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.RunItemStatusHandler(item, replaced.Token));
+			// Act
+			await manager.RunItemStatusHandler(item, replaced.Token);
 
+			// Assert
 			Assert.Empty(events.Failures);
 			Assert.NotEqual(MediaElementState.Failed, mediaElement.CurrentState);
 		});
@@ -218,6 +187,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await WithFakePlayerAsync(manager, fake, async () =>
 			{
 				var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
 
 				await manager.RunItemStatusHandler(item, CancellationToken.None);
 
@@ -252,6 +222,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await WithFakePlayerAsync(manager, fake, async () =>
 			{
 				var item = new AppleFakeAVPlayerItem(VideoAsset()) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
 
 				await manager.RunItemStatusHandler(item, CancellationToken.None);
 
@@ -269,6 +240,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[InlineData("State")]
 	public async Task ReplacingTheItemFromAnEventOfTheOpeningStopsTheRestOfIt(string replacedOn)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.ShouldAutoPlay = true;
@@ -318,8 +290,10 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 						break;
 				}
 
-				await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.RunItemStatusHandler(item, replaced.Token));
+				// Act
+				await manager.RunItemStatusHandler(item, replaced.Token);
 
+				// Assert
 				Assert.Equal(0, fake.PlayCount);
 				Assert.Equal(replacedOn is "Duration" ? 0 : 1, fake.RatesSet.Count);
 				Assert.Equal(replacedOn is "State" ? MediaElementState.Playing : MediaElementState.Opening, mediaElement.CurrentState);
@@ -332,6 +306,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ReplacingTheSourceFromMediaOpenedLeavesNoPosterOfTheReplacedItem()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -343,13 +318,15 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			mediaElement.MediaOpened += OnMediaOpened;
 
+			// Act
 			mediaElement.Source = ResourceSource(AudioResource);
 			await manager.TakeSourceUpdates();
 			await WaitAsync(opened.Task, "MediaOpened was not raised.");
 			await DrainMainQueueAsync();
 
+			// Assert
 			Assert.Null(manager.NativePlayerItem);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Error);
 
 			void OnMediaOpened(object? sender, EventArgs args)
@@ -364,6 +341,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task VideoTrackLoadFailureIsLoggedAndTheMediaStillOpensWithThePresentationSizeAndWithoutPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -379,11 +357,15 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			var item = new AppleFakeAVPlayerItem(asset) { StatusOverride = AVPlayerItemStatus.ReadyToPlay, PresentationSizeOverride = new CoreGraphics.CGSize(320, 180) };
 			var error = ItemError("The tracks cannot be loaded.");
 
+			// Act
 			var opening = manager.RunItemStatusHandler(item, CancellationToken.None);
+			// Assert
 			Assert.Equal(1, asset.TrackLoads);
+			// Act
 			asset.FailTrackLoad(error);
 			await opening;
 
+			// Assert
 			Assert.Equal(1, events.Opened);
 			Assert.Empty(events.Failures);
 			AotSafeAssert.Equal((320, 180), (mediaElement.MediaWidth, mediaElement.MediaHeight));
@@ -391,13 +373,14 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			Assert.Equal("Failed to load the video track; using the presentation size instead.", warning.Message);
 			Assert.Same(error, Assert.IsType<NSErrorException>(warning.Exception).Error);
 			Assert.NotEmpty(item.Asset.Tracks);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
 	}
 
 	[Fact]
 	public async Task ReadyItemWithoutTracksIsReportedAsFailedWithoutAPoster()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.MetadataArtworkUrl = BundleFileUrl("poster", "png");
@@ -411,13 +394,15 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			// iOS 16.4 can make such an item ReadyToPlay, though there is nothing to play.
 			var item = new AppleFakeAVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("trackless", "mp4")))) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
 
+			// Act
 			await manager.RunItemStatusHandler(item, CancellationToken.None);
 
+			// Assert
 			Assert.Empty(item.Asset.Tracks);
 			Assert.Equal(0, events.Opened);
 			Assert.Equal(noTracksToPlayMessage, Assert.Single(events.Failures));
 			Assert.Equal(MediaElementState.Failed, mediaElement.CurrentState);
-			Assert.Empty(Overlay(handler).Subviews);
+			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 			Assert.Contains(Logs.Entries, entry => entry.Level is LogLevel.Error && entry.Message == noTracksToPlayMessage);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Warning);
 		});
@@ -464,6 +449,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			await WithFakePlayerAsync(manager, fake, async () =>
 			{
 				var item = new AppleFakeAVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("trackless", "mp4")))) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
+				manager.NativePlayerItem = item;
 
 				await manager.RunItemStatusHandler(item, CancellationToken.None);
 
@@ -479,6 +465,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ReplacingTheItemWhileItsTracksLoadStopsTheHandlerWithoutAWarning()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		var events = new MediaElementEvents(mediaElement);
@@ -491,12 +478,58 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			var item = new AppleFakeAVPlayerItem(asset) { StatusOverride = AVPlayerItemStatus.ReadyToPlay };
 			using var replaced = new CancellationTokenSource();
 
+			// Act
 			var opening = manager.RunItemStatusHandler(item, replaced.Token);
-			Assert.Equal(1, asset.TrackLoads);
-			replaced.Cancel();
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+			// Assert
+			Assert.Equal(1, asset.TrackLoads);
+
+			// Act
+			replaced.Cancel();
+			await opening;
+
+			// Assert
 			Assert.Equal(0, events.Opened);
+			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Warning or LogLevel.Error);
+		});
+	}
+
+	// The item stays Unknown while remote media loads, so this is where a source that is replaced early usually stops
+	[Theory]
+	[InlineData(AVPlayerItemStatus.Unknown)]
+	[InlineData(AVPlayerItemStatus.ReadyToPlay)]
+	public async Task ReplacingTheItemWhileItIsCheckedForTracksStopsTheHandlerQuietly(AVPlayerItemStatus status)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		var events = new MediaElementEvents(mediaElement);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			using var manager = CreateManager(mediaElement);
+			manager.CreatePlatformView();
+			var asset = new AppleTrackLoadingAsset(NSUrl.FromFilename(BundlePath("video", "mp4"))) { KeepsLoadingValues = true };
+			var item = new AppleFakeAVPlayerItem(asset) { StatusOverride = status, PresentationSizeOverride = new CoreGraphics.CGSize(320, 180) };
+			using var replaced = new CancellationTokenSource();
+
+			// A ready item is only checked once its track load has found no video track
+			asset.CompleteTrackLoad();
+
+			// Act
+			var handlingTask = manager.RunItemStatusHandler(item, replaced.Token);
+
+			// Assert
+			Assert.False(handlingTask.IsCompleted);
+
+			// Act
+			replaced.Cancel();
+			await WaitAsync(handlingTask, "The handler did not stop after the item was replaced.");
+
+			// Assert
+			Assert.Equal(0, events.Opened);
+			Assert.Empty(events.Failures);
+			AotSafeAssert.Equal((0, 0), (mediaElement.MediaWidth, mediaElement.MediaHeight));
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Warning or LogLevel.Error);
 		});
 	}
@@ -504,6 +537,7 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ReplacingTheItemDuringATrackLoadThatEndsAtOnceStopsTheHandlerBeforeTheMediaSize()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		var events = new MediaElementEvents(mediaElement);
@@ -521,8 +555,10 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			asset.CompleteTrackLoad();
 			asset.DuringTrackLoad = replaced.Cancel;
 
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => manager.RunItemStatusHandler(item, replaced.Token));
+			// Act
+			await manager.RunItemStatusHandler(item, replaced.Token);
 
+			// Assert
 			Assert.Equal(1, asset.TrackLoads);
 			Assert.Equal(0, events.Opened);
 			AotSafeAssert.Equal((0, 0), (mediaElement.MediaWidth, mediaElement.MediaHeight));
@@ -732,4 +768,44 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			Assert.Null(manager.NativeCurrentItemErrorObserver);
 		});
 	}
+
+	static AVAsset VideoAsset() => AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("video", "mp4")));
+
+	static NSError ItemError(string description, string? reason = null)
+	{
+		var userInfo = reason is null
+			? NSDictionary.FromObjectAndKey(new NSString(description), NSError.LocalizedDescriptionKey)
+			: NSDictionary.FromObjectsAndKeys(
+				new NSObject[] { new NSString(description), new NSString(reason) },
+				new NSObject[] { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
+		return new NSError(new NSString("test-domain"), 7, userInfo);
+	}
+
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
+
+	static async Task WithFakePlayerAsync(AppleMediaManager manager, AppleFakeAVPlayer fake, Func<Task> action)
+	{
+		var player = manager.NativePlayer;
+		manager.NativePlayer = fake;
+		try
+		{
+			await action();
+		}
+		finally
+		{
+			// Dispose needs the real player.
+			manager.NativePlayer = player;
+			fake.AfterNextReplace = fake.AfterPlay = fake.AfterRateSet = null;
+			fake.Pause();
+			fake.ReplaceCurrentItemWithPlayerItem(null);
+			fake.Dispose();
+		}
+	}
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

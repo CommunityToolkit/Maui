@@ -90,7 +90,7 @@ public abstract partial class MauiWindowHostTestBase
 
 #if MACCATALYST
 			var runnerGeometryAfter = RunnerWindowGeometry.Capture();
-			Assert.True(runnerGeometryBefore == runnerGeometryAfter,
+			Assert.True(runnerGeometryBefore.IsUnchangedIn(runnerGeometryAfter),
 				$"Hosting a window changed the window of the runner from {runnerGeometryBefore} to {runnerGeometryAfter}. AttachAndRun lays out later tests in the runner's window.");
 #endif
 		});

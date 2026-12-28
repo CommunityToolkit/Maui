@@ -14,8 +14,6 @@ public class MediaManagerSpeedAppleTests : AppleMediaElementTestBase
 {
 	const string longAudioResource = "avplayer/long.m4a";
 
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
 	[Fact]
 	public async Task SpeedChangeWhilePlayingSetsTheNativeRate()
 	{
@@ -496,4 +494,6 @@ public class MediaManagerSpeedAppleTests : AppleMediaElementTestBase
 			mediaElement.Pause();
 		});
 	}
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

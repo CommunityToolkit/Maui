@@ -27,24 +27,6 @@ public class DiagnosticMessageTests
 
 		""";
 
-	static string CreateBindableHost(string members, string baseTypes = "View") =>
-		$"{hostHeader}\npublic partial class Host : {baseTypes}\n{{\n{members}\n}}\n";
-
-	static string CreateAttachedHost(string attributes, string declaration = "public partial class Host : View") =>
-		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n}}\n";
-
-	static string CreateAttachedHostWithMembers(string attributes, string members, string declaration = "public static partial class Host") =>
-		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n\t{members}\n}}\n";
-
-	static string CreateDeclaredFieldHost(string members) =>
-		CreateBindableHost($"\t{members}\n\t[BindableProperty]\n\tpublic partial string «Caption» {{ get; set; }}", "BindableObject");
-
-	static string CreateCallbackHost(string argument, string members = "") =>
-		CreateBindableHost($"\t[BindableProperty(«{argument}»)]\n\tpublic partial string Text {{ get; set; }}\n{members}");
-
-	static string CreateAttachedCallbackHost(string argument, string members = "") =>
-		$"{hostHeader}\n[AttachedBindableProperty<int>(\"Count\", «{argument}»)]\npublic static partial class Host\n{{\n{members}\n}}\n";
-
 	const string interfaceWithText = "\npublic interface IHasText\n{\n\tstring Text { get; set; }\n}\n";
 
 	static readonly string overrideSource =
@@ -86,9 +68,6 @@ public class DiagnosticMessageTests
 		}
 		""";
 
-	static string CreateNonBindableObjectHost() =>
-		$"{hostHeader}\npublic partial class MainViewModel\n{{\n\t[BindableProperty]\n\tpublic partial string «Name» {{ get; set; }}\n}}\n";
-
 	public static TheoryData<string, DiagnosticSeverity, string, string> Rules => new()
 	{
 		{ "MCTSG005", DiagnosticSeverity.Error, CreateBindableHost("\t[BindableProperty]\n\tprotected partial string «Text» { get; set; }"), "The [BindableProperty] property 'Text' is protected, which the generator does not support; make it public, internal or protected internal" },
@@ -106,7 +85,8 @@ public class DiagnosticMessageTests
 		{ "MCTSG010", DiagnosticSeverity.Error, CreateCallbackHost("ValidateValueMethodName = \"Not valid(\""), "ValidateValueMethodName names 'Not valid(', but no static method, field or property with that name can be found from 'Host'; correct the name, or add a static method with the signature bool (BindableObject bindable, object value)" },
 		{ "MCTSG010", DiagnosticSeverity.Error, CreateAttachedCallbackHost("DefaultValueCreatorMethodName = \"CreateDefault\""), "DefaultValueCreatorMethodName names 'CreateDefault', but no static method, field or property with that name can be found from 'Host'; correct the name, or add a static method with the signature object (BindableObject bindable)" },
 		{ "MCTSG010", DiagnosticSeverity.Error, CreateCallbackHost("PropertyChangingMethodName = \"Missing\""), "PropertyChangingMethodName names 'Missing', but no static method, field or property with that name can be found from 'Host'; correct the name, or add a static method with the signature void (BindableObject bindable, object oldValue, object newValue)" },
-		{ "MCTSG010", DiagnosticSeverity.Error, "using static Shared.Helpers;\n" + CreateCallbackHost("PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Touch<int>(newValue)\"") + "\npublic static class Helpers\n{\n\tpublic static void Touch<T>(object value) { }\n}\n", $"PropertyChangedMethodName names '(bindable, oldValue, newValue) => Touch<int>(newValue)', but no static method, field or property with that name can be found from 'Host'; correct the name, or add a static method with the signature {changedSignature}" },
+		{ "MCTSG044", DiagnosticSeverity.Error, CreateCallbackHost("PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Missing(newValue)\""), "The code in PropertyChangedMethodName does not compile: CS0103: The name 'Missing' does not exist in the current context; correct the code, or move it to a static method and name that method with nameof" },
+		{ "MCTSG044", DiagnosticSeverity.Error, CreateCallbackHost("PropertyChangedMethodName = \"(bindable, oldValue, newValue) => bindable.ClearValue(\""), "The code in PropertyChangedMethodName does not compile: CS1026: ) expected; correct the code, or move it to a static method and name that method with nameof" },
 		{ "MCTSG039", DiagnosticSeverity.Error, CreateCallbackHost("PropertyChangedMethodName = \"Helpers.OnChanged\"", "\npublic static class Helpers\n{\n\tstatic void OnChanged(BindableObject bindable, object oldValue, object newValue) { }\n}\n"), "PropertyChangedMethodName names 'Helpers.OnChanged', which exists but is not accessible from 'Host'; make it internal or public" },
 		{ "MCTSG011", DiagnosticSeverity.Error, CreateCallbackHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tvoid OnTextChanged(BindableObject bindable, object oldValue, object newValue) { }"), "PropertyChangedMethodName names 'OnTextChanged', which is not static; declare it as a static method of 'Host'" },
 		{ "MCTSG011", DiagnosticSeverity.Error, CreateCallbackHost("PropertyChangedMethodName = nameof(Callbacks.OnChanged)", "\n}\n\npublic class Callbacks\n{\n\tpublic void OnChanged(BindableObject bindable, object oldValue, object newValue) { }"), "PropertyChangedMethodName names 'OnChanged', which is not static; declare it as a static method of 'Callbacks'" },
@@ -166,6 +146,7 @@ public class DiagnosticMessageTests
 	// Each row is the corrected form of a rule's example. It must build with no MCTSG diagnostic.
 	public static TheoryData<string, string> ValidNeighbors => new()
 	{
+		{ "MCTSG044", CreateCallbackHost("PropertyChangedMethodName = \"(bindable, oldValue, newValue) => Refresh(newValue)\"", "\tstatic void Refresh(object value) { }").Replace("«", string.Empty, StringComparison.Ordinal).Replace("»", string.Empty, StringComparison.Ordinal) },
 		{ "MCTSG005", CreateBindableHost("\t[BindableProperty]\n\tprotected internal partial string Text { get; set; }") },
 		{ "MCTSG006", CreateBindableHost("\t[BindableProperty]\n\tpublic partial string Text { get; set; }", "View, IHasText") + interfaceWithText },
 		{ "MCTSG008", CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\")]") },
@@ -287,6 +268,27 @@ public class DiagnosticMessageTests
 		Assert.Equal("The setter of the [BindableProperty] property 'Text' has an accessibility that is not supported; use public, internal, protected internal, protected, private protected or private", message);
 		Assert.Equal(helpLinkPrefix + "mctsg007", descriptor.HelpLinkUri);
 	}
+
+	static string CreateBindableHost(string members, string baseTypes = "View") =>
+		$"{hostHeader}\npublic partial class Host : {baseTypes}\n{{\n{members}\n}}\n";
+
+	static string CreateAttachedHost(string attributes, string declaration = "public partial class Host : View") =>
+		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n}}\n";
+
+	static string CreateAttachedHostWithMembers(string attributes, string members, string declaration = "public static partial class Host") =>
+		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n\t{members}\n}}\n";
+
+	static string CreateDeclaredFieldHost(string members) =>
+		CreateBindableHost($"\t{members}\n\t[BindableProperty]\n\tpublic partial string «Caption» {{ get; set; }}", "BindableObject");
+
+	static string CreateCallbackHost(string argument, string members = "") =>
+		CreateBindableHost($"\t[BindableProperty(«{argument}»)]\n\tpublic partial string Text {{ get; set; }}\n{members}");
+
+	static string CreateAttachedCallbackHost(string argument, string members = "") =>
+		$"{hostHeader}\n[AttachedBindableProperty<int>(\"Count\", «{argument}»)]\npublic static partial class Host\n{{\n{members}\n}}\n";
+
+	static string CreateNonBindableObjectHost() =>
+		$"{hostHeader}\npublic partial class MainViewModel\n{{\n\t[BindableProperty]\n\tpublic partial string «Name» {{ get; set; }}\n}}\n";
 
 	static (string Source, LinePositionSpan Span) ExtractMarkedSpan(string markedSource)
 	{

@@ -164,6 +164,8 @@ public partial class StatusBarBehaviorTests : StatusBarTestBase
 		await AssertionExtensions.WaitForGC(behaviorReference, pageReference, platformViewReference);
 	}
 
+	static ContentPage CreatePage() => new() { Content = new Label { Text = nameof(StatusBarBehaviorTests) } };
+
 	// The page and the behavior live in this method only, so no caller local keeps them alive (the leak test pattern in the README).
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
 	async Task<(WeakReference Behavior, WeakReference Page, WeakReference PlatformView)> HostAndDetachNewBehaviorAsync()
@@ -189,8 +191,6 @@ public partial class StatusBarBehaviorTests : StatusBarTestBase
 
 		return (new WeakReference(behavior), new WeakReference(page), platformViewReference);
 	}
-
-	static ContentPage CreatePage() => new() { Content = new Label { Text = nameof(StatusBarBehaviorTests) } };
 
 	// StatusBarBehavior changes the status bar when its properties change, so build it on the UI thread. On Android that can happen before the
 	// test resets the window, so the window's original state is recorded first (ResetNativeStateAsync puts it back after the test).

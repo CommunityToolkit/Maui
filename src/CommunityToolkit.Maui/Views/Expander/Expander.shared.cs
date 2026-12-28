@@ -59,9 +59,6 @@ public partial class Expander : ContentView, IExpander
 	// comes from a rebind, such as a recycled list item
 	object? bindingContextSeenByOnBindingContextChanged;
 
-	// Read by unit tests: a list's rows resize on a platform view that the tests don't have
-	internal int ItemsViewResizeCount { get; private set; }
-
 	/// <summary>
 	/// Initialize a new instance of <see cref="Expander"/>.
 	/// </summary>
@@ -169,10 +166,35 @@ public partial class Expander : ContentView, IExpander
 	/// </remarks>
 	public Action<TappedEventArgs>? HandleHeaderTapped { get; set; }
 
+	// Read by unit tests: a list's rows resize on a platform view that the tests don't have
+	internal int ItemsViewResizeCount { get; private set; }
+
 	internal TapGestureRecognizer HeaderTapGestureRecognizer { get; } = new();
 
 	// A header that a tap cannot toggle cannot be toggled from the keyboard or by assistive technology either.
 	internal bool IsHeaderActivatable => Header is View { IsVisible: true, IsEnabled: true, InputTransparent: false };
+
+	internal ExpanderLayout ContentGrid => (ExpanderLayout)base.Content;
+
+	void IExpander.ExpandedChanged(bool isExpanded)
+	{
+		if (ExpansionController is IExpansionController controller && Content is View content && CanAnimateTheChange())
+		{
+			AnimateTheChange(controller, content, isExpanded);
+		}
+		else
+		{
+			ShowExpansionStateAtOnce();
+		}
+
+		// As in v17, inside the IsExpanded setter, so that their exceptions reach the code that set IsExpanded
+		if (Command?.CanExecute(CommandParameter) is true)
+		{
+			Command.Execute(CommandParameter);
+		}
+
+		expandedChangedEventManager.HandleEvent(this, new ExpandedChangedEventArgs(isExpanded), nameof(ExpandedChanged));
+	}
 
 	internal void HandleHeaderTap(TappedEventArgs tappedEventArgs)
 	{
@@ -201,8 +223,6 @@ public partial class Expander : ContentView, IExpander
 			ShowExpansionStateAtOnce();
 		}
 	}
-
-	internal ExpanderLayout ContentGrid => (ExpanderLayout)base.Content;
 
 	// Validation only: BindableObject stores newValue after this callback. Setting Direction here as well would store it as a local
 	// value, which outranks Bindings, Styles and DynamicResources, so they could change Direction only once.
@@ -336,26 +356,6 @@ public partial class Expander : ContentView, IExpander
 	partial void OnHeaderChanged(View? oldHeader, View? newHeader);
 
 	partial void UpdateHeaderAccessibility();
-
-	void IExpander.ExpandedChanged(bool isExpanded)
-	{
-		if (ExpansionController is IExpansionController controller && Content is View content && CanAnimateTheChange())
-		{
-			AnimateTheChange(controller, content, isExpanded);
-		}
-		else
-		{
-			ShowExpansionStateAtOnce();
-		}
-
-		// As in v17, inside the IsExpanded setter, so that their exceptions reach the code that set IsExpanded
-		if (Command?.CanExecute(CommandParameter) is true)
-		{
-			Command.Execute(CommandParameter);
-		}
-
-		expandedChangedEventManager.HandleEvent(this, new ExpandedChangedEventArgs(isExpanded), nameof(ExpandedChanged));
-	}
 
 	// Before its first layout the Expander is not on screen yet, and a recycled list item shows its own state at once instead of animating away the previous item's.
 	// Off the UI thread the change shows at once, as in v17, because a transition changes the layout. Read last: Dispatcher throws where there is none, as in an app's unit tests
