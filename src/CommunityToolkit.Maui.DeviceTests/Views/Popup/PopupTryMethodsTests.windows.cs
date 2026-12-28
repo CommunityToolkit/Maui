@@ -10,6 +10,15 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopupTryMethodsTests
 {
+	public enum PopupRemoval
+	{
+		CloseAsync,
+		OtherCodePopsTheModalPage,
+		ShellPopsThePopupFromAModalNavigationPage,
+		PageOfTheWindowIsReplaced,
+		ShellSwitchesToAnotherShellElement
+	}
+
 	[Fact]
 	public Task TryShowPopupAsyncReturnsTheResultOfTryClosePopupAsync() =>
 		RunInShellAsync(shell => PopupTryMethodsScenarios.TryShowPopupAsyncReturnsTheResultOfTryClosePopupAsync(shell, NoNativeStateToAssertAsync));
@@ -163,15 +172,6 @@ public partial class PopupTryMethodsTests
 		}
 
 		Assert.Empty(objectDisposedExceptions);
-	}
-
-	public enum PopupRemoval
-	{
-		CloseAsync,
-		OtherCodePopsTheModalPage,
-		ShellPopsThePopupFromAModalNavigationPage,
-		PageOfTheWindowIsReplaced,
-		ShellSwitchesToAnotherShellElement
 	}
 
 	// .NET MAUI never disconnects the PopupPage and the Popup of the PageOfTheWindowIsReplaced and ShellSwitchesToAnotherShellElement rows, so only they prove the product disconnects them at Window.Destroying.

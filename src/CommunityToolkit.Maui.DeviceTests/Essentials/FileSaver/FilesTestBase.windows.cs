@@ -25,6 +25,30 @@ public abstract partial class FilesTestBase
 		return process.MainWindowHandle != IntPtr.Zero;
 	}
 
+	protected static int CountOpenDialogs() => OpenDialogs().Count;
+
+	protected static List<IntPtr> OpenDialogs() =>
+		FindTopLevelWindows(static window => IsWindowVisible(window) && ClassName(window) == commonDialogClass);
+
+	// Both picks start in one pass of the UI thread, so the second starts before the first one's dialog is on screen.
+	protected static async Task<(Task<TFirst> First, Task<TSecond> Second)> StartTogetherOnMainThreadAsync<TFirst, TSecond>(Func<Task<TFirst>> startFirst, Func<Task<TSecond>> startSecond)
+	{
+		(Task<TFirst> First, Task<TSecond> Second) operations = default;
+		await InvokeOnMainThreadAsync(() => { operations = (startFirst(), startSecond()); });
+		return operations;
+	}
+
+	// A pick that waits for its turn has no dialog yet, and a pick that another pick's cancel ended has completed.
+	protected static async Task AssertKeepsRunningAsTheOnlyOpenDialogAsync(Task pick, string endedMessage)
+	{
+		// A fixed wait, not AssertEventually: a late close or a second dialog must fail the test too.
+		await Task.Delay(TimeSpan.FromSeconds(2));
+		Assert.False(pick.IsCompleted, endedMessage);
+		Assert.Equal(1, CountOpenDialogs());
+	}
+
+	protected static bool IsWindowOpen(IntPtr window) => IsWindowVisible(window);
+
 	// Hiding the windows makes Process.MainWindowHandle zero, the toolkit's "no window" case. Returns false when Windows still reports a main
 	// window, so that the caller skips instead of letting the toolkit show the real dialog.
 	protected async Task<bool> HideTheAppWindowsAsync()
@@ -50,30 +74,6 @@ public abstract partial class FilesTestBase
 
 		return !ProcessHasMainWindow();
 	}
-
-	protected static int CountOpenDialogs() => OpenDialogs().Count;
-
-	protected static List<IntPtr> OpenDialogs() =>
-		FindTopLevelWindows(static window => IsWindowVisible(window) && ClassName(window) == commonDialogClass);
-
-	// Both picks start in one pass of the UI thread, so the second starts before the first one's dialog is on screen.
-	protected static async Task<(Task<TFirst> First, Task<TSecond> Second)> StartTogetherOnMainThreadAsync<TFirst, TSecond>(Func<Task<TFirst>> startFirst, Func<Task<TSecond>> startSecond)
-	{
-		(Task<TFirst> First, Task<TSecond> Second) operations = default;
-		await InvokeOnMainThreadAsync(() => { operations = (startFirst(), startSecond()); });
-		return operations;
-	}
-
-	// A pick that waits for its turn has no dialog yet, and a pick that another pick's cancel ended has completed.
-	protected static async Task AssertKeepsRunningAsTheOnlyOpenDialogAsync(Task pick, string endedMessage)
-	{
-		// A fixed wait, not AssertEventually: a late close or a second dialog must fail the test too.
-		await Task.Delay(TimeSpan.FromSeconds(2));
-		Assert.False(pick.IsCompleted, endedMessage);
-		Assert.Equal(1, CountOpenDialogs());
-	}
-
-	protected static bool IsWindowOpen(IntPtr window) => IsWindowVisible(window);
 
 	// An app's own message box on the app's main window, which is open before the picker starts. Owned windows never become Process.MainWindowHandle,
 	// so the picker still attaches to the app window. The box needs its own STA thread because MessageBoxW runs a modal loop.

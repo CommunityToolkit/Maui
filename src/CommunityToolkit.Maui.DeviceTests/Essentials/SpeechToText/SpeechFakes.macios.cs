@@ -67,6 +67,12 @@ public sealed class SpeechFakeDispatcherTimer(bool isRunning = false) : IDispatc
 {
 	EventHandler? tick;
 
+	public event EventHandler? Tick
+	{
+		add => tick += value;
+		remove => tick -= value;
+	}
+
 	public TimeSpan Interval { get; set; }
 
 	public bool IsRepeating { get; set; } = true;
@@ -78,12 +84,6 @@ public sealed class SpeechFakeDispatcherTimer(bool isRunning = false) : IDispatc
 	public int StopCount { get; private set; }
 
 	public int TickSubscriberCount => tick?.GetInvocationList().Length ?? 0;
-
-	public event EventHandler? Tick
-	{
-		add => tick += value;
-		remove => tick -= value;
-	}
 
 	public void Start()
 	{

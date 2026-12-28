@@ -32,15 +32,6 @@ public static class FilesApplePicker
 		return root is null ? IntPtr.Zero : ObjcMessageSend(root.Handle, Selector.GetHandle("presentedViewController"));
 	}
 
-	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-	static extern IntPtr ObjcMessageSend(IntPtr receiver, IntPtr selector);
-
-	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
-	static extern byte ObjcMessageSendReturningBool(IntPtr receiver, IntPtr selector);
-
-	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "object_getClassName")]
-	static extern IntPtr ObjcGetClassName(IntPtr instance);
-
 	public static Task WaitUntilAnyViewControllerIsPresentedAsync() =>
 		AssertionExtensions.AssertEventuallyAsync(IsAnyViewControllerPresentedWithoutWrapperAsync, timeout: 15000, message: "No view controller was presented.");
 
@@ -139,6 +130,15 @@ public static class FilesApplePicker
 			await picker.DismissViewControllerAsync(false);
 		}
 	}
+
+	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+	static extern IntPtr ObjcMessageSend(IntPtr receiver, IntPtr selector);
+
+	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "objc_msgSend")]
+	static extern byte ObjcMessageSendReturningBool(IntPtr receiver, IntPtr selector);
+
+	[DllImport("/usr/lib/libobjc.dylib", EntryPoint = "object_getClassName")]
+	static extern IntPtr ObjcGetClassName(IntPtr instance);
 
 	static Task DismissAsync(UIDocumentPickerViewController picker) =>
 		MainThread.InvokeOnMainThreadAsync(() => picker.DismissViewControllerAsync(false));

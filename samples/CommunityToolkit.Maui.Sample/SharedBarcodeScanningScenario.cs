@@ -37,17 +37,6 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 	public partial ICommand? FrameInfoCommand { get; set; }
 
 	/// <inheritdoc/>
-	protected override void OnAttached()
-	{
-		lastRateReportTimestamp = null;
-		framesSinceRateReport = 0;
-		Volatile.Write(ref attachment, new object());
-	}
-
-	/// <inheritdoc/>
-	protected override void OnDetached() => Volatile.Write(ref attachment, null);
-
-	/// <inheritdoc/>
 	public override void AnalyzeFrame(CameraFrame frame)
 	{
 		var frameAttachment = Volatile.Read(ref attachment);
@@ -73,6 +62,17 @@ public partial class SharedBarcodeScanningScenario : FrameAnalysisCameraScenario
 			});
 		}
 	}
+
+	/// <inheritdoc/>
+	protected override void OnAttached()
+	{
+		lastRateReportTimestamp = null;
+		framesSinceRateReport = 0;
+		Volatile.Write(ref attachment, new object());
+	}
+
+	/// <inheritdoc/>
+	protected override void OnDetached() => Volatile.Write(ref attachment, null);
 
 	void ReportFrameInfo(CameraFrame frame, object? frameAttachment)
 	{

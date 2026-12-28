@@ -11,255 +11,6 @@ public partial class PopoverTests
 {
 	const double arrowLength = 13;
 
-	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.ViewController?.PresentingViewController is not null;
-
-	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView is UIControl nativeControl
-		? nativeControl.Enabled
-		: throw new InvalidOperationException("The button has no native control to check.");
-
-	static object? GetNativePopover(PopoverPresenter presenter) => presenter.ViewController;
-
-	static double GetNativePopoverOpacity(PopoverPresenter presenter) => presenter.PresentationController?.ContainerView?.Alpha ?? throw new InvalidOperationException("The popover has no container view.");
-
-	static double GetContentOpacity(Popover popover) => ((popover.Handler?.ContainerView ?? popover.Handler?.PlatformView) as UIView)?.Alpha ?? throw new InvalidOperationException("The popover has no native view.");
-
-	static bool IsShown(object nativePopover) => nativePopover is UIViewController { PresentingViewController: not null };
-
-	// On Mac Catalyst the popover is in its own NSPopover window, and UIKit's window conversion doesn't map it into the anchor's window, so only its size is comparable there
-	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
-	{
-		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");
-
-		// Since iOS 13 the view of a popover includes its arrow, and its safe area is the body
-		var bounds = view.ConvertRectToView(view.SafeAreaLayoutGuide.LayoutFrame, null);
-
-		// A body that UIKit can't lay out (a zero preferred size, seen on iOS 15.5) converts to CGRect.Infinite, whose parts are finite doubles
-		return bounds.IsInfinite() || bounds.IsNull() ? Rect.Zero : new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-	}
-
-	static Rect GetAnchorBoundsInWindow(View anchor)
-	{
-		var anchorView = anchor.Handler?.PlatformView as UIView ?? throw new InvalidOperationException("The anchor has no native view.");
-		var bounds = anchorView.ConvertRectToView(anchorView.Bounds, null);
-		return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
-	}
-
-	static Rect GetWindowBounds(View anchor)
-	{
-		var window = GetPlatformWindow(anchor);
-		return new Rect(window.Bounds.X, window.Bounds.Y, window.Bounds.Width, window.Bounds.Height);
-	}
-
-	static UIWindow GetPlatformWindow(VisualElement element) =>
-		(element.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The element is not in a window.");
-
-	static UIViewController? GetViewControllerOf(View anchor)
-	{
-		for (UIResponder? responder = anchor.Handler?.PlatformView as UIView; responder is not null; responder = responder.NextResponder)
-		{
-			if (responder is UIViewController viewController)
-			{
-				return viewController;
-			}
-		}
-
-		return null;
-	}
-
-	// The wrapper retains the coordinator; its last release must come from the main thread, not the finalizer thread (dotnet/macios#27420)
-	static bool IsATransitionRunning(View anchor)
-	{
-		using var coordinator = GetViewControllerOf(anchor)?.GetTransitionCoordinator();
-		return coordinator is not null;
-	}
-
-	// On Mac Catalyst the root view controller is .NET MAUI's WindowViewController around the page, so it is an ancestor of the anchor's view controller
-	static string DescribeRunningTransitions(View anchor) =>
-		$"the anchor's view controller reports {DescribeRunningTransition(GetViewControllerOf(anchor))} and the root view controller reports {DescribeRunningTransition((anchor.Handler?.PlatformView as UIView)?.Window?.RootViewController)}";
-
-	static string DescribeRunningTransition(UIViewController? viewController)
-	{
-		using var coordinator = viewController?.GetTransitionCoordinator();
-		return coordinator is null ? "no transition" : $"the transition 0x{(nint)coordinator.Handle:x}";
-	}
-
-	sealed class PageTransitionRecorder
-	{
-		IUIViewControllerTransitionCoordinator? transitionOfLoaded;
-		bool hasTransitionOfLoadedEnded;
-		string reportWhenLoaded = "Loaded was not raised.";
-		string reportWhenOpened = "Opened was not raised.";
-
-		public bool WasTransitionRunningWhenLoaded { get; private set; }
-
-		public bool WasTransitionRunningWhenOpened { get; private set; }
-
-		public string Report => $"{reportWhenLoaded} {reportWhenOpened}";
-
-		public void RecordLoaded(View anchor)
-		{
-			var transitions = DescribeRunningTransitions(anchor);
-			transitionOfLoaded = GetViewControllerOf(anchor)?.GetTransitionCoordinator();
-			WasTransitionRunningWhenLoaded = transitionOfLoaded is not null;
-
-			// UIKit can call the completion after the transition ends even when it refuses to queue the animation
-			var didUIKitQueueAnimation = transitionOfLoaded?.AnimateAlongsideTransition(static _ => { }, _ => hasTransitionOfLoadedEnded = true) ?? false;
-			reportWhenLoaded = WasTransitionRunningWhenLoaded
-				? $"When Loaded was raised, {transitions}, and UIKit {(didUIKitQueueAnimation ? "queued" : "refused to queue")} an animation alongside the anchor's transition."
-				: $"When Loaded was raised, {transitions}.";
-		}
-
-		public void RecordOpened(View anchor)
-		{
-			WasTransitionRunningWhenOpened = IsATransitionRunning(anchor);
-			var transitions = DescribeRunningTransitions(anchor);
-			reportWhenOpened = WasTransitionRunningWhenLoaded
-				? $"When Opened was raised, {transitions}, and UIKit had {(hasTransitionOfLoadedEnded ? "" : "not ")}reported the end of the anchor's transition of Loaded."
-				: $"When Opened was raised, {transitions}.";
-		}
-
-		// Until this runs, the wrapper keeps the coordinator of Loaded alive, so no later transition reuses its address in the report
-		public void ReleaseTransitionOfLoaded()
-		{
-			transitionOfLoaded?.Dispose();
-			transitionOfLoaded = null;
-		}
-	}
-
-	// The presenter's rule: the safe area of the window, inset by the margins of the presentation controller
-	static Rect GetUsableBoundsInWindow(View anchor, UIPopoverPresentationController presentationController)
-	{
-		var safeArea = GetPlatformWindow(anchor).SafeAreaLayoutGuide.LayoutFrame;
-		var margins = presentationController.PopoverLayoutMargins;
-		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
-	}
-
-	static void AddToMargins(UIPopoverPresentationController presentationController, double left, double right)
-	{
-		var margins = presentationController.PopoverLayoutMargins;
-		presentationController.PopoverLayoutMargins = new UIEdgeInsets(margins.Top, (nfloat)(margins.Left + left), margins.Bottom, (nfloat)(margins.Right + right));
-	}
-
-	static void RepositionAsUIKitDoes(UIPopoverPresentationController presentationController)
-	{
-		// UIKit calls WillRepositionPopover on a rotation or a resize, and changing the margins doesn't, so a test makes the call
-		var popoverDelegate = Assert.IsType<UIPopoverPresentationControllerDelegate>(presentationController.Delegate, exactMatch: false);
-		var targetRect = presentationController.SourceRect;
-		var sourceView = presentationController.SourceView ?? throw new InvalidOperationException("The popover has no source view.");
-		popoverDelegate.WillRepositionPopover(presentationController, ref targetRect, ref sourceView);
-	}
-
-	static async Task ClosePopoverAsync(Popover popover, Task showTask)
-	{
-		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
-		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
-	}
-
-	static Button CreateCenteredAnchor() => new()
-	{
-		Text = "Anchor",
-		WidthRequest = 60,
-		HeightRequest = 40,
-		HorizontalOptions = LayoutOptions.Center,
-		VerticalOptions = LayoutOptions.Center
-	};
-
-	Task RunInPageAsync(ContentPage page, Func<Task> scenario) =>
-		RunInMauiWindowAsync(page, isPagePresentedModally: false, page, async _ =>
-		{
-			await HideTheSoftwareKeyboardAsync(page);
-			await scenario();
-		});
-
-	// An earlier test of the full run can leave the keyboard up, and the popover then correctly keeps out of the area it covers, so the geometry tests would measure a shrunken window
-	static async Task HideTheSoftwareKeyboardAsync(ContentPage page)
-	{
-		if (OperatingSystem.IsMacCatalyst())
-		{
-			return;
-		}
-
-		// On iOS 26.5 the keyboard came back after a popover closed and editing had ended once, so every check ends editing again
-		await AssertionExtensions.AssertEventually(() =>
-		{
-			EndEditingInEveryWindowOfTheScene(page);
-			return !IsTheSoftwareKeyboardShown(page);
-		}, nativeStateTimeout, message: "Ending editing in every window of the scene did not hide the software keyboard.");
-
-		await MakeUIKitForgetTheEarlierKeyboardAsync(GetPlatformWindow(page));
-	}
-
-	// On iOS 26.5 after the other suites, UIKit kept every popover out of the bottom 318 points, with no window, first responder or keyboard on the screen.
-	// UIKit forgets a keyboard only when one is shown and hidden again, and it posts the hiding only after the showing has finished
-	static async Task MakeUIKitForgetTheEarlierKeyboardAsync(UIWindow window)
-	{
-		const double inputViewHeight = 100;
-		var shownSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		var hiddenSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		using var shownObserver = UIKeyboard.Notifications.ObserveDidShow((_, _) => shownSource.TrySetResult());
-		using var hiddenObserver = UIKeyboard.Notifications.ObserveDidHide((_, _) => hiddenSource.TrySetResult());
-		using var inputView = new UIView(new CGRect(0, 0, 0, inputViewHeight));
-		using var textField = new UITextField { InputView = inputView };
-		window.AddSubview(textField);
-
-		try
-		{
-			textField.BecomeFirstResponder();
-			await Task.WhenAny(shownSource.Task, Task.Delay(nativeStateTimeout));
-			textField.ResignFirstResponder();
-			await Task.WhenAny(hiddenSource.Task, Task.Delay(nativeStateTimeout));
-		}
-		finally
-		{
-			textField.RemoveFromSuperview();
-		}
-	}
-
-	// For a popover that UIKit makes smaller than the window allows: what else is on the screen, and what UIKit keeps the popover out of
-	static string DescribeTheScreen(PopoverPresenter presenter)
-	{
-		var windows = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>().SelectMany(scene => scene.Windows).Select(window =>
-			$"{window.GetType().Name} {window.Frame} level {window.WindowLevel} {(window.IsKeyWindow ? "key " : string.Empty)}{(window.Hidden ? "hidden " : string.Empty)}first responder {FindFirstResponder(window)?.GetType().Name ?? "none"}");
-		var containerView = presenter.PresentationController?.ContainerView;
-		return $"UIKit's container is {containerView?.Frame} with safe area {containerView?.SafeAreaInsets} and margins {presenter.PresentationController?.PopoverLayoutMargins}. Windows: {string.Join("; ", windows)}.";
-	}
-
-	static UIView? FindFirstResponder(UIView view) => view.IsFirstResponder ? view : view.Subviews.Select(FindFirstResponder).FirstOrDefault(responder => responder is not null);
-
-	static void EndEditingInEveryWindowOfTheScene(ContentPage page)
-	{
-		var window = GetPlatformWindow(page);
-		foreach (var sceneWindow in window.WindowScene?.Windows ?? [window])
-		{
-			sceneWindow.EndEditing(true);
-		}
-	}
-
-	// Reads no keyboard layout guide: the first read creates the guide of the window, and the popover must be the one that creates it
-	static async Task WaitUntilUIKitShowsTheDockedInputViewAsync(ContentPage page, UITextField textField, Func<CGRect> getKeyboardFrameReportedByUIKit)
-	{
-		try
-		{
-			await AssertionExtensions.AssertEventually(() => textField.InputView?.Window is not null && getKeyboardFrameReportedByUIKit().Height > 0, nativeStateTimeout);
-		}
-		catch (XunitException)
-		{
-			var keyboardFrame = getKeyboardFrameReportedByUIKit();
-			throw new XunitException($"The docked input view did not show: the text field {(textField.IsFirstResponder ? "is" : "is not")} the first responder, the input view {(textField.InputView?.Window is null ? "is not" : "is")} in a window, and UIKit's last keyboard frame is {keyboardFrame}.");
-		}
-	}
-
-	static bool IsTheSoftwareKeyboardShown(ContentPage page)
-	{
-		var window = GetPlatformWindow(page);
-		var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
-		// Each test's window is new, so the keyboard layout guide is created here and has a frame only after a layout pass
-		var keyboardLayoutGuide = rootView.KeyboardLayoutGuide;
-		rootView.SetNeedsLayout();
-		rootView.LayoutIfNeeded();
-		return keyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
-	}
-
 	[Fact]
 	public Task SourceRectIsLeftUnset() => RunWithAnchorAsync(async (_, anchor) =>
 	{
@@ -688,18 +439,6 @@ public partial class PopoverTests
 		Assert.True(isShownNarrowerAndTaller, $"The popover is shown at {shownSizeAfterMoving}, not at most {roomRightOfAnchorAfterMoving} wide and taller than the {heightAtTheUsableWidth} measured at the usable width {usableBounds.Width}.");
 	});
 
-	// Mac Catalyst shows the popover in its own NSPopover window, whose frame UIKit doesn't map, so there the size handed to AppKit is read
-	static Size GetShownSize(PopoverPresenter presenter)
-	{
-		if (!OperatingSystem.IsMacCatalyst())
-		{
-			return GetNativePopoverBoundsInWindow(presenter).Size;
-		}
-
-		var preferredContentSize = presenter.ViewController?.PreferredContentSize ?? CGSize.Empty;
-		return new Size(preferredContentSize.Width, preferredContentSize.Height);
-	}
-
 	[Fact]
 	public Task APopoverShownWhileTheKeyboardIsUpOpensAboveTheAnchorWhenOnlyThatSideFits()
 	{
@@ -791,9 +530,6 @@ public partial class PopoverTests
 		Assert.True(bodyBounds.Height > heightBeforeGrowing + 1, $"The popover {bodyBounds} did not grow.");
 		Assert.True(bodyBounds.Bottom <= usableBounds.Bottom + 1, $"The popover {bodyBounds} goes below the usable area {usableBounds}.");
 	});
-
-	static void StartNativeDismissal(PopoverPresenter presenter) =>
-		(presenter.ViewController ?? throw new InvalidOperationException("The native popover is not shown.")).DismissViewController(true, null);
 
 	[Fact]
 	public Task DismissingThePopoverNativelyCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
@@ -978,6 +714,220 @@ public partial class PopoverTests
 		await ClosePopoverAsync(popover, showTask);
 	});
 
+	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.ViewController?.PresentingViewController is not null;
+
+	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView is UIControl nativeControl
+		? nativeControl.Enabled
+		: throw new InvalidOperationException("The button has no native control to check.");
+
+	static object? GetNativePopover(PopoverPresenter presenter) => presenter.ViewController;
+
+	static double GetNativePopoverOpacity(PopoverPresenter presenter) => presenter.PresentationController?.ContainerView?.Alpha ?? throw new InvalidOperationException("The popover has no container view.");
+
+	static double GetContentOpacity(Popover popover) => ((popover.Handler?.ContainerView ?? popover.Handler?.PlatformView) as UIView)?.Alpha ?? throw new InvalidOperationException("The popover has no native view.");
+
+	static bool IsShown(object nativePopover) => nativePopover is UIViewController { PresentingViewController: not null };
+
+	// On Mac Catalyst the popover is in its own NSPopover window, and UIKit's window conversion doesn't map it into the anchor's window, so only its size is comparable there
+	static Rect GetNativePopoverBoundsInWindow(PopoverPresenter presenter)
+	{
+		var view = presenter.ViewController?.View ?? throw new InvalidOperationException("The native popover is not shown.");
+
+		// Since iOS 13 the view of a popover includes its arrow, and its safe area is the body
+		var bounds = view.ConvertRectToView(view.SafeAreaLayoutGuide.LayoutFrame, null);
+
+		// A body that UIKit can't lay out (a zero preferred size, seen on iOS 15.5) converts to CGRect.Infinite, whose parts are finite doubles
+		return bounds.IsInfinite() || bounds.IsNull() ? Rect.Zero : new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+	}
+
+	static Rect GetAnchorBoundsInWindow(View anchor)
+	{
+		var anchorView = anchor.Handler?.PlatformView as UIView ?? throw new InvalidOperationException("The anchor has no native view.");
+		var bounds = anchorView.ConvertRectToView(anchorView.Bounds, null);
+		return new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+	}
+
+	static Rect GetWindowBounds(View anchor)
+	{
+		var window = GetPlatformWindow(anchor);
+		return new Rect(window.Bounds.X, window.Bounds.Y, window.Bounds.Width, window.Bounds.Height);
+	}
+
+	static UIWindow GetPlatformWindow(VisualElement element) =>
+		(element.Handler?.PlatformView as UIView)?.Window ?? throw new InvalidOperationException("The element is not in a window.");
+
+	static UIViewController? GetViewControllerOf(View anchor)
+	{
+		for (UIResponder? responder = anchor.Handler?.PlatformView as UIView; responder is not null; responder = responder.NextResponder)
+		{
+			if (responder is UIViewController viewController)
+			{
+				return viewController;
+			}
+		}
+
+		return null;
+	}
+
+	// The wrapper retains the coordinator; its last release must come from the main thread, not the finalizer thread (dotnet/macios#27420)
+	static bool IsATransitionRunning(View anchor)
+	{
+		using var coordinator = GetViewControllerOf(anchor)?.GetTransitionCoordinator();
+		return coordinator is not null;
+	}
+
+	// On Mac Catalyst the root view controller is .NET MAUI's WindowViewController around the page, so it is an ancestor of the anchor's view controller
+	static string DescribeRunningTransitions(View anchor) =>
+		$"the anchor's view controller reports {DescribeRunningTransition(GetViewControllerOf(anchor))} and the root view controller reports {DescribeRunningTransition((anchor.Handler?.PlatformView as UIView)?.Window?.RootViewController)}";
+
+	static string DescribeRunningTransition(UIViewController? viewController)
+	{
+		using var coordinator = viewController?.GetTransitionCoordinator();
+		return coordinator is null ? "no transition" : $"the transition 0x{(nint)coordinator.Handle:x}";
+	}
+
+	// The presenter's rule: the safe area of the window, inset by the margins of the presentation controller
+	static Rect GetUsableBoundsInWindow(View anchor, UIPopoverPresentationController presentationController)
+	{
+		var safeArea = GetPlatformWindow(anchor).SafeAreaLayoutGuide.LayoutFrame;
+		var margins = presentationController.PopoverLayoutMargins;
+		return new Rect(safeArea.X + margins.Left, safeArea.Y + margins.Top, Math.Max(0, safeArea.Width - margins.Left - margins.Right), Math.Max(0, safeArea.Height - margins.Top - margins.Bottom));
+	}
+
+	static void AddToMargins(UIPopoverPresentationController presentationController, double left, double right)
+	{
+		var margins = presentationController.PopoverLayoutMargins;
+		presentationController.PopoverLayoutMargins = new UIEdgeInsets(margins.Top, (nfloat)(margins.Left + left), margins.Bottom, (nfloat)(margins.Right + right));
+	}
+
+	static void RepositionAsUIKitDoes(UIPopoverPresentationController presentationController)
+	{
+		// UIKit calls WillRepositionPopover on a rotation or a resize, and changing the margins doesn't, so a test makes the call
+		var popoverDelegate = Assert.IsType<UIPopoverPresentationControllerDelegate>(presentationController.Delegate, exactMatch: false);
+		var targetRect = presentationController.SourceRect;
+		var sourceView = presentationController.SourceView ?? throw new InvalidOperationException("The popover has no source view.");
+		popoverDelegate.WillRepositionPopover(presentationController, ref targetRect, ref sourceView);
+	}
+
+	static async Task ClosePopoverAsync(Popover popover, Task showTask)
+	{
+		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
+		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
+	}
+
+	static Button CreateCenteredAnchor() => new()
+	{
+		Text = "Anchor",
+		WidthRequest = 60,
+		HeightRequest = 40,
+		HorizontalOptions = LayoutOptions.Center,
+		VerticalOptions = LayoutOptions.Center
+	};
+
+	// An earlier test of the full run can leave the keyboard up, and the popover then correctly keeps out of the area it covers, so the geometry tests would measure a shrunken window
+	static async Task HideTheSoftwareKeyboardAsync(ContentPage page)
+	{
+		if (OperatingSystem.IsMacCatalyst())
+		{
+			return;
+		}
+
+		// On iOS 26.5 the keyboard came back after a popover closed and editing had ended once, so every check ends editing again
+		await AssertionExtensions.AssertEventually(() =>
+		{
+			EndEditingInEveryWindowOfTheScene(page);
+			return !IsTheSoftwareKeyboardShown(page);
+		}, nativeStateTimeout, message: "Ending editing in every window of the scene did not hide the software keyboard.");
+
+		await MakeUIKitForgetTheEarlierKeyboardAsync(GetPlatformWindow(page));
+	}
+
+	// On iOS 26.5 after the other suites, UIKit kept every popover out of the bottom 318 points, with no window, first responder or keyboard on the screen.
+	// UIKit forgets a keyboard only when one is shown and hidden again, and it posts the hiding only after the showing has finished
+	static async Task MakeUIKitForgetTheEarlierKeyboardAsync(UIWindow window)
+	{
+		const double inputViewHeight = 100;
+		var shownSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var hiddenSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var shownObserver = UIKeyboard.Notifications.ObserveDidShow((_, _) => shownSource.TrySetResult());
+		using var hiddenObserver = UIKeyboard.Notifications.ObserveDidHide((_, _) => hiddenSource.TrySetResult());
+		using var inputView = new UIView(new CGRect(0, 0, 0, inputViewHeight));
+		using var textField = new UITextField { InputView = inputView };
+		window.AddSubview(textField);
+
+		try
+		{
+			textField.BecomeFirstResponder();
+			await Task.WhenAny(shownSource.Task, Task.Delay(nativeStateTimeout));
+			textField.ResignFirstResponder();
+			await Task.WhenAny(hiddenSource.Task, Task.Delay(nativeStateTimeout));
+		}
+		finally
+		{
+			textField.RemoveFromSuperview();
+		}
+	}
+
+	// For a popover that UIKit makes smaller than the window allows: what else is on the screen, and what UIKit keeps the popover out of
+	static string DescribeTheScreen(PopoverPresenter presenter)
+	{
+		var windows = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>().SelectMany(scene => scene.Windows).Select(window =>
+			$"{window.GetType().Name} {window.Frame} level {window.WindowLevel} {(window.IsKeyWindow ? "key " : string.Empty)}{(window.Hidden ? "hidden " : string.Empty)}first responder {FindFirstResponder(window)?.GetType().Name ?? "none"}");
+		var containerView = presenter.PresentationController?.ContainerView;
+		return $"UIKit's container is {containerView?.Frame} with safe area {containerView?.SafeAreaInsets} and margins {presenter.PresentationController?.PopoverLayoutMargins}. Windows: {string.Join("; ", windows)}.";
+	}
+
+	static UIView? FindFirstResponder(UIView view) => view.IsFirstResponder ? view : view.Subviews.Select(FindFirstResponder).FirstOrDefault(responder => responder is not null);
+
+	static void EndEditingInEveryWindowOfTheScene(ContentPage page)
+	{
+		var window = GetPlatformWindow(page);
+		foreach (var sceneWindow in window.WindowScene?.Windows ?? [window])
+		{
+			sceneWindow.EndEditing(true);
+		}
+	}
+
+	// Reads no keyboard layout guide: the first read creates the guide of the window, and the popover must be the one that creates it
+	static async Task WaitUntilUIKitShowsTheDockedInputViewAsync(ContentPage page, UITextField textField, Func<CGRect> getKeyboardFrameReportedByUIKit)
+	{
+		try
+		{
+			await AssertionExtensions.AssertEventually(() => textField.InputView?.Window is not null && getKeyboardFrameReportedByUIKit().Height > 0, nativeStateTimeout);
+		}
+		catch (XunitException)
+		{
+			var keyboardFrame = getKeyboardFrameReportedByUIKit();
+			throw new XunitException($"The docked input view did not show: the text field {(textField.IsFirstResponder ? "is" : "is not")} the first responder, the input view {(textField.InputView?.Window is null ? "is not" : "is")} in a window, and UIKit's last keyboard frame is {keyboardFrame}.");
+		}
+	}
+
+	static bool IsTheSoftwareKeyboardShown(ContentPage page)
+	{
+		var window = GetPlatformWindow(page);
+		var rootView = window.RootViewController?.View ?? throw new InvalidOperationException("The window has no root view.");
+		// Each test's window is new, so the keyboard layout guide is created here and has a frame only after a layout pass
+		var keyboardLayoutGuide = rootView.KeyboardLayoutGuide;
+		rootView.SetNeedsLayout();
+		rootView.LayoutIfNeeded();
+		return keyboardLayoutGuide.LayoutFrame.Height > rootView.SafeAreaInsets.Bottom + 1;
+	}
+
+	// Mac Catalyst shows the popover in its own NSPopover window, whose frame UIKit doesn't map, so there the size handed to AppKit is read
+	static Size GetShownSize(PopoverPresenter presenter)
+	{
+		if (!OperatingSystem.IsMacCatalyst())
+		{
+			return GetNativePopoverBoundsInWindow(presenter).Size;
+		}
+
+		var preferredContentSize = presenter.ViewController?.PreferredContentSize ?? CGSize.Empty;
+		return new Size(preferredContentSize.Width, preferredContentSize.Height);
+	}
+
+	static void StartNativeDismissal(PopoverPresenter presenter) =>
+		(presenter.ViewController ?? throw new InvalidOperationException("The native popover is not shown.")).DismissViewController(true, null);
+
 	static bool HasNoBackground(UIView view) => view.BackgroundColor is null || view.BackgroundColor.CGColor.Alpha == 0;
 
 	static (byte Red, byte Green, byte Blue) ReadColor(byte[] pixels, int width, double x, double y)
@@ -989,4 +939,54 @@ public partial class PopoverTests
 	static bool IsRed((byte Red, byte Green, byte Blue) color) => color.Red >= 200 && color.Green <= 60 && color.Blue <= 60;
 
 	static bool IsBlue((byte Red, byte Green, byte Blue) color) => color.Blue >= 200 && color.Red <= 60 && color.Green <= 60;
+
+	Task RunInPageAsync(ContentPage page, Func<Task> scenario) =>
+		RunInMauiWindowAsync(page, isPagePresentedModally: false, page, async _ =>
+		{
+			await HideTheSoftwareKeyboardAsync(page);
+			await scenario();
+		});
+
+	sealed class PageTransitionRecorder
+	{
+		IUIViewControllerTransitionCoordinator? transitionOfLoaded;
+		bool hasTransitionOfLoadedEnded;
+		string reportWhenLoaded = "Loaded was not raised.";
+		string reportWhenOpened = "Opened was not raised.";
+
+		public bool WasTransitionRunningWhenLoaded { get; private set; }
+
+		public bool WasTransitionRunningWhenOpened { get; private set; }
+
+		public string Report => $"{reportWhenLoaded} {reportWhenOpened}";
+
+		public void RecordLoaded(View anchor)
+		{
+			var transitions = DescribeRunningTransitions(anchor);
+			transitionOfLoaded = GetViewControllerOf(anchor)?.GetTransitionCoordinator();
+			WasTransitionRunningWhenLoaded = transitionOfLoaded is not null;
+
+			// UIKit can call the completion after the transition ends even when it refuses to queue the animation
+			var didUIKitQueueAnimation = transitionOfLoaded?.AnimateAlongsideTransition(static _ => { }, _ => hasTransitionOfLoadedEnded = true) ?? false;
+			reportWhenLoaded = WasTransitionRunningWhenLoaded
+				? $"When Loaded was raised, {transitions}, and UIKit {(didUIKitQueueAnimation ? "queued" : "refused to queue")} an animation alongside the anchor's transition."
+				: $"When Loaded was raised, {transitions}.";
+		}
+
+		public void RecordOpened(View anchor)
+		{
+			WasTransitionRunningWhenOpened = IsATransitionRunning(anchor);
+			var transitions = DescribeRunningTransitions(anchor);
+			reportWhenOpened = WasTransitionRunningWhenLoaded
+				? $"When Opened was raised, {transitions}, and UIKit had {(hasTransitionOfLoadedEnded ? "" : "not ")}reported the end of the anchor's transition of Loaded."
+				: $"When Opened was raised, {transitions}.";
+		}
+
+		// Until this runs, the wrapper keeps the coordinator of Loaded alive, so no later transition reuses its address in the report
+		public void ReleaseTransitionOfLoaded()
+		{
+			transitionOfLoaded?.Dispose();
+			transitionOfLoaded = null;
+		}
+	}
 }

@@ -27,6 +27,32 @@ public partial class RangeSlider : View, IRangeSlider
 	bool isReversedRangeTraceStarted;
 
 	/// <summary>
+	/// Occurs after <see cref="LowerValue"/> changed: the user moved a thumb, the app set the property, or the property followed
+	/// <see cref="Minimum"/> because nothing has set it yet.
+	/// </summary>
+	public event EventHandler<ValueChangedEventArgs>? LowerValueChanged;
+
+	/// <summary>
+	/// Occurs after <see cref="UpperValue"/> changed: the user moved a thumb, the app set the property, or the property followed
+	/// <see cref="Maximum"/> because nothing has set it yet.
+	/// </summary>
+	public event EventHandler<ValueChangedEventArgs>? UpperValueChanged;
+
+	/// <summary>
+	/// Occurs once when the user starts to drag a thumb, before the values change. A tap on a thumb or on the track counts as a short drag.
+	/// </summary>
+	public event EventHandler? DragStarted;
+
+	/// <summary>
+	/// Occurs once when the user releases a thumb, after the last change of the values. It also occurs after a tap and when the system cancels the drag.
+	/// </summary>
+	/// <remarks>
+	/// Keyboard and screen reader changes don't raise it, so also handle <see cref="LowerValueChanged"/> and <see cref="UpperValueChanged"/>
+	/// when those users need the same result.
+	/// </remarks>
+	public event EventHandler? DragCompleted;
+
+	/// <summary>
 	/// Gets or sets the lowest value the user can select. The default is 0. This is a bindable property.
 	/// </summary>
 	/// <remarks>
@@ -179,34 +205,6 @@ public partial class RangeSlider : View, IRangeSlider
 	[BindableProperty]
 	public partial ICommand? DragCompletedCommand { get; set; }
 
-	/// <summary>
-	/// Occurs after <see cref="LowerValue"/> changed: the user moved a thumb, the app set the property, or the property followed
-	/// <see cref="Minimum"/> because nothing has set it yet.
-	/// </summary>
-	public event EventHandler<ValueChangedEventArgs>? LowerValueChanged;
-
-	/// <summary>
-	/// Occurs after <see cref="UpperValue"/> changed: the user moved a thumb, the app set the property, or the property followed
-	/// <see cref="Maximum"/> because nothing has set it yet.
-	/// </summary>
-	public event EventHandler<ValueChangedEventArgs>? UpperValueChanged;
-
-	/// <summary>
-	/// Occurs once when the user starts to drag a thumb, before the values change. A tap on a thumb or on the track counts as a short drag.
-	/// </summary>
-	public event EventHandler? DragStarted;
-
-	/// <summary>
-	/// Occurs once when the user releases a thumb, after the last change of the values. It also occurs after a tap and when the system cancels the drag.
-	/// </summary>
-	/// <remarks>
-	/// Keyboard and screen reader changes don't raise it, so also handle <see cref="LowerValueChanged"/> and <see cref="UpperValueChanged"/>
-	/// when those users need the same result.
-	/// </remarks>
-	public event EventHandler? DragCompleted;
-
-	bool IsRangeReversed => Minimum > Maximum;
-
 	// SetValueFromRenderer instead of a local value, so that a OneWay binding or a Style keeps applying its later values
 	double IRangeSlider.LowerValue
 	{
@@ -219,6 +217,8 @@ public partial class RangeSlider : View, IRangeSlider
 		get => UpperValue;
 		set => SetValueFromRenderer(UpperValueProperty, value);
 	}
+
+	bool IsRangeReversed => Minimum > Maximum;
 
 	void IRangeSlider.DragStarted()
 	{

@@ -1674,37 +1674,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 		});
 	}
 
-	// Not inlined, and the steps on the view too: a local or an async state machine of the test would keep the view alive
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static (WeakReference PlatformView, WeakReference MediaElement) ShowViewThatReportsPictureInPicture(PictureInPictureHostActivity hostActivity, PictureInPictureStartRecorder recorder)
-	{
-		var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out _);
-		var mediaElement = CreateMediaElementWithVideo();
-		hostActivity.SetContentView(platformView);
-		platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-		platformView.FullScreenStateChanged += recorder.OnFullScreenStateChanged;
-		return (new WeakReference(platformView), new WeakReference(mediaElement));
-	}
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static bool IsAttachedWithFocus(WeakReference platformViewReference) => platformViewReference.Target is MauiMediaElement { IsAttachedToWindow: true, HasWindowFocus: true };
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static void ClickPictureInPictureButton(WeakReference platformViewReference)
-	{
-		var platformView = platformViewReference.Target as MauiMediaElement ?? throw new InvalidOperationException("The view is gone.");
-		GetPictureInPictureButton(GetPlayerView(platformView)).PerformClick();
-	}
-
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static void DisconnectRemoveAndDispose(WeakReference platformViewReference)
-	{
-		var platformView = platformViewReference.Target as MauiMediaElement ?? throw new InvalidOperationException("The view is gone.");
-		platformView.DisconnectMediaElement();
-		((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
-		platformView.Dispose();
-	}
-
 	// Android refuses aspect ratios outside 1:2.39 to 2.39:1, and throws for them
 	[Theory]
 	[InlineData(1920, 1080, 1778)]
@@ -1764,6 +1733,37 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 	{
 		// Act & Assert
 		await InvokeOnMainThreadAsync(() => Assert.Null(PictureInPictureCoordinator.CreateAspectRatio(mediaWidth, mediaHeight)));
+	}
+
+	// Not inlined, and the steps on the view too: a local or an async state machine of the test would keep the view alive
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static (WeakReference PlatformView, WeakReference MediaElement) ShowViewThatReportsPictureInPicture(PictureInPictureHostActivity hostActivity, PictureInPictureStartRecorder recorder)
+	{
+		var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out _);
+		var mediaElement = CreateMediaElementWithVideo();
+		hostActivity.SetContentView(platformView);
+		platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+		platformView.FullScreenStateChanged += recorder.OnFullScreenStateChanged;
+		return (new WeakReference(platformView), new WeakReference(mediaElement));
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static bool IsAttachedWithFocus(WeakReference platformViewReference) => platformViewReference.Target is MauiMediaElement { IsAttachedToWindow: true, HasWindowFocus: true };
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static void ClickPictureInPictureButton(WeakReference platformViewReference)
+	{
+		var platformView = platformViewReference.Target as MauiMediaElement ?? throw new InvalidOperationException("The view is gone.");
+		GetPictureInPictureButton(GetPlayerView(platformView)).PerformClick();
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static void DisconnectRemoveAndDispose(WeakReference platformViewReference)
+	{
+		var platformView = platformViewReference.Target as MauiMediaElement ?? throw new InvalidOperationException("The view is gone.");
+		platformView.DisconnectMediaElement();
+		((ViewGroup?)platformView.Parent)?.RemoveView(platformView);
+		platformView.Dispose();
 	}
 
 	static MediaElement CreateMediaElementWithVideo()
@@ -1866,85 +1866,6 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			throw new UnreportedPictureInPictureStartException(exception);
 		}
 	}
-
-	Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> runTest) =>
-		RunAgainIfAndroidNeverReportsTheStartAsync(() => InvokeOnMainThreadAsync(async () =>
-		{
-			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
-			var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
-			try
-			{
-				hostActivity.SetContentView(platformView);
-				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
-				await WaitForWindowFocusAsync(platformView);
-				await RunAndDetectUnreportedStartAsync(hostActivity, () => runTest(hostActivity, platformView, playerView));
-			}
-			finally
-			{
-				hostActivity.HandlePause = null;
-				hostActivity.HandlePictureInPictureModeChange = null;
-				platformView.Dispose();
-				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
-			}
-		}));
-
-	// The button was pressed and Android accepted the start, but hasn't reported it. The test makes every later call of Android itself: Android's own
-	// timing plays no part, and every API level goes through the order of calls of each version.
-	async Task WithRequestedPictureInPictureAsync(bool isFullScreen, Func<PictureInPictureRequest, Task> runTest)
-	{
-		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
-		{
-			hostActivity.ShouldOnlyAcceptPictureInPicture = true;
-			var mediaElement = CreateMediaElementWithVideo();
-			mediaElement.ShouldShowPlaybackControls = true;
-			playerView.UseController = true;
-			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
-			var layout = GetLayout(platformView);
-
-			// Not the state of the media element: Android would start picture-in-picture on its own then
-			GetPlayerOf(playerView).PlayWhenReady = true;
-			if (isFullScreen)
-			{
-				GetFullscreenButton(playerView).PerformClick();
-			}
-
-			List<FullScreenStateChangedEventArgs> changes = [];
-			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
-			GetPictureInPictureButton(playerView).PerformClick();
-			await WaitUntilAsync(() => hostActivity.PictureInPictureRequestCount is 1, "The button never asked Android for picture-in-picture.", videoWaitTimeout);
-
-			try
-			{
-				await runTest(new(hostActivity, platformView, playerView, layout, changes));
-			}
-			finally
-			{
-				// Android never paused or stopped the activity, so it doesn't resume it either
-				ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnResume);
-			}
-		});
-	}
-
-	// Through the handler and in an activity that declares picture-in-picture, as in an app
-	Task WithMediaElementInPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MediaElement, Task> runTest) =>
-		RunAgainIfAndroidNeverReportsTheStartAsync(() => InvokeOnMainThreadAsync(async () =>
-		{
-			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), videoWaitTimeout);
-			var mediaElement = CreateMediaElementWithVideo();
-			try
-			{
-				var platformView = mediaElement.ToPlatform(new MauiContext(ApplicationServices, hostActivity));
-				hostActivity.SetContentView(platformView);
-				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
-				await WaitForWindowFocusAsync(platformView);
-				await RunAndDetectUnreportedStartAsync(hostActivity, () => runTest(hostActivity, mediaElement));
-			}
-			finally
-			{
-				mediaElement.Handler?.DisconnectHandler();
-				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
-			}
-		}));
 
 	static void ReportPictureInPictureMode(PictureInPictureHostActivity hostActivity, bool isInPictureInPictureMode) =>
 		hostActivity.OnPictureInPictureModeChanged(isInPictureInPictureMode, hostActivity.Resources?.Configuration ?? throw new InvalidOperationException("Configuration cannot be null"));
@@ -2121,6 +2042,85 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static IntPtr ParentHandle(AView view) =>
 		view.Parent is Java.Lang.Object parent ? parent.Handle : throw new InvalidOperationException("The view has no parent.");
+
+	Task WithPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MauiMediaElement, PlayerView, Task> runTest) =>
+		RunAgainIfAndroidNeverReportsTheStartAsync(() => InvokeOnMainThreadAsync(async () =>
+		{
+			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), waitTimeout);
+			var platformView = CreateMauiMediaElementWithAPlayer(hostActivity, out var playerView);
+			try
+			{
+				hostActivity.SetContentView(platformView);
+				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
+				await WaitForWindowFocusAsync(platformView);
+				await RunAndDetectUnreportedStartAsync(hostActivity, () => runTest(hostActivity, platformView, playerView));
+			}
+			finally
+			{
+				hostActivity.HandlePause = null;
+				hostActivity.HandlePictureInPictureModeChange = null;
+				platformView.Dispose();
+				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
+			}
+		}));
+
+	// The button was pressed and Android accepted the start, but hasn't reported it. The test makes every later call of Android itself: Android's own
+	// timing plays no part, and every API level goes through the order of calls of each version.
+	async Task WithRequestedPictureInPictureAsync(bool isFullScreen, Func<PictureInPictureRequest, Task> runTest)
+	{
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			hostActivity.ShouldOnlyAcceptPictureInPicture = true;
+			var mediaElement = CreateMediaElementWithVideo();
+			mediaElement.ShouldShowPlaybackControls = true;
+			playerView.UseController = true;
+			platformView.ConnectMediaElement(mediaElement, NullLogger.Instance);
+			var layout = GetLayout(platformView);
+
+			// Not the state of the media element: Android would start picture-in-picture on its own then
+			GetPlayerOf(playerView).PlayWhenReady = true;
+			if (isFullScreen)
+			{
+				GetFullscreenButton(playerView).PerformClick();
+			}
+
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
+			GetPictureInPictureButton(playerView).PerformClick();
+			await WaitUntilAsync(() => hostActivity.PictureInPictureRequestCount is 1, "The button never asked Android for picture-in-picture.", videoWaitTimeout);
+
+			try
+			{
+				await runTest(new(hostActivity, platformView, playerView, layout, changes));
+			}
+			finally
+			{
+				// Android never paused or stopped the activity, so it doesn't resume it either
+				ReportLifecycleEvent(hostActivity, Lifecycle.Event.OnResume);
+			}
+		});
+	}
+
+	// Through the handler and in an activity that declares picture-in-picture, as in an app
+	Task WithMediaElementInPictureInPictureHostAsync(Func<PictureInPictureHostActivity, MediaElement, Task> runTest) =>
+		RunAgainIfAndroidNeverReportsTheStartAsync(() => InvokeOnMainThreadAsync(async () =>
+		{
+			var hostActivity = await PictureInPictureHostActivity.StartAsync(GetRunnerActivity(), videoWaitTimeout);
+			var mediaElement = CreateMediaElementWithVideo();
+			try
+			{
+				var platformView = mediaElement.ToPlatform(new MauiContext(ApplicationServices, hostActivity));
+				hostActivity.SetContentView(platformView);
+				await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The picture-in-picture activity never showed the view.");
+				await WaitForWindowFocusAsync(platformView);
+				await RunAndDetectUnreportedStartAsync(hostActivity, () => runTest(hostActivity, mediaElement));
+			}
+			finally
+			{
+				mediaElement.Handler?.DisconnectHandler();
+				await hostActivity.FinishAndWaitAsync(videoWaitTimeout);
+			}
+		}));
 
 	// The layout is the parent of the PlayerView, which moves between the view and the window
 	sealed record PictureInPictureRequest(PictureInPictureHostActivity HostActivity, MauiMediaElement PlatformView, PlayerView PlayerView, AView Layout, List<FullScreenStateChangedEventArgs> Changes);

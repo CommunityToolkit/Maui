@@ -14,6 +14,16 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 {
 	public static TheoryData<string> CultureNames { get; } = ["en-US", "tr-TR", "az-Latn-AZ"];
 
+	public static TheoryData<MediaSource> SourcesWithoutData { get; } =
+	[
+		new UriMediaSource(),
+		new FileMediaSource(),
+		new FileMediaSource { Path = "  " },
+		new ResourceMediaSource(),
+		new ResourceMediaSource { Path = "Assets/" },
+		new StreamMediaSource()
+	];
+
 	[Theory]
 	[MemberData(nameof(CultureNames))]
 	public void BlankMetadataArtworkUrlHasNoArtwork(string cultureName)
@@ -496,16 +506,6 @@ public class MediaElementMetadataArtworkResolverTests : BaseViewTest
 			.And.Contain("\"embed://images/cover.png\" in XAML")
 			.And.Contain("will be removed in the next .NET major release (.NET 12)");
 	}
-
-	public static TheoryData<MediaSource> SourcesWithoutData { get; } =
-	[
-		new UriMediaSource(),
-		new FileMediaSource(),
-		new FileMediaSource { Path = "  " },
-		new ResourceMediaSource(),
-		new ResourceMediaSource { Path = "Assets/" },
-		new StreamMediaSource()
-	];
 
 	[Theory]
 	[MemberData(nameof(SourcesWithoutData), DisableDiscoveryEnumeration = true)]

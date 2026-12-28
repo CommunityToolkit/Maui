@@ -17,6 +17,12 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public abstract partial class TouchBehaviorTestBase
 {
+	// Before API 35 (see ReleaseAccessibilityServiceAsync) set while the instrumentation's UiAutomation is one that these helpers connected
+	// themselves: they asked for it while no accessibility service ran in the process, so the instrumentation created it for them. Only such
+	// a UiAutomation may be destroyed again. One that was already connected belongs to somebody else (a real accessibility service of the
+	// device, or a test that is still using it); the Toast tests release the one they connect at the end of each test (ToastObserver).
+	static bool ownsUiAutomation;
+
 	long touchDownTime;
 	float? animatorScaleToRestore;
 
@@ -56,41 +62,6 @@ public abstract partial class TouchBehaviorTestBase
 			GC.WaitForPendingFinalizers();
 			await Task.Delay(20);
 		}
-	}
-
-	// CI's emulators run with the animator scale at 0: from API 26 MAUI then jumps to the end of every animation, below 26 its ticker stalls.
-	// The scale is switched on for this process only, so a crash cannot leave a shared emulator with animations on.
-	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
-	{
-		string? error = null;
-		await InvokeOnMainThreadAsync(() =>
-		{
-			error = AnimatorDurationScale.TryEnable(out var previous);
-			if (previous is float scale)
-			{
-				animatorScaleToRestore ??= scale;
-			}
-
-			// Before API 33 MAUI's ticker re-reads the animator state only in its energy saver callback.
-			(handler.MauiContext?.Services.GetService(typeof(ITicker)) as IEnergySaverListener)?.OnStatusUpdated(false);
-		});
-
-		Assert.True(error is null, $"The animator duration scale could not be switched on for this process ({error}).");
-
-		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
-		Assert.True(AnimatorDurationScale.IsEnabled, "Animations must be enabled for this process.");
-		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
-	}
-
-	ValueTask PlatformDisposeAsync()
-	{
-		if (animatorScaleToRestore is not float scale)
-		{
-			return ValueTask.CompletedTask;
-		}
-
-		animatorScaleToRestore = null;
-		return new ValueTask(InvokeOnMainThreadAsync(() => AnimatorDurationScale.TrySet(scale)));
 	}
 
 	protected static Aspect GetNativeImageAspect(IPlatformViewHandler handler)
@@ -177,48 +148,6 @@ public abstract partial class TouchBehaviorTestBase
 		return Color.FromRgba(color.R, color.G, color.B, color.A);
 	}
 
-	protected void NativePress(IPlatformViewHandler handler, double x = HostCenter, double y = HostCenter) =>
-		NativePressOn(GetPlatformView(handler), x, y);
-
-	protected void NativePressOn(AView view, double x = HostCenter, double y = HostCenter)
-	{
-		touchDownTime = SystemClock.UptimeMillis();
-		Dispatch(view, MotionEventActions.Down, x, y);
-	}
-
-	protected void NativeMoveOn(AView view, double x, double y) => Dispatch(view, MotionEventActions.Move, x, y);
-
-	protected void NativeReleaseOn(AView view, double x = HostCenter, double y = HostCenter) => Dispatch(view, MotionEventActions.Up, x, y);
-
-	protected void NativeMove(IPlatformViewHandler handler, double x, double y) =>
-		Dispatch(GetPlatformView(handler), MotionEventActions.Move, x, y);
-
-	protected void NativeRelease(IPlatformViewHandler handler, double x = HostCenter, double y = HostCenter) =>
-		Dispatch(GetPlatformView(handler), MotionEventActions.Up, x, y);
-
-	// As for a finger's tap, Android posts the view's own click after the touch, so the click arrives after this returns.
-	protected Task NativeTapAsync(IPlatformViewHandler handler)
-	{
-		NativePress(handler);
-		NativeRelease(handler);
-		return Task.CompletedTask;
-	}
-
-	protected void NativeCancel(IPlatformViewHandler handler) =>
-		Dispatch(GetPlatformView(handler), MotionEventActions.Cancel, HostCenter, HostCenter);
-
-	protected Task NativeHoverEnterAsync(IPlatformViewHandler handler)
-	{
-		DispatchMouseHover(GetPlatformView(handler), MotionEventActions.HoverEnter);
-		return Task.CompletedTask;
-	}
-
-	protected Task NativeHoverExitAsync(IPlatformViewHandler handler)
-	{
-		DispatchMouseHover(GetPlatformView(handler), MotionEventActions.HoverExit);
-		return Task.CompletedTask;
-	}
-
 	// Android delivers a hover as a generic motion event from a pointer source (dispatchGenericMotionEvent → dispatchHoverEvent), never as a
 	// touch event, so the view's touch listener does not see it.
 	protected static bool DispatchMouseHover(AView view, MotionEventActions action)
@@ -231,50 +160,11 @@ public abstract partial class TouchBehaviorTestBase
 		return view.DispatchGenericMotionEvent(motionEvent);
 	}
 
-	// Android never hands a real hover to the touch listener (see DispatchMouseHover), but this is the only way to reach the HoverEnter /
-	// HoverExit arms of the behavior's touch listener, so only the tests that are explicitly about those arms use it.
-	protected bool DispatchHoverToTheTouchListener(AView view, MotionEventActions action) => Dispatch(view, action, HostCenter, HostCenter);
-
-	protected bool Dispatch(AView view, MotionEventActions action, double x, double y)
-	{
-		var density = GetDensity(view);
-		using var motionEvent = MotionEvent.Obtain(touchDownTime, SystemClock.UptimeMillis(), action, (float)(x * density), (float)(y * density), 0)
-			?? throw new InvalidOperationException("MotionEvent.Obtain returned null");
-		return view.DispatchTouchEvent(motionEvent);
-	}
-
 	protected static bool DispatchKey(AView view, Keycode keyCode, KeyEventActions action)
 	{
 		using var keyEvent = new KeyEvent(action, keyCode);
 		return view.DispatchKeyEvent(keyEvent);
 	}
-
-	// Before API 35 (see ReleaseAccessibilityServiceAsync) set while the instrumentation's UiAutomation is one that these helpers connected
-	// themselves: they asked for it while no accessibility service ran in the process, so the instrumentation created it for them. Only such
-	// a UiAutomation may be destroyed again. One that was already connected belongs to somebody else (a real accessibility service of the
-	// device, or a test that is still using it); the Toast tests release the one they connect at the end of each test (ToastObserver).
-	static bool ownsUiAutomation;
-
-	static async Task<UiAutomation> RequireUiAutomationAsync(AccessibilityManager accessibilityManager)
-	{
-		var instrumentation = MauiTestInstrumentation.Current;
-		Skip.If(instrumentation is null, "An accessibility service can only be switched on through the instrumentation's UiAutomation (headless runs).");
-
-		var serviceAlreadyRuns = accessibilityManager.IsEnabled;
-		// Before API 28 the connection callback arrives on the main looper, so connecting on the main thread waits 5 s and fails.
-		var uiAutomation = await Task.Run(() => instrumentation.UiAutomation);
-		Skip.If(uiAutomation is null, "The instrumentation has no UiAutomation, which is the only way to switch an accessibility service on in a test.");
-
-		if (!serviceAlreadyRuns)
-		{
-			ownsUiAutomation = true;
-		}
-
-		return uiAutomation;
-	}
-
-	static AccessibilityManager GetAccessibilityManager(AView view) =>
-		(AccessibilityManager)(view.Context!.GetSystemService(Context.AccessibilityService) ?? throw new InvalidOperationException("No AccessibilityManager."));
 
 	protected static async Task WithTouchExplorationAsync(AView view, Func<Task> body)
 	{
@@ -355,39 +245,6 @@ public abstract partial class TouchBehaviorTestBase
 		await SettleAsync();
 	}
 
-	static bool TryDestroyUiAutomation(MauiTestInstrumentation instrumentation)
-	{
-		try
-		{
-			var uiAutomation = instrumentation.UiAutomation;
-			if (uiAutomation is null)
-			{
-				return false;
-			}
-
-			using var destroy = uiAutomation.Class.GetDeclaredMethod("destroy");
-			destroy?.Invoke(uiAutomation);
-			return destroy is not null;
-		}
-		catch (Java.Lang.Throwable)
-		{
-			return false;
-		}
-	}
-
-	// The native hierarchy is built by the test, so the test controls the parents and the lifetime of the platform view.
-	protected sealed class DirectTouchBehavior : TouchBehavior
-	{
-		public void AttachDirect(VisualElement bindable, AView platformView) => OnAttachedTo(bindable, platformView);
-
-		public void DetachDirect(VisualElement bindable, AView platformView) => OnDetachedFrom(bindable, platformView);
-
-		public void DisposeDirect(bool disposing) => Dispose(disposing);
-
-		/// <summary>Sets the behavior's view without running the effects that <c>Element</c> triggers.</summary>
-		public void SetViewOnly(VisualElement? view) => View = view;
-	}
-
 	protected static (AView Parent, AView Child) CreateDetachedPlatformViews()
 	{
 		var context = MauiProgramDefaults.DefaultContext;
@@ -437,6 +294,125 @@ public abstract partial class TouchBehaviorTestBase
 	protected static object? GetAccessibilityListener(TouchBehavior behavior) =>
 		typeof(TouchBehavior).GetField("accessibilityListener", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(behavior);
 
+	// CI's emulators run with the animator scale at 0: from API 26 MAUI then jumps to the end of every animation, below 26 its ticker stalls.
+	// The scale is switched on for this process only, so a crash cannot leave a shared emulator with animations on.
+	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
+	{
+		string? error = null;
+		await InvokeOnMainThreadAsync(() =>
+		{
+			error = AnimatorDurationScale.TryEnable(out var previous);
+			if (previous is float scale)
+			{
+				animatorScaleToRestore ??= scale;
+			}
+
+			// Before API 33 MAUI's ticker re-reads the animator state only in its energy saver callback.
+			(handler.MauiContext?.Services.GetService(typeof(ITicker)) as IEnergySaverListener)?.OnStatusUpdated(false);
+		});
+
+		Assert.True(error is null, $"The animator duration scale could not be switched on for this process ({error}).");
+
+		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
+		Assert.True(AnimatorDurationScale.IsEnabled, "Animations must be enabled for this process.");
+		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
+	}
+
+	protected void NativePress(IPlatformViewHandler handler, double x = HostCenter, double y = HostCenter) =>
+		NativePressOn(GetPlatformView(handler), x, y);
+
+	protected void NativePressOn(AView view, double x = HostCenter, double y = HostCenter)
+	{
+		touchDownTime = SystemClock.UptimeMillis();
+		Dispatch(view, MotionEventActions.Down, x, y);
+	}
+
+	protected void NativeMoveOn(AView view, double x, double y) => Dispatch(view, MotionEventActions.Move, x, y);
+
+	protected void NativeReleaseOn(AView view, double x = HostCenter, double y = HostCenter) => Dispatch(view, MotionEventActions.Up, x, y);
+
+	protected void NativeMove(IPlatformViewHandler handler, double x, double y) =>
+		Dispatch(GetPlatformView(handler), MotionEventActions.Move, x, y);
+
+	protected void NativeRelease(IPlatformViewHandler handler, double x = HostCenter, double y = HostCenter) =>
+		Dispatch(GetPlatformView(handler), MotionEventActions.Up, x, y);
+
+	// As for a finger's tap, Android posts the view's own click after the touch, so the click arrives after this returns.
+	protected Task NativeTapAsync(IPlatformViewHandler handler)
+	{
+		NativePress(handler);
+		NativeRelease(handler);
+		return Task.CompletedTask;
+	}
+
+	protected void NativeCancel(IPlatformViewHandler handler) =>
+		Dispatch(GetPlatformView(handler), MotionEventActions.Cancel, HostCenter, HostCenter);
+
+	protected Task NativeHoverEnterAsync(IPlatformViewHandler handler)
+	{
+		DispatchMouseHover(GetPlatformView(handler), MotionEventActions.HoverEnter);
+		return Task.CompletedTask;
+	}
+
+	protected Task NativeHoverExitAsync(IPlatformViewHandler handler)
+	{
+		DispatchMouseHover(GetPlatformView(handler), MotionEventActions.HoverExit);
+		return Task.CompletedTask;
+	}
+
+	// Android never hands a real hover to the touch listener (see DispatchMouseHover), but this is the only way to reach the HoverEnter /
+	// HoverExit arms of the behavior's touch listener, so only the tests that are explicitly about those arms use it.
+	protected bool DispatchHoverToTheTouchListener(AView view, MotionEventActions action) => Dispatch(view, action, HostCenter, HostCenter);
+
+	protected bool Dispatch(AView view, MotionEventActions action, double x, double y)
+	{
+		var density = GetDensity(view);
+		using var motionEvent = MotionEvent.Obtain(touchDownTime, SystemClock.UptimeMillis(), action, (float)(x * density), (float)(y * density), 0)
+			?? throw new InvalidOperationException("MotionEvent.Obtain returned null");
+		return view.DispatchTouchEvent(motionEvent);
+	}
+
+	static async Task<UiAutomation> RequireUiAutomationAsync(AccessibilityManager accessibilityManager)
+	{
+		var instrumentation = MauiTestInstrumentation.Current;
+		Skip.If(instrumentation is null, "An accessibility service can only be switched on through the instrumentation's UiAutomation (headless runs).");
+
+		var serviceAlreadyRuns = accessibilityManager.IsEnabled;
+		// Before API 28 the connection callback arrives on the main looper, so connecting on the main thread waits 5 s and fails.
+		var uiAutomation = await Task.Run(() => instrumentation.UiAutomation);
+		Skip.If(uiAutomation is null, "The instrumentation has no UiAutomation, which is the only way to switch an accessibility service on in a test.");
+
+		if (!serviceAlreadyRuns)
+		{
+			ownsUiAutomation = true;
+		}
+
+		return uiAutomation;
+	}
+
+	static AccessibilityManager GetAccessibilityManager(AView view) =>
+		(AccessibilityManager)(view.Context!.GetSystemService(Context.AccessibilityService) ?? throw new InvalidOperationException("No AccessibilityManager."));
+
+	static bool TryDestroyUiAutomation(MauiTestInstrumentation instrumentation)
+	{
+		try
+		{
+			var uiAutomation = instrumentation.UiAutomation;
+			if (uiAutomation is null)
+			{
+				return false;
+			}
+
+			using var destroy = uiAutomation.Class.GetDeclaredMethod("destroy");
+			destroy?.Invoke(uiAutomation);
+			return destroy is not null;
+		}
+		catch (Java.Lang.Throwable)
+		{
+			return false;
+		}
+	}
+
 	static bool RemoveListener(IntPtr manager, string method, string signature, IntPtr listener)
 	{
 		var managerClass = JNIEnv.GetObjectClass(manager);
@@ -450,6 +426,30 @@ public abstract partial class TouchBehaviorTestBase
 		{
 			JNIEnv.DeleteLocalRef(managerClass);
 		}
+	}
+
+	ValueTask PlatformDisposeAsync()
+	{
+		if (animatorScaleToRestore is not float scale)
+		{
+			return ValueTask.CompletedTask;
+		}
+
+		animatorScaleToRestore = null;
+		return new ValueTask(InvokeOnMainThreadAsync(() => AnimatorDurationScale.TrySet(scale)));
+	}
+
+	// The native hierarchy is built by the test, so the test controls the parents and the lifetime of the platform view.
+	protected sealed class DirectTouchBehavior : TouchBehavior
+	{
+		public void AttachDirect(VisualElement bindable, AView platformView) => OnAttachedTo(bindable, platformView);
+
+		public void DetachDirect(VisualElement bindable, AView platformView) => OnDetachedFrom(bindable, platformView);
+
+		public void DisposeDirect(bool disposing) => Dispose(disposing);
+
+		/// <summary>Sets the behavior's view without running the effects that <c>Element</c> triggers.</summary>
+		public void SetViewOnly(VisualElement? view) => View = view;
 	}
 
 	protected sealed class RecordingViewGroup(Context context) : FrameLayout(context)

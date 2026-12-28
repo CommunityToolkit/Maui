@@ -15,8 +15,6 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 {
 	static readonly TimeSpan nearTheEnd = TimeSpan.FromMilliseconds(1700);
 
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
 	[Fact]
 	public async Task PlayStartsNativePlayback()
 	{
@@ -983,4 +981,6 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 			Assert.Equal(1, events.Ended);
 		});
 	}
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

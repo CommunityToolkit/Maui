@@ -19,8 +19,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopoverTests
 {
-	static void StartNativeDismissal(PopoverPresenter presenter) => TouchOutsideOfThePopover(presenter);
-
 	[Fact]
 	public Task TouchingOutsideOfThePopoverCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
 	{
@@ -240,35 +238,6 @@ public partial class PopoverTests
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
 
-	static void AssertBodyAndArrowHaveTheSameColor(PopoverChromeLayout chrome)
-	{
-		var (insideTheArrow, insideTheBody) = ReadColorInsideTheArrowAndTheBody(chrome);
-
-		Assert.InRange(AColor.GetAlphaComponent(insideTheBody), AColor.GetAlphaComponent(insideTheArrow) - 2, AColor.GetAlphaComponent(insideTheArrow) + 2);
-		Assert.Equal(AColor.GetRedComponent(insideTheArrow), AColor.GetRedComponent(insideTheBody));
-		Assert.Equal(AColor.GetGreenComponent(insideTheArrow), AColor.GetGreenComponent(insideTheBody));
-		Assert.Equal(AColor.GetBlueComponent(insideTheArrow), AColor.GetBlueComponent(insideTheBody));
-	}
-
-	static bool IsBodyColorEqualToArrowColor(PopoverChromeLayout chrome)
-	{
-		var (insideTheArrow, insideTheBody) = ReadColorInsideTheArrowAndTheBody(chrome);
-
-		return Math.Abs(AColor.GetAlphaComponent(insideTheBody) - AColor.GetAlphaComponent(insideTheArrow)) <= 2
-			&& AColor.GetRedComponent(insideTheArrow) == AColor.GetRedComponent(insideTheBody)
-			&& AColor.GetGreenComponent(insideTheArrow) == AColor.GetGreenComponent(insideTheBody)
-			&& AColor.GetBlueComponent(insideTheArrow) == AColor.GetBlueComponent(insideTheBody);
-	}
-
-	static (int InsideTheArrow, int InsideTheBody) ReadColorInsideTheArrowAndTheBody(PopoverChromeLayout chrome)
-	{
-		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
-		using var canvas = new ACanvas(bitmap);
-		chrome.Draw(canvas);
-
-		return (bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2), bitmap.GetPixel(chrome.Width / 2, chrome.ArrowLength + (chrome.Height - chrome.ArrowLength) / 2));
-	}
-
 	[Fact]
 	public Task TheArrowOfANarrowPopoverIsNotCutOff() => RunWithAnchorAsync(async (_, anchor) =>
 	{
@@ -288,25 +257,6 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
-
-	// A triangle is half as wide as its base there; a base that is wider than the popover leaves more, because only its sides are cut off
-	static int CountRedPixelsHalfwayUpTheArrow(PopoverChromeLayout chrome)
-	{
-		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
-		using var canvas = new ACanvas(bitmap);
-		chrome.Draw(canvas);
-
-		return Enumerable.Range(0, chrome.Width).Count(x => AColor.GetRedComponent(bitmap.GetPixel(x, chrome.ArrowLength / 2)) > 127);
-	}
-
-	static int ReadColorInsideTheArrow(PopoverChromeLayout chrome)
-	{
-		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
-		using var canvas = new ACanvas(bitmap);
-		chrome.Draw(canvas);
-
-		return bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2);
-	}
 
 	[Fact]
 	public Task BackButtonDismissesThePopoverWhenAllowed() => RunWithAnchorAsync(async (_, anchor) =>
@@ -744,6 +694,56 @@ public partial class PopoverTests
 		});
 	}
 
+	static void StartNativeDismissal(PopoverPresenter presenter) => TouchOutsideOfThePopover(presenter);
+
+	static void AssertBodyAndArrowHaveTheSameColor(PopoverChromeLayout chrome)
+	{
+		var (insideTheArrow, insideTheBody) = ReadColorInsideTheArrowAndTheBody(chrome);
+
+		Assert.InRange(AColor.GetAlphaComponent(insideTheBody), AColor.GetAlphaComponent(insideTheArrow) - 2, AColor.GetAlphaComponent(insideTheArrow) + 2);
+		Assert.Equal(AColor.GetRedComponent(insideTheArrow), AColor.GetRedComponent(insideTheBody));
+		Assert.Equal(AColor.GetGreenComponent(insideTheArrow), AColor.GetGreenComponent(insideTheBody));
+		Assert.Equal(AColor.GetBlueComponent(insideTheArrow), AColor.GetBlueComponent(insideTheBody));
+	}
+
+	static bool IsBodyColorEqualToArrowColor(PopoverChromeLayout chrome)
+	{
+		var (insideTheArrow, insideTheBody) = ReadColorInsideTheArrowAndTheBody(chrome);
+
+		return Math.Abs(AColor.GetAlphaComponent(insideTheBody) - AColor.GetAlphaComponent(insideTheArrow)) <= 2
+			&& AColor.GetRedComponent(insideTheArrow) == AColor.GetRedComponent(insideTheBody)
+			&& AColor.GetGreenComponent(insideTheArrow) == AColor.GetGreenComponent(insideTheBody)
+			&& AColor.GetBlueComponent(insideTheArrow) == AColor.GetBlueComponent(insideTheBody);
+	}
+
+	static (int InsideTheArrow, int InsideTheBody) ReadColorInsideTheArrowAndTheBody(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		return (bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2), bitmap.GetPixel(chrome.Width / 2, chrome.ArrowLength + (chrome.Height - chrome.ArrowLength) / 2));
+	}
+
+	// A triangle is half as wide as its base there; a base that is wider than the popover leaves more, because only its sides are cut off
+	static int CountRedPixelsHalfwayUpTheArrow(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		return Enumerable.Range(0, chrome.Width).Count(x => AColor.GetRedComponent(bitmap.GetPixel(x, chrome.ArrowLength / 2)) > 127);
+	}
+
+	static int ReadColorInsideTheArrow(PopoverChromeLayout chrome)
+	{
+		using var bitmap = ABitmap.CreateBitmap(chrome.Width, chrome.Height, ABitmap.Config.Argb8888!) ?? throw new InvalidOperationException("The bitmap could not be created.");
+		using var canvas = new ACanvas(bitmap);
+		chrome.Draw(canvas);
+
+		return bitmap.GetPixel(chrome.ArrowOffset, chrome.ArrowLength / 2);
+	}
+
 	static bool IsNativePopoverShown(PopoverPresenter presenter) => presenter.NativePopupWindow?.IsShowing is true;
 
 	static bool IsNativeViewEnabled(Button button) => button.Handler?.PlatformView is AView nativeView
@@ -940,17 +940,6 @@ public partial class PopoverTests
 		return firstDrawnPixel < 0 ? null : (firstDrawnPixel + lastDrawnPixel + 1) / 2.0;
 	}
 
-	Task RunWithAnchorBesideABottomEntryAsync(Func<Entry, Button, Task> scenario)
-	{
-		SetupBuilder();
-		var entry = new Entry { Text = "Message", WidthRequest = 200, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
-		// Off the window edge, because the placement points the arrow at the part of the anchor inside the popover's 8 dp window margin
-		var anchor = new Button { Text = "+", WidthRequest = 60, HeightRequest = 40, Margin = new Thickness(0, 0, 16, 0), HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End };
-		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry, anchor } } };
-
-		return RunInPageAsync(page, () => WaitForStepAsync(scenario(entry, anchor), "the test", scenarioTimeout));
-	}
-
 	// The Window of the test host has no handler, so .NET MAUI never raises Loaded for a view added to the page.
 	// In an app, .NET MAUI subscribes to this native attach when the view gets its handler, and raises Loaded from it.
 	static void RunWhenThePlatformViewIsAttached(View view, Action handleAttached)
@@ -973,6 +962,17 @@ public partial class PopoverTests
 			platformView.ViewAttachedToWindow -= OnViewAttachedToWindow;
 			handleAttached();
 		}
+	}
+
+	Task RunWithAnchorBesideABottomEntryAsync(Func<Entry, Button, Task> scenario)
+	{
+		SetupBuilder();
+		var entry = new Entry { Text = "Message", WidthRequest = 200, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+		// Off the window edge, because the placement points the arrow at the part of the anchor inside the popover's 8 dp window margin
+		var anchor = new Button { Text = "+", WidthRequest = 60, HeightRequest = 40, Margin = new Thickness(0, 0, 16, 0), HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End };
+		var page = new ContentPage { Padding = 0, Content = new Grid { Children = { entry, anchor } } };
+
+		return RunInPageAsync(page, () => WaitForStepAsync(scenario(entry, anchor), "the test", scenarioTimeout));
 	}
 
 	// The ContentPage is attached to the activity the way a hosted Shell is, so the anchor has a platform view in a window

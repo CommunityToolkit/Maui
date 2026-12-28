@@ -31,6 +31,16 @@ public partial class MauiMediaElement
 		RefreshPictureInPictureButton();
 	}
 
+	// Compact overlay keeps the window's top-left corner, which is the corner of the screen when picture-in-picture starts from full screen
+	static void MoveWindowToBottomRightCornerOfDisplay(AppWindow appWindow)
+	{
+		var workArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+
+		appWindow.Move(new Windows.Graphics.PointInt32(
+			workArea.X + workArea.Width - appWindow.Size.Width,
+			workArea.Y + workArea.Height - appWindow.Size.Height));
+	}
+
 	void OnLoaded(object sender, RoutedEventArgs e) => RefreshPictureInPictureButton();
 
 	void OnMediaElementPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -208,16 +218,6 @@ public partial class MauiMediaElement
 		}
 
 		windowWithLiftedMinimumSize = null;
-	}
-
-	// Compact overlay keeps the window's top-left corner, which is the corner of the screen when picture-in-picture starts from full screen
-	static void MoveWindowToBottomRightCornerOfDisplay(AppWindow appWindow)
-	{
-		var workArea = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-
-		appWindow.Move(new Windows.Graphics.PointInt32(
-			workArea.X + workArea.Width - appWindow.Size.Width,
-			workArea.Y + workArea.Height - appWindow.Size.Height));
 	}
 
 	void MoveElementOutOfPictureInPicture()

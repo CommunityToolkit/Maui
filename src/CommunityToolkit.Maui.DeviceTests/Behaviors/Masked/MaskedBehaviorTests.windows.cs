@@ -6,10 +6,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class MaskedBehaviorTests
 {
-	static void SetPlatformText(PlatformView platformView, string text) => ((TextBox)platformView).Text = text;
-
-	static string? GetPlatformText(PlatformView platformView) => ((TextBox)platformView).Text;
-
 	// Windows raises TextChanged later, so every step waits for the Entry before it asserts.
 	[Fact]
 	public async Task ACharacterRetypedInTheMiddleOfAFullTextReplacesTheDeletedCharacter()
@@ -42,4 +38,8 @@ public partial class MaskedBehaviorTests
 			Assert.Equal("153 km", GetPlatformText(textBox));
 		});
 	}
+
+	static void SetPlatformText(PlatformView platformView, string text) => ((TextBox)platformView).Text = text;
+
+	static string? GetPlatformText(PlatformView platformView) => ((TextBox)platformView).Text;
 }

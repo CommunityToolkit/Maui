@@ -224,8 +224,6 @@ public partial class GravatarImageSource : StreamImageSource, IStreamImageSource
 		SetBinding(ParentHeightProperty, BindingBase.Create<VisualElement, double>(static p => p.Height, source: parentElement, mode: BindingMode.OneWay));
 	}
 
-	partial void PlatformOnParentSet();
-
 	static string DefaultGravatarName(DefaultImage defaultGravatar) => defaultGravatar switch
 	{
 		DefaultImage.FileNotFound => "404",
@@ -274,6 +272,8 @@ public partial class GravatarImageSource : StreamImageSource, IStreamImageSource
 		gravatarImageSource.GravatarSize = Math.Min(gravatarImageSource.ParentWidth, gravatarImageSource.ParentHeight);
 		await gravatarImageSource.HandleNewUriRequested(gravatarImageSource.Email, gravatarImageSource.Image, CancellationToken.None);
 	}
+
+	partial void PlatformOnParentSet();
 
 	// OnParentSet cannot await.
 	async void RequestButtonPicture()

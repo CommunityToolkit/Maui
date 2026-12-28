@@ -6,8 +6,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public sealed partial class OfflineSpeechToTextTests : SpeechImplementationTestsBase
 {
-	protected override ISpeechToText CreateImplementation() => new OfflineSpeechToTextImplementation();
-
 	protected override bool IsOffline => true;
 
 	// On net the same API resolves to a stub that throws NotSupportedException.
@@ -25,4 +23,6 @@ public sealed partial class OfflineSpeechToTextTests : SpeechImplementationTests
 	// The shared offline file checks the token before it calls the platform, so this holds on every platform.
 	[Fact]
 	public Task StopListenAsyncThrowsWhenTokenIsAlreadyCancelled() => AssertStopListenAsyncThrowsWhenTokenIsAlreadyCancelled();
+
+	protected override ISpeechToText CreateImplementation() => new OfflineSpeechToTextImplementation();
 }

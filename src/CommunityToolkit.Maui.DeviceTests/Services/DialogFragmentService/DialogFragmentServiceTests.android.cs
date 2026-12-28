@@ -578,10 +578,6 @@ public class DialogFragmentServiceTests : FragmentTestBase
 		await AssertionExtensions.WaitForGC(serviceReference, dialogFragmentReference, activityReference, hostReference);
 	}
 
-	readonly record struct SystemBarLayout(bool LayoutNoLimits, bool DrawsSystemBarBackgrounds, int SystemUiLayoutFlags, int StatusBarInset);
-
-	sealed record SpyScenario(SpyActivity Activity, SpyWindow ActivityWindow, SpyInsetsController? ActivityController, ProbeDialogFragment Fragment, SpyWindow DialogWindow, SpyInsetsController? DialogController);
-
 	static Task WithSpyScenarioAsync(int activityStatusBarColor, int? activityAppearance, bool dialogHasInsetsController, Func<SpyScenario, Task> body, int dialogAppearance = 0) =>
 		InvokeOnMainThreadAsync(async () =>
 		{
@@ -684,4 +680,8 @@ public class DialogFragmentServiceTests : FragmentTestBase
 				throw new ArgumentOutOfRangeException(nameof(callback), callback, "Not a callback of IDialogFragmentService.");
 		}
 	}
+
+	readonly record struct SystemBarLayout(bool LayoutNoLimits, bool DrawsSystemBarBackgrounds, int SystemUiLayoutFlags, int StatusBarInset);
+
+	sealed record SpyScenario(SpyActivity Activity, SpyWindow ActivityWindow, SpyInsetsController? ActivityController, ProbeDialogFragment Fragment, SpyWindow DialogWindow, SpyInsetsController? DialogController);
 }

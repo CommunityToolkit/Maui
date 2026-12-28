@@ -10,6 +10,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class AndroidWindowExtensionsTests : StatusBarTestBase
 {
+	// Dialog.Hide() hides the dialog's window on every Android version, but only newer versions (API 36) also report IsShowing = false for it.
+	const string hideDoesNotClearIsShowing = "Dialog.Hide() does not clear Dialog.IsShowing on this Android version, so GetCurrentWindow's IsShowing check cannot be reached with a hidden window here (API 36 can).";
+
 	[Fact]
 	public async Task GetCurrentWindowReturnsTheActivityWindowWhenThereAreNoDialogs()
 	{
@@ -327,6 +330,14 @@ public class AndroidWindowExtensionsTests : StatusBarTestBase
 		Assert.Equal("Window cannot be null", exception.Message);
 	}
 
+	static bool IsSameWindow(AWindow expected, AWindow actual) => JNIEnv.IsSameObject(expected.Handle, actual.Handle);
+
+	static void AssertIsWindow(AWindow expected, AWindow actual) =>
+		Assert.True(IsSameWindow(expected, actual), "GetCurrentWindow returned another window than expected.");
+
+	static void AssertIsActivityWindow(AWindow actual) =>
+		Assert.True(IsSameWindow(AndroidSystemBars.ActivityWindow, actual), "GetCurrentWindow did not return the activity's window.");
+
 	async Task WithDialogsAsync(string[] tags, Func<TestDialogFragment[], Task> action)
 	{
 		var dialogs = new List<TestDialogFragment>();
@@ -353,15 +364,4 @@ public class AndroidWindowExtensionsTests : StatusBarTestBase
 			});
 		}
 	}
-
-	// Dialog.Hide() hides the dialog's window on every Android version, but only newer versions (API 36) also report IsShowing = false for it.
-	const string hideDoesNotClearIsShowing = "Dialog.Hide() does not clear Dialog.IsShowing on this Android version, so GetCurrentWindow's IsShowing check cannot be reached with a hidden window here (API 36 can).";
-
-	static bool IsSameWindow(AWindow expected, AWindow actual) => JNIEnv.IsSameObject(expected.Handle, actual.Handle);
-
-	static void AssertIsWindow(AWindow expected, AWindow actual) =>
-		Assert.True(IsSameWindow(expected, actual), "GetCurrentWindow returned another window than expected.");
-
-	static void AssertIsActivityWindow(AWindow actual) =>
-		Assert.True(IsSameWindow(AndroidSystemBars.ActivityWindow, actual), "GetCurrentWindow did not return the activity's window.");
 }

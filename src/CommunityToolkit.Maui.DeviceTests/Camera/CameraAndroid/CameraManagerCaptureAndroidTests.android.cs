@@ -16,69 +16,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 {
-	// The events of the CameraView are raised on CameraX's executor thread, hence the concurrent queues.
-	sealed class CaptureRecorder
-	{
-		readonly ConcurrentQueue<Stream> captured = new();
-		readonly ConcurrentQueue<string> failures = new();
+	const string subscriberFailureMessage = "The subscriber failed.";
 
-		public CaptureRecorder(CameraView view)
-		{
-			view.MediaCaptured += OnMediaCaptured;
-			view.MediaCaptureFailed += OnMediaCaptureFailed;
-		}
-
-		public IReadOnlyList<Stream> Captured => [.. captured];
-
-		public IReadOnlyList<string> Failures => [.. failures];
-
-		// A capture that failed never raises MediaCaptured, so a failure ends the wait. The message is built after the wait: an interpolated
-		// message argument would be built before it, and would never name a failure.
-		public async Task WaitForCaptureAsync(int count = 1)
-		{
-			await WaitUntilEndedAsync(count);
-			Assert.True(captured.Count >= count, $"The camera did not raise MediaCaptured {count} time(s). Failures: {string.Join("; ", failures)}");
-		}
-
-		public Task WaitUntilEndedAsync(int count = 1) =>
-			AssertionExtensions.AssertEventually(() => captured.Count >= count || !failures.IsEmpty, 40000, 50, $"The camera raised neither MediaCaptured {count} time(s) nor MediaCaptureFailed.");
-
-		public Task WaitForFailureAsync() =>
-			AssertionExtensions.AssertEventually(() => !failures.IsEmpty, 40000, 50, "The camera did not raise MediaCaptureFailed.");
-
-		void OnMediaCaptured(object? sender, MediaCapturedEventArgs e) => captured.Enqueue(e.Media);
-
-		void OnMediaCaptureFailed(object? sender, MediaCaptureFailedEventArgs e) => failures.Enqueue(e.FailureReason);
-	}
-
-	// The tests drive the image callback and the resolution filter of CameraManager directly, the callback with images that Android's
-	// ImageReader produces, so that every branch of the callback runs.
-	static ImageCapture.OnImageCapturedCallback CreateImageCallback(CameraView view)
-	{
-		var type = typeof(CameraManager).GetNestedType("ImageCallBack", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ImageCallBack");
-		return (ImageCapture.OnImageCapturedCallback)Activator.CreateInstance(type, view)!;
-	}
-
-	static IResolutionFilter CreateResolutionFilter(int width, int height)
-	{
-		var type = typeof(CameraManager).GetNestedType("ResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ResolutionFilter");
-		return (IResolutionFilter)Activator.CreateInstance(type, new Android.Util.Size(width, height))!;
-	}
-
-	static IResolutionFilter CreatePreviewResolutionFilter(int width, int height, params Size[] photoSizes)
-	{
-		var type = typeof(CameraManager).GetNestedType("PreviewResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.PreviewResolutionFilter");
-		var view = new CameraView { SelectedCamera = new CameraInfo("Test Camera", "test-camera", CameraPosition.Rear, false, 1, 1, photoSizes, null!) };
-		return (IResolutionFilter)Activator.CreateInstance(type, CreateResolutionFilter(width, height), view)!;
-	}
-
-	static byte[] ReadPlane(AImage image)
-	{
-		var buffer = image.GetPlanes()![0].Buffer!.Duplicate()!;
-		var bytes = new byte[buffer.Remaining()];
-		buffer.Get(bytes);
-		return bytes;
-	}
+	static readonly InvalidOperationException failureHandlerException = new("The failure handler failed.");
 
 	[Fact]
 	public async Task TakePictureRaisesMediaCapturedWithAJpegOfTheNativeCaptureResolution()
@@ -310,29 +250,6 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		Assert.Equal(1, proxy.CloseCount);
 	}
 
-	static async Task<(ImageReader Reader, AImage Image)> CreateImageWithoutPlanesAsync()
-	{
-		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
-		{
-			throw new SkipException("Needs Android 10 (API 29): an android.media.Image without planes (ImageFormat.PRIVATE) is produced by an ImageReader with GPU usage flags, which older versions do not offer (ImageWriter can not fill a PRIVATE image on the emulators).");
-		}
-
-		// A PRIVATE image is filled by a GPU producer, hence the hardware canvas.
-		var reader = ImageReader.NewInstance(64, 64, ImageFormatType.Private, 2, HardwareBuffer.UsageGpuColorOutput | HardwareBuffer.UsageGpuSampledImage);
-		var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		reader.SetOnImageAvailableListener(new ImageAvailableListener(available), new Android.OS.Handler(Android.OS.Looper.MainLooper!));
-		var surface = reader.Surface!;
-		var canvas = surface.LockHardwareCanvas()!;
-		canvas.DrawColor(Android.Graphics.Color.Red);
-		surface.UnlockCanvasAndPost(canvas);
-		await available.Task.WaitAsync(CameraTimeout);
-		var image = reader.AcquireNextImage()!;
-		Assert.Equal(ImageFormatType.Private, (ImageFormatType)image.Format);
-		Assert.Empty(image.GetPlanes() ?? []);
-
-		return (reader, image);
-	}
-
 	[Fact]
 	public async Task ImageCallbackWithAnImageWithoutPlanesRaisesMediaCaptureFailedAndClosesTheImageProxy()
 	{
@@ -350,19 +267,6 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		Assert.Equal("Unable to obtain a buffer for the image plane.", Assert.Single(recorder.Failures));
 		Assert.Empty(recorder.Captured);
 		Assert.Equal(1, proxy.CloseCount);
-	}
-
-	sealed class ImageAvailableListener(TaskCompletionSource available) : Java.Lang.Object, ImageReader.IOnImageAvailableListener
-	{
-		public void OnImageAvailable(ImageReader? imageReader) => available.TrySetResult();
-	}
-
-	static AImage.Plane? InvokeGetFirstPlane(AImage.Plane[]? planes)
-	{
-		// GetFirstPlane is a static local function of OnCaptureSuccess.
-		var type = typeof(CameraManager).GetNestedType("ImageCallBack", BindingFlags.NonPublic)!;
-		var method = type.GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(method => method.Name.Contains("GetFirstPlane", StringComparison.Ordinal));
-		return (AImage.Plane?)method.Invoke(null, [planes]);
 	}
 
 	[Fact]
@@ -433,14 +337,6 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		Assert.Empty(recorder.Failures);
 		Assert.Equal(1, proxy.CloseCount);
 	}
-
-	const string subscriberFailureMessage = "The subscriber failed.";
-
-	static readonly InvalidOperationException failureHandlerException = new("The failure handler failed.");
-
-	static void ThrowingFailureHandler(object? sender, MediaCaptureFailedEventArgs e) => throw failureHandlerException;
-
-	static void ThrowingMediaCapturedSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException(subscriberFailureMessage);
 
 	[Fact]
 	public async Task ImageCallbackReportsAThrowingSubscriberOnceWithoutRethrowingAndClosesTheImageProxy()
@@ -623,10 +519,6 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		Assert.Equal("An unknown error occurred.", Assert.Single(recorder.Failures));
 	}
 
-	static List<(int Width, int Height)> Dimensions(IEnumerable<Android.Util.Size> sizes) => sizes.Select(size => (size.Width, size.Height)).ToList();
-
-	static List<Android.Util.Size> Sizes(params (int Width, int Height)[] sizes) => sizes.Select(size => new Android.Util.Size(size.Width, size.Height)).ToList();
-
 	[Fact]
 	public void ResolutionFilterKeepsTheSizesThatFitAndSortsThemByAreaDescending()
 	{
@@ -785,5 +677,113 @@ public class CameraManagerCaptureAndroidTests : CameraAndroidTestBase
 		// Assert
 		Assert.Same(supported, filtered);
 		AotSafeAssert.SequenceEqual(new[] { (1440, 1080), (1920, 1080) }, Dimensions(filtered));
+	}
+
+	// The tests drive the image callback and the resolution filter of CameraManager directly, the callback with images that Android's
+	// ImageReader produces, so that every branch of the callback runs.
+	static ImageCapture.OnImageCapturedCallback CreateImageCallback(CameraView view)
+	{
+		var type = typeof(CameraManager).GetNestedType("ImageCallBack", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ImageCallBack");
+		return (ImageCapture.OnImageCapturedCallback)Activator.CreateInstance(type, view)!;
+	}
+
+	static IResolutionFilter CreateResolutionFilter(int width, int height)
+	{
+		var type = typeof(CameraManager).GetNestedType("ResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ResolutionFilter");
+		return (IResolutionFilter)Activator.CreateInstance(type, new Android.Util.Size(width, height))!;
+	}
+
+	static IResolutionFilter CreatePreviewResolutionFilter(int width, int height, params Size[] photoSizes)
+	{
+		var type = typeof(CameraManager).GetNestedType("PreviewResolutionFilter", BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.PreviewResolutionFilter");
+		var view = new CameraView { SelectedCamera = new CameraInfo("Test Camera", "test-camera", CameraPosition.Rear, false, 1, 1, photoSizes, null!) };
+		return (IResolutionFilter)Activator.CreateInstance(type, CreateResolutionFilter(width, height), view)!;
+	}
+
+	static byte[] ReadPlane(AImage image)
+	{
+		var buffer = image.GetPlanes()![0].Buffer!.Duplicate()!;
+		var bytes = new byte[buffer.Remaining()];
+		buffer.Get(bytes);
+		return bytes;
+	}
+
+	static async Task<(ImageReader Reader, AImage Image)> CreateImageWithoutPlanesAsync()
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(29))
+		{
+			throw new SkipException("Needs Android 10 (API 29): an android.media.Image without planes (ImageFormat.PRIVATE) is produced by an ImageReader with GPU usage flags, which older versions do not offer (ImageWriter can not fill a PRIVATE image on the emulators).");
+		}
+
+		// A PRIVATE image is filled by a GPU producer, hence the hardware canvas.
+		var reader = ImageReader.NewInstance(64, 64, ImageFormatType.Private, 2, HardwareBuffer.UsageGpuColorOutput | HardwareBuffer.UsageGpuSampledImage);
+		var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		reader.SetOnImageAvailableListener(new ImageAvailableListener(available), new Android.OS.Handler(Android.OS.Looper.MainLooper!));
+		var surface = reader.Surface!;
+		var canvas = surface.LockHardwareCanvas()!;
+		canvas.DrawColor(Android.Graphics.Color.Red);
+		surface.UnlockCanvasAndPost(canvas);
+		await available.Task.WaitAsync(CameraTimeout);
+		var image = reader.AcquireNextImage()!;
+		Assert.Equal(ImageFormatType.Private, (ImageFormatType)image.Format);
+		Assert.Empty(image.GetPlanes() ?? []);
+
+		return (reader, image);
+	}
+
+	static AImage.Plane? InvokeGetFirstPlane(AImage.Plane[]? planes)
+	{
+		// GetFirstPlane is a static local function of OnCaptureSuccess.
+		var type = typeof(CameraManager).GetNestedType("ImageCallBack", BindingFlags.NonPublic)!;
+		var method = type.GetMethods(BindingFlags.NonPublic | BindingFlags.Static).Single(method => method.Name.Contains("GetFirstPlane", StringComparison.Ordinal));
+		return (AImage.Plane?)method.Invoke(null, [planes]);
+	}
+
+	static void ThrowingFailureHandler(object? sender, MediaCaptureFailedEventArgs e) => throw failureHandlerException;
+
+	static void ThrowingMediaCapturedSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException(subscriberFailureMessage);
+
+	static List<(int Width, int Height)> Dimensions(IEnumerable<Android.Util.Size> sizes) => sizes.Select(size => (size.Width, size.Height)).ToList();
+
+	static List<Android.Util.Size> Sizes(params (int Width, int Height)[] sizes) => sizes.Select(size => new Android.Util.Size(size.Width, size.Height)).ToList();
+
+	// The events of the CameraView are raised on CameraX's executor thread, hence the concurrent queues.
+	sealed class CaptureRecorder
+	{
+		readonly ConcurrentQueue<Stream> captured = new();
+		readonly ConcurrentQueue<string> failures = new();
+
+		public CaptureRecorder(CameraView view)
+		{
+			view.MediaCaptured += OnMediaCaptured;
+			view.MediaCaptureFailed += OnMediaCaptureFailed;
+		}
+
+		public IReadOnlyList<Stream> Captured => [.. captured];
+
+		public IReadOnlyList<string> Failures => [.. failures];
+
+		// A capture that failed never raises MediaCaptured, so a failure ends the wait. The message is built after the wait: an interpolated
+		// message argument would be built before it, and would never name a failure.
+		public async Task WaitForCaptureAsync(int count = 1)
+		{
+			await WaitUntilEndedAsync(count);
+			Assert.True(captured.Count >= count, $"The camera did not raise MediaCaptured {count} time(s). Failures: {string.Join("; ", failures)}");
+		}
+
+		public Task WaitUntilEndedAsync(int count = 1) =>
+			AssertionExtensions.AssertEventually(() => captured.Count >= count || !failures.IsEmpty, 40000, 50, $"The camera raised neither MediaCaptured {count} time(s) nor MediaCaptureFailed.");
+
+		public Task WaitForFailureAsync() =>
+			AssertionExtensions.AssertEventually(() => !failures.IsEmpty, 40000, 50, "The camera did not raise MediaCaptureFailed.");
+
+		void OnMediaCaptured(object? sender, MediaCapturedEventArgs e) => captured.Enqueue(e.Media);
+
+		void OnMediaCaptureFailed(object? sender, MediaCaptureFailedEventArgs e) => failures.Enqueue(e.FailureReason);
+	}
+
+	sealed class ImageAvailableListener(TaskCompletionSource available) : Java.Lang.Object, ImageReader.IOnImageAvailableListener
+	{
+		public void OnImageAvailable(ImageReader? imageReader) => available.TrySetResult();
 	}
 }

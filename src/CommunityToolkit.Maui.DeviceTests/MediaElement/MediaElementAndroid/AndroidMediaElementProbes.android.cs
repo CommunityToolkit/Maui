@@ -11,6 +11,15 @@ public sealed class AndroidMediaElementProbeHandler : MediaElementHandler
 {
 	public AndroidMediaManagerProbe? Manager => (AndroidMediaManagerProbe?)MediaManager;
 
+	// Reaches CreatePlatformView again, or for the first time on a handler that has no MauiContext.
+	public MauiMediaElement CreatePlatformViewDirectly() => CreatePlatformView();
+
+	// Reaches the toolkit's DisconnectHandler directly, without MAUI's guard around it.
+	public void DisconnectPlatformView(MauiMediaElement platformView) => DisconnectHandler(platformView);
+
+	// How a test reaches the finalizer path (disposing: false).
+	public void InvokeDispose(bool disposing) => Dispose(disposing);
+
 	protected override MauiMediaElement CreatePlatformView()
 	{
 		// Without a MauiContext the toolkit's own CreatePlatformView reports it
@@ -22,15 +31,6 @@ public sealed class AndroidMediaElementProbeHandler : MediaElementHandler
 
 		return base.CreatePlatformView();
 	}
-
-	// Reaches CreatePlatformView again, or for the first time on a handler that has no MauiContext.
-	public MauiMediaElement CreatePlatformViewDirectly() => CreatePlatformView();
-
-	// Reaches the toolkit's DisconnectHandler directly, without MAUI's guard around it.
-	public void DisconnectPlatformView(MauiMediaElement platformView) => DisconnectHandler(platformView);
-
-	// How a test reaches the finalizer path (disposing: false).
-	public void InvokeDispose(bool disposing) => Dispose(disposing);
 }
 
 public sealed class AndroidMediaManagerProbe(IMauiContext context, IMediaElement mediaElement, IDispatcher dispatcher) : MediaManager(context, mediaElement, dispatcher)
@@ -45,6 +45,11 @@ public sealed class AndroidMediaManagerProbe(IMauiContext context, IMediaElement
 	/// <summary>The update of the artwork of loaded media that started last.</summary>
 	public Task MetadataArtworkUpdateTask { get; private set; } = Task.CompletedTask;
 
+	// A subclass can set Player without CreatePlatformView ever running: the manager then has a player but no PlayerView.
+	public void AttachPlayer(IExoPlayer player) => Player = player;
+
+	public void InvokeDispose(bool disposing) => Dispose(disposing);
+
 	protected override ValueTask PlatformUpdateSource()
 	{
 		SourceUpdateTask = base.PlatformUpdateSource().AsTask();
@@ -56,9 +61,4 @@ public sealed class AndroidMediaManagerProbe(IMauiContext context, IMediaElement
 		MetadataArtworkUpdateTask = base.PlatformUpdateMetadataArtwork().AsTask();
 		return new(MetadataArtworkUpdateTask);
 	}
-
-	// A subclass can set Player without CreatePlatformView ever running: the manager then has a player but no PlayerView.
-	public void AttachPlayer(IExoPlayer player) => Player = player;
-
-	public void InvokeDispose(bool disposing) => Dispose(disposing);
 }

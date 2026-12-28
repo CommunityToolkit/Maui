@@ -126,22 +126,6 @@ public sealed class SpeechCancellingCulture(string name, CancellationTokenSource
 	}
 }
 
-// Tests drop it to prove that the implementation holds its handlers weakly.
-sealed class ShortLivedSpeechSubscriber
-{
-	public void OnStateChanged(object? sender, SpeechToTextStateChangedEventArgs e)
-	{
-	}
-
-	public void OnUpdated(object? sender, SpeechToTextRecognitionResultUpdatedEventArgs e)
-	{
-	}
-
-	public void OnCompleted(object? sender, SpeechToTextRecognitionResultCompletedEventArgs e)
-	{
-	}
-}
-
 // The platform recognizers raise their callbacks from the OS, which a test cannot trigger on demand, so the tests reach the private
 // callback entry points and fields of SpeechToTextImplementation and OfflineSpeechToTextImplementation (which use the same member names)
 // by reflection.
@@ -219,4 +203,19 @@ static class SpeechInternals
 
 	static FieldInfo FindField([DynamicallyAccessedMembers(implementationMembers)] Type type, string name) =>
 		type.GetField(name, instanceMembers) ?? throw new MissingFieldException(type.FullName, name);
+}
+// Tests drop it to prove that the implementation holds its handlers weakly.
+sealed class ShortLivedSpeechSubscriber
+{
+	public void OnStateChanged(object? sender, SpeechToTextStateChangedEventArgs e)
+	{
+	}
+
+	public void OnUpdated(object? sender, SpeechToTextRecognitionResultUpdatedEventArgs e)
+	{
+	}
+
+	public void OnCompleted(object? sender, SpeechToTextRecognitionResultCompletedEventArgs e)
+	{
+	}
 }

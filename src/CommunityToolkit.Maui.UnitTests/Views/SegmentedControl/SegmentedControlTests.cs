@@ -776,6 +776,17 @@ public class SegmentedControlTests : BaseViewTest
 		Assert.Equal("view", exception.ParamName);
 	}
 
+	internal sealed class SelectedIndexViewModel : BindableObject
+	{
+		public static readonly BindableProperty SelectedIndexProperty = BindableProperty.Create(nameof(SelectedIndex), typeof(int), typeof(SelectedIndexViewModel), -1);
+
+		public int SelectedIndex
+		{
+			get => (int)GetValue(SelectedIndexProperty);
+			set => SetValue(SelectedIndexProperty, value);
+		}
+	}
+
 	// ObservableCollection only replaces one item at a time; a Replace notification can also change the number of items
 	sealed class ReplaceableSegments(IEnumerable<string> segments) : ObservableCollection<string>(segments)
 	{
@@ -805,17 +816,6 @@ public class SegmentedControlTests : BaseViewTest
 			}
 
 			OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
-		}
-	}
-
-	internal sealed class SelectedIndexViewModel : BindableObject
-	{
-		public static readonly BindableProperty SelectedIndexProperty = BindableProperty.Create(nameof(SelectedIndex), typeof(int), typeof(SelectedIndexViewModel), -1);
-
-		public int SelectedIndex
-		{
-			get => (int)GetValue(SelectedIndexProperty);
-			set => SetValue(SelectedIndexProperty, value);
 		}
 	}
 }

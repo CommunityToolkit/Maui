@@ -12,6 +12,15 @@ public partial class ValidationBehaviorTests : CommunityToolkitHandlerTestBase
 	static readonly Color validTextColor = Colors.Green;
 	static readonly Color invalidTextColor = Colors.Red;
 
+	public enum ValidatorKind
+	{
+		Text,
+		Numeric,
+		RequiredString,
+		Uri,
+		Multi
+	}
+
 	[Fact]
 	public async Task TextIsValidatedWithoutLeadingAndTrailingWhiteSpaceWhenDecorationFlagsIsTrim()
 	{
@@ -86,8 +95,6 @@ public partial class ValidationBehaviorTests : CommunityToolkitHandlerTestBase
 			await AssertValidationResultAsync(entry, handler, behavior, isValid: false, validStyle, invalidStyle);
 		});
 	}
-
-	static partial void ReplaceSoftwareKeyboard(InputView input);
 
 	// Without DynamicallyAccessedMembers(All) on the validators, the trimmer may remove members that only a run reveals as missing.
 	[Theory]
@@ -191,6 +198,8 @@ public partial class ValidationBehaviorTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	static partial void ReplaceSoftwareKeyboard(InputView input);
+
 	static ValidationBehavior CreateValidator(ValidatorKind kind) => kind switch
 	{
 		ValidatorKind.Text => new TextValidationBehavior { Flags = ValidationFlags.ValidateOnValueChanged, MinimumLength = 3 },
@@ -208,15 +217,6 @@ public partial class ValidationBehaviorTests : CommunityToolkitHandlerTestBase
 		},
 		_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
 	};
-
-	public enum ValidatorKind
-	{
-		Text,
-		Numeric,
-		RequiredString,
-		Uri,
-		Multi
-	}
 
 	static async Task FocusAsync(Entry entry)
 	{

@@ -73,6 +73,16 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		{ "[global::Probe.Markers.Marker]", string.Empty, "Probe.Markers.MarkerAttribute" },
 	};
 
+	// C# attribute lookup ignores a visible type that is not an attribute and binds the suffixed name instead, so the line must be qualified to that attribute.
+	public static TheoryData<string, string, string, string> AttributeLinesWithAVisibleNonAttributeOfTheSameName { get; } = new()
+	{
+		{ """[Category(\"x\")]""", "using System.ComponentModel;", "public sealed class Category { }", "System.ComponentModel.CategoryAttribute" },
+		{ "[Marker]", "using Probe.Markers;", "public sealed class Marker { }", "Probe.Markers.MarkerAttribute" },
+		{ """[Obsolete(\"x\")]""", "using System;", "public sealed class Obsolete { }", "System.ObsoleteAttribute" },
+	};
+
+	public static TheoryData<string> DocumentationOptionNames { get; } = [.. documentationOptions.Select(static option => option.OptionName)];
+
 	[Theory]
 	[CultureMemberData(nameof(AttributeLinesThatNeedFileScopedUsings))]
 	public void AttributeLineNamingTypeFromFileScopedUsing_IsQualifiedAndAppliedToTheGeneratedMember(string cultureName, string attributeLine, string usings, string attributeClassName)
@@ -93,14 +103,6 @@ public class AttachedDocumentationAttributeLineQualificationTests
 			Assert.True(appliedAttributeClassNames.Contains(attributeClassName, StringComparer.Ordinal), $"{rowName}: {generatedMemberName} does not carry {attributeClassName}. Attributes found: {string.Join(", ", appliedAttributeClassNames)}");
 		}
 	}
-
-	// C# attribute lookup ignores a visible type that is not an attribute and binds the suffixed name instead, so the line must be qualified to that attribute.
-	public static TheoryData<string, string, string, string> AttributeLinesWithAVisibleNonAttributeOfTheSameName { get; } = new()
-	{
-		{ """[Category(\"x\")]""", "using System.ComponentModel;", "public sealed class Category { }", "System.ComponentModel.CategoryAttribute" },
-		{ "[Marker]", "using Probe.Markers;", "public sealed class Marker { }", "Probe.Markers.MarkerAttribute" },
-		{ """[Obsolete(\"x\")]""", "using System;", "public sealed class Obsolete { }", "System.ObsoleteAttribute" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(AttributeLinesWithAVisibleNonAttributeOfTheSameName))]
@@ -279,8 +281,6 @@ public class AttachedDocumentationAttributeLineQualificationTests
 		Assert.Equal(1, CountOccurrences(generatedSource, "[global::System.Obsolete("));
 		Assert.DoesNotContain("/// \"x\")]", generatedSource, StringComparison.Ordinal);
 	}
-
-	public static TheoryData<string> DocumentationOptionNames { get; } = [.. documentationOptions.Select(static option => option.OptionName)];
 
 	static string CreateSource(string optionName, string attributeLine, string usings) => $$"""
 		using CommunityToolkit.Maui;

@@ -9,16 +9,16 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 public sealed partial class StreamMediaSource : MediaSource
 {
-	readonly Lock bytesLock = new();
-
-	// The artwork of every media that uses this source is read once: a stream that cannot seek gives its contents only once
-	Task<byte[]>? bytesTask;
-
 	/// <summary>
 	/// Backing store for the <see cref="Stream"/> property.
 	/// </summary>
 	public static readonly BindableProperty StreamProperty
 		= BindableProperty.Create(nameof(Stream), typeof(Stream), typeof(StreamMediaSource), propertyChanged: OnStreamMediaSourceChanged);
+
+	readonly Lock bytesLock = new();
+
+	// The artwork of every media that uses this source is read once: a stream that cannot seek gives its contents only once
+	Task<byte[]>? bytesTask;
 
 	/// <summary>
 	/// Gets or sets the stream to use as a media source.

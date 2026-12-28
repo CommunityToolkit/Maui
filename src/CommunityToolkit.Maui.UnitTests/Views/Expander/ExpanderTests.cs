@@ -334,29 +334,6 @@ public class ExpanderTests : BaseViewTest
 		Assert.Same(behavior, expander.ExpansionController);
 	}
 
-	class MockExpansionController : IExpansionController
-	{
-		public event EventHandler? ExpandContentCalled;
-		public event EventHandler? CollapseContentCalled;
-
-		public int ExpandContentCallCount { get; private set; } = 0;
-		public int CollapseContentCallCount { get; private set; } = 0;
-
-		public async Task ExpandContentAsync(Expander expander, CancellationToken token = default)
-		{
-			ExpandContentCallCount++;
-			ExpandContentCalled?.Invoke(this, EventArgs.Empty);
-			await Task.Yield();
-		}
-
-		public async Task CollapseContentAsync(Expander expander, CancellationToken token = default)
-		{
-			CollapseContentCallCount++;
-			CollapseContentCalled?.Invoke(this, EventArgs.Empty);
-			await Task.Yield();
-		}
-	}
-
 	[Fact]
 	public void SetIsExpandedFromHeaderTapsTheHeaderOnlyWhenTheStateChanges()
 	{
@@ -493,6 +470,29 @@ public class ExpanderTests : BaseViewTest
 
 	// Implicit Styles in Application.Resources reach the elements of the Window's Page
 	static void ShowOnPage(View view) => Application.Current!.Windows[0].Page = new ContentPage { Content = view };
+
+	class MockExpansionController : IExpansionController
+	{
+		public event EventHandler? ExpandContentCalled;
+		public event EventHandler? CollapseContentCalled;
+
+		public int ExpandContentCallCount { get; private set; } = 0;
+		public int CollapseContentCallCount { get; private set; } = 0;
+
+		public async Task ExpandContentAsync(Expander expander, CancellationToken token = default)
+		{
+			ExpandContentCallCount++;
+			ExpandContentCalled?.Invoke(this, EventArgs.Empty);
+			await Task.Yield();
+		}
+
+		public async Task CollapseContentAsync(Expander expander, CancellationToken token = default)
+		{
+			CollapseContentCallCount++;
+			CollapseContentCalled?.Invoke(this, EventArgs.Empty);
+			await Task.Yield();
+		}
+	}
 
 	sealed class DirectionViewModel : INotifyPropertyChanged
 	{

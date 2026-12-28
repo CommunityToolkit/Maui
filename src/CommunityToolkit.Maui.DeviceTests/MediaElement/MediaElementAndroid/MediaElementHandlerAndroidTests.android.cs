@@ -128,18 +128,6 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	static void AssertShowsTheVideoIn(AndroidViewType viewType, PlayerView playerView)
-	{
-		if (viewType is AndroidViewType.TextureView)
-		{
-			Assert.IsType<TextureView>(playerView.VideoSurfaceView);
-		}
-		else
-		{
-			Assert.IsType<SurfaceView>(playerView.VideoSurfaceView);
-		}
-	}
-
 	[Fact]
 	public async Task HandlerCreationThrowsNotSupportedForUnknownAndroidViewType()
 	{
@@ -821,6 +809,18 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 		finally
 		{
 			TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
+		}
+	}
+
+	static void AssertShowsTheVideoIn(AndroidViewType viewType, PlayerView playerView)
+	{
+		if (viewType is AndroidViewType.TextureView)
+		{
+			Assert.IsType<TextureView>(playerView.VideoSurfaceView);
+		}
+		else
+		{
+			Assert.IsType<SurfaceView>(playerView.VideoSurfaceView);
 		}
 	}
 

@@ -13,6 +13,178 @@ using WinMediaSource = Windows.Media.Core.MediaSource;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
+public enum WinMediaSeekOutsideTheMedia
+{
+	BeforeTheStart,
+
+	BeyondTheEnd,
+
+	TheEnd
+}
+
+/// <summary>
+/// MediaManager decides between "run inline" and "dispatch" with IsDispatchRequired. With <c>isDispatchRequired: true</c> the double reports
+/// true on every thread, so a test can reach the dispatching arm from the UI thread, where reading the XAML player is allowed. <c>false</c> is
+/// only for a fixture that opens no media: it would send the native media events (raised on other threads) down the inline arm, which reads
+/// XAML objects.
+/// </summary>
+public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher inner, bool? isDispatchRequired = null) : Microsoft.Maui.Dispatching.IDispatcher
+{
+	int dispatchCount;
+	int playerEventDispatchCount;
+
+	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
+
+	/// <summary>
+	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue
+	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
+	/// wrote inline or applied when it connected, and for seeks and state changes, so they
+	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
+	/// </summary>
+	public int DispatchCount => Volatile.Read(ref dispatchCount);
+
+	public int PlayerEventDispatchCount => Volatile.Read(ref playerEventDispatchCount);
+
+	/// <summary>
+	/// Runs on the calling thread right before an action is queued, so a test can act at the moment the manager hands work to the UI thread
+	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it). Not run for
+	/// the updates that player events queue, which arrive at any time.
+	/// </summary>
+	public Action? BeforeDispatch { get; set; }
+
+	public bool Dispatch(Action action)
+	{
+		if (IsPlayerEventUpdate(action))
+		{
+			Interlocked.Increment(ref playerEventDispatchCount);
+		}
+		else
+		{
+			Interlocked.Increment(ref dispatchCount);
+			BeforeDispatch?.Invoke();
+		}
+
+		return inner.Dispatch(action);
+	}
+
+	public bool DispatchDelayed(TimeSpan delay, Action action) => inner.DispatchDelayed(delay, action);
+
+	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
+
+	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
+	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
+	// itself. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if these names stop matching.
+	static bool IsPlayerEventUpdate(Action action) =>
+		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
+		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
+		|| action.Method.Name is "PlatformUpdatePosition";
+}
+
+/// <summary>
+/// Keeps what is queued instead of running it, so that a test decides when the queued work runs (for example after the platform view was
+/// disposed) and runs it inside Record.Exception: an exception thrown by work on the real dispatcher queue ends the app
+/// (microsoft-ui-xaml#8940: not even Application.UnhandledException can catch it).
+/// </summary>
+public sealed class WinMediaCapturingDispatcher(bool isDispatchRequired = false) : Microsoft.Maui.Dispatching.IDispatcher
+{
+	readonly System.Collections.Concurrent.ConcurrentQueue<Action> queued = new();
+
+	public bool IsDispatchRequired => isDispatchRequired;
+
+	public IReadOnlyList<Action> TakeQueued()
+	{
+		var taken = new List<Action>();
+		while (queued.TryDequeue(out var action))
+		{
+			taken.Add(action);
+		}
+
+		return taken;
+	}
+
+	public bool Dispatch(Action action)
+	{
+		queued.Enqueue(action);
+		return true;
+	}
+
+	public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
+
+	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() =>
+		throw new NotSupportedException("WinMediaCapturingDispatcher has no timer: the code under test was expected to queue work only.");
+}
+
+/// <summary>
+/// Create it after the manager created the platform view: the manager subscribed first, so its handler for an event has run when this one
+/// counts it. A test that applies a source the platform can open, and does not wait for the open itself, awaits
+/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the manager's MediaOpened handler, which runs on a worker thread, can queue
+/// SetDuration behind the test's cleanup; the cleanup disposes the player, and the queued read of the closed player then throws on the UI
+/// thread, which ends the app and with it every later test of the launch.
+/// </summary>
+public sealed class WinMediaOpenWatcher
+{
+	int endedOpens;
+
+	public WinMediaOpenWatcher(Windows.Media.Playback.MediaPlayer player)
+	{
+		player.MediaOpened += (_, _) => Interlocked.Increment(ref endedOpens);
+		player.MediaFailed += (_, _) => Interlocked.Increment(ref endedOpens);
+	}
+
+	public int EndedOpens => Volatile.Read(ref endedOpens);
+
+	public async Task UntilOpensEndedAsync(int count, int timeoutMilliseconds = 20000)
+	{
+		await AssertionExtensions.AssertEventually(() => EndedOpens >= count, timeoutMilliseconds, 50,
+			$"The native player did not finish opening its source (MediaOpened or MediaFailed): {EndedOpens} of {count} opens ended.");
+
+		// Completes only after the UI-thread work queued so far has run.
+		await CommunityToolkit.Maui.DeviceTests.Runners.TestDispatcher.Current.DispatchAsync(static () => { });
+	}
+}
+
+public sealed class WinMediaLoggerFactory : ILoggerFactory
+{
+	readonly Lock gate = new();
+	readonly List<(LogLevel Level, string Message, Exception? Exception)> entries = [];
+
+	public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Entries
+	{
+		get
+		{
+			lock (gate)
+			{
+				return [.. entries];
+			}
+		}
+	}
+
+	public void AddProvider(ILoggerProvider provider)
+	{
+	}
+
+	public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
+
+	public void Dispose()
+	{
+	}
+
+	sealed class CapturingLogger(WinMediaLoggerFactory owner) : ILogger
+	{
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			lock (owner.gate)
+			{
+				owner.entries.Add((logLevel, formatter(state, exception), exception));
+			}
+		}
+	}
+}
 // The WinMedia prefix keeps the type names unique in the shared CommunityToolkit.Maui.DeviceTests namespace of the app.
 
 /// <summary>
@@ -42,7 +214,13 @@ static class WinMediaAssets
 	public const int VideoWidth = 128;
 	public const int VideoHeight = 96;
 
+	public const string ArtworkServerPath = "artwork.png";
+
+	public const int ThumbnailReadAttempts = 3;
+
 	public static readonly TimeSpan VideoDuration = TimeSpan.FromSeconds(2);
+
+	public static readonly TimeSpan ThumbnailReadTimeout = TimeSpan.FromSeconds(15);
 
 	public static string VideoPath => FullPath(VideoRelativePath);
 
@@ -62,8 +240,6 @@ static class WinMediaAssets
 	public static Uri ArtworkUri => new(ArtworkPath);
 
 	public static Uri CorruptUri => new(CorruptPath);
-
-	public const string ArtworkServerPath = "artwork.png";
 
 	// Tests open media on a MediaPlayer through this, never SetUriSource: a MediaPlaybackItem becomes the player's current item when it is set,
 	// while for a SetUriSource source the player looks that item up as the media opens, and Windows.Media.Playback.MediaPlayer.dll
@@ -116,10 +292,6 @@ static class WinMediaAssets
 	public static bool IsTransientThumbnailReadFailure(Exception exception) =>
 		IsOutOfProcessServerGone(exception) || exception is FileNotFoundException { HResult: unchecked((int)0x80070002) };
 
-	public const int ThumbnailReadAttempts = 3;
-
-	public static readonly TimeSpan ThumbnailReadTimeout = TimeSpan.FromSeconds(15);
-
 	public static Task<byte[]> ReadThumbnailOnceAsync(IRandomAccessStreamReference thumbnail) => ReadAllBytesAsync(thumbnail).WaitAsync(ThumbnailReadTimeout);
 
 	public static async Task<byte[]> ReadThumbnailAsync(Func<Task<byte[]>> readOnce, Action<int, Exception>? onTransientFailure = null)
@@ -148,15 +320,6 @@ static class WinMediaAssets
 	}
 }
 
-public enum WinMediaSeekOutsideTheMedia
-{
-	BeforeTheStart,
-
-	BeyondTheEnd,
-
-	TheEnd
-}
-
 static class WinMediaSeeks
 {
 	public static (TimeSpan Requested, TimeSpan Expected) OutsideTheMedia(WinMediaSeekOutsideTheMedia target, TimeSpan duration) => target switch
@@ -174,26 +337,7 @@ static class WinMediaSeeks
 /// </summary>
 static class WinMediaWindowing
 {
-	[DllImport("user32.dll")]
-	static extern IntPtr GetForegroundWindow();
-
-	[DllImport("user32.dll")]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	static extern bool SetForegroundWindow(IntPtr hWnd);
-
-	[DllImport("user32.dll")]
-	static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-	[DllImport("user32.dll")]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
-
-	[DllImport("kernel32.dll")]
-	static extern uint GetCurrentThreadId();
-
 	public static IntPtr GetHandle(Microsoft.UI.Xaml.Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
-
-	static IntPtr? FindForegroundWindow() => GetForegroundWindow() is var handle && handle != IntPtr.Zero ? handle : null;
 
 	/// <summary>Call it on the thread of the window.</summary>
 	public static async Task<bool> TryBringToForegroundAsync(IntPtr handle)
@@ -249,6 +393,25 @@ static class WinMediaWindowing
 			return $"the foreground window belongs to process {processId}, which has ended";
 		}
 	}
+
+	[DllImport("user32.dll")]
+	static extern IntPtr GetForegroundWindow();
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	static extern bool SetForegroundWindow(IntPtr hWnd);
+
+	[DllImport("user32.dll")]
+	static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+	[DllImport("kernel32.dll")]
+	static extern uint GetCurrentThreadId();
+
+	static IntPtr? FindForegroundWindow() => GetForegroundWindow() is var handle && handle != IntPtr.Zero ? handle : null;
 }
 
 /// <summary>
@@ -473,9 +636,6 @@ static class WinMediaPackaging
 {
 	const int appModelErrorNoPackage = 15700;
 
-	[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-	static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
-
 	public static bool IsPackaged
 	{
 		get
@@ -486,128 +646,9 @@ static class WinMediaPackaging
 	}
 
 	public static string ExpectedPackageFilePath => IsPackaged ? Package.Current.InstalledPath : AppContext.BaseDirectory;
-}
 
-/// <summary>
-/// MediaManager decides between "run inline" and "dispatch" with IsDispatchRequired. With <c>isDispatchRequired: true</c> the double reports
-/// true on every thread, so a test can reach the dispatching arm from the UI thread, where reading the XAML player is allowed. <c>false</c> is
-/// only for a fixture that opens no media: it would send the native media events (raised on other threads) down the inline arm, which reads
-/// XAML objects.
-/// </summary>
-public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher inner, bool? isDispatchRequired = null) : Microsoft.Maui.Dispatching.IDispatcher
-{
-	int dispatchCount;
-	int playerEventDispatchCount;
-
-	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
-
-	/// <summary>
-	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue
-	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
-	/// wrote inline or applied when it connected, and for seeks and state changes, so they
-	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
-	/// </summary>
-	public int DispatchCount => Volatile.Read(ref dispatchCount);
-
-	public int PlayerEventDispatchCount => Volatile.Read(ref playerEventDispatchCount);
-
-	/// <summary>
-	/// Runs on the calling thread right before an action is queued, so a test can act at the moment the manager hands work to the UI thread
-	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it). Not run for
-	/// the updates that player events queue, which arrive at any time.
-	/// </summary>
-	public Action? BeforeDispatch { get; set; }
-
-	public bool Dispatch(Action action)
-	{
-		if (IsPlayerEventUpdate(action))
-		{
-			Interlocked.Increment(ref playerEventDispatchCount);
-		}
-		else
-		{
-			Interlocked.Increment(ref dispatchCount);
-			BeforeDispatch?.Invoke();
-		}
-
-		return inner.Dispatch(action);
-	}
-
-	public bool DispatchDelayed(TimeSpan delay, Action action) => inner.DispatchDelayed(delay, action);
-
-	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
-
-	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
-	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
-	// itself. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
-	// MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if these names stop matching.
-	static bool IsPlayerEventUpdate(Action action) =>
-		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
-		|| action.Method.Name is "PlatformUpdatePosition";
-}
-
-/// <summary>
-/// Keeps what is queued instead of running it, so that a test decides when the queued work runs (for example after the platform view was
-/// disposed) and runs it inside Record.Exception: an exception thrown by work on the real dispatcher queue ends the app
-/// (microsoft-ui-xaml#8940: not even Application.UnhandledException can catch it).
-/// </summary>
-public sealed class WinMediaCapturingDispatcher(bool isDispatchRequired = false) : Microsoft.Maui.Dispatching.IDispatcher
-{
-	readonly System.Collections.Concurrent.ConcurrentQueue<Action> queued = new();
-
-	public bool IsDispatchRequired => isDispatchRequired;
-
-	public IReadOnlyList<Action> TakeQueued()
-	{
-		var taken = new List<Action>();
-		while (queued.TryDequeue(out var action))
-		{
-			taken.Add(action);
-		}
-
-		return taken;
-	}
-
-	public bool Dispatch(Action action)
-	{
-		queued.Enqueue(action);
-		return true;
-	}
-
-	public bool DispatchDelayed(TimeSpan delay, Action action) => Dispatch(action);
-
-	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() =>
-		throw new NotSupportedException("WinMediaCapturingDispatcher has no timer: the code under test was expected to queue work only.");
-}
-
-/// <summary>
-/// Create it after the manager created the platform view: the manager subscribed first, so its handler for an event has run when this one
-/// counts it. A test that applies a source the platform can open, and does not wait for the open itself, awaits
-/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the manager's MediaOpened handler, which runs on a worker thread, can queue
-/// SetDuration behind the test's cleanup; the cleanup disposes the player, and the queued read of the closed player then throws on the UI
-/// thread, which ends the app and with it every later test of the launch.
-/// </summary>
-public sealed class WinMediaOpenWatcher
-{
-	int endedOpens;
-
-	public WinMediaOpenWatcher(Windows.Media.Playback.MediaPlayer player)
-	{
-		player.MediaOpened += (_, _) => Interlocked.Increment(ref endedOpens);
-		player.MediaFailed += (_, _) => Interlocked.Increment(ref endedOpens);
-	}
-
-	public int EndedOpens => Volatile.Read(ref endedOpens);
-
-	public async Task UntilOpensEndedAsync(int count, int timeoutMilliseconds = 20000)
-	{
-		await AssertionExtensions.AssertEventually(() => EndedOpens >= count, timeoutMilliseconds, 50,
-			$"The native player did not finish opening its source (MediaOpened or MediaFailed): {EndedOpens} of {count} opens ended.");
-
-		// Completes only after the UI-thread work queued so far has run.
-		await CommunityToolkit.Maui.DeviceTests.Runners.TestDispatcher.Current.DispatchAsync(static () => { });
-	}
+	[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+	static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
 }
 
 /// <summary>
@@ -679,47 +720,6 @@ static class WinMediaDisplayRequests
 		}
 
 		return count;
-	}
-}
-
-sealed class WinMediaNonSeekableStream(byte[] content) : Stream
-{
-	readonly MemoryStream inner = new(content, writable: false);
-
-	public override bool CanRead => true;
-
-	public override bool CanSeek => false;
-
-	public override bool CanWrite => false;
-
-	public override long Length => throw new NotSupportedException();
-
-	public override long Position
-	{
-		get => throw new NotSupportedException();
-		set => throw new NotSupportedException();
-	}
-
-	public override void Flush()
-	{
-	}
-
-	public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-
-	public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-	public override void SetLength(long value) => throw new NotSupportedException();
-
-	public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing)
-		{
-			inner.Dispose();
-		}
-
-		base.Dispose(disposing);
 	}
 }
 
@@ -804,6 +804,47 @@ static class WinMediaReflection
 		}
 
 		return null;
+	}
+}
+
+sealed class WinMediaNonSeekableStream(byte[] content) : Stream
+{
+	readonly MemoryStream inner = new(content, writable: false);
+
+	public override bool CanRead => true;
+
+	public override bool CanSeek => false;
+
+	public override bool CanWrite => false;
+
+	public override long Length => throw new NotSupportedException();
+
+	public override long Position
+	{
+		get => throw new NotSupportedException();
+		set => throw new NotSupportedException();
+	}
+
+	public override void Flush()
+	{
+	}
+
+	public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+	public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+	public override void SetLength(long value) => throw new NotSupportedException();
+
+	public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+	protected override void Dispose(bool disposing)
+	{
+		if (disposing)
+		{
+			inner.Dispose();
+		}
+
+		base.Dispose(disposing);
 	}
 }
 
@@ -895,46 +936,4 @@ sealed class WinMediaFakeApplication : Application
 
 	protected override Window CreateWindow(IActivationState? activationState) =>
 		createWindow?.Invoke() ?? throw new InvalidOperationException("This fake application was created without a window factory.");
-}
-
-public sealed class WinMediaLoggerFactory : ILoggerFactory
-{
-	readonly Lock gate = new();
-	readonly List<(LogLevel Level, string Message, Exception? Exception)> entries = [];
-
-	public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Entries
-	{
-		get
-		{
-			lock (gate)
-			{
-				return [.. entries];
-			}
-		}
-	}
-
-	public void AddProvider(ILoggerProvider provider)
-	{
-	}
-
-	public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
-
-	public void Dispose()
-	{
-	}
-
-	sealed class CapturingLogger(WinMediaLoggerFactory owner) : ILogger
-	{
-		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-		public bool IsEnabled(LogLevel logLevel) => true;
-
-		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-		{
-			lock (owner.gate)
-			{
-				owner.entries.Add((logLevel, formatter(state, exception), exception));
-			}
-		}
-	}
 }

@@ -37,40 +37,6 @@ public abstract class CameraScenario : BindableObject
 	{
 	}
 
-	/// <summary>
-	/// Called on the main thread when a preview session starts using this scenario. Override it to set up what the session needs, such as a model, a buffer or a native delegate.
-	/// </summary>
-	/// <remarks>
-	/// <para>It runs after the camera's native pipeline for this scenario is ready. For a <see cref="PlatformCameraScenario"/>, the object your create method returned
-	/// is already bound to the camera or added to the capture session. For a <see cref="FrameAnalysisCameraScenario"/>,
-	/// <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> is not called before this method returns.</para>
-	/// <para>Every call is followed by exactly one call to <see cref="OnDetached"/>, also when this method throws. If it throws, the session continues without the scenario.</para>
-	/// <para>The preview start waits for this method, so keep it short. The base implementation does nothing.</para>
-	/// </remarks>
-	protected virtual void OnAttached()
-	{
-	}
-
-	/// <summary>
-	/// Called on the main thread when a preview session stops using this scenario. Override it to release what <see cref="OnAttached"/> set up.
-	/// </summary>
-	/// <remarks>
-	/// <para>It runs after the toolkit has removed the scenario's native pipeline from the camera: when the preview stops, when the camera switches,
-	/// when the view's handler disconnects, and in the other cases listed on <see cref="CameraScenario"/>. The same instance can be attached again later.</para>
-	/// <para>For a <see cref="FrameAnalysisCameraScenario"/>, no <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> call runs during or after this method,
-	/// until the next <see cref="OnAttached"/>. The toolkit waits up to 1 second for a running call to return; if it is still running
-	/// (for example because it waits for the main thread), this method runs anyway.</para>
-	/// <para>For a <see cref="PlatformCameraScenario"/> on Android, iOS and Mac Catalyst, it also runs once when your create method
-	/// (<c>CreateUseCase</c> or <c>CreateCaptureOutput</c>) returned but the toolkit couldn't use the result, for example because CameraX couldn't bind it.
-	/// <see cref="OnAttached"/> didn't run in that case, so release only what exists.</para>
-	/// <para>For a <see cref="PlatformCameraScenario"/>, callbacks you registered on a native executor or dispatch queue can still run after this method.
-	/// Release what they use on that executor or queue.</para>
-	/// <para>The base implementation does nothing.</para>
-	/// </remarks>
-	protected virtual void OnDetached()
-	{
-	}
-
 	// Taken right before the platform create method, so a second view is rejected before any scenario hook runs
 	internal void ClaimFor(object newOwner)
 	{
@@ -103,5 +69,39 @@ public abstract class CameraScenario : BindableObject
 
 		isInSession = false;
 		OnDetached();
+	}
+
+	/// <summary>
+	/// Called on the main thread when a preview session starts using this scenario. Override it to set up what the session needs, such as a model, a buffer or a native delegate.
+	/// </summary>
+	/// <remarks>
+	/// <para>It runs after the camera's native pipeline for this scenario is ready. For a <see cref="PlatformCameraScenario"/>, the object your create method returned
+	/// is already bound to the camera or added to the capture session. For a <see cref="FrameAnalysisCameraScenario"/>,
+	/// <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> is not called before this method returns.</para>
+	/// <para>Every call is followed by exactly one call to <see cref="OnDetached"/>, also when this method throws. If it throws, the session continues without the scenario.</para>
+	/// <para>The preview start waits for this method, so keep it short. The base implementation does nothing.</para>
+	/// </remarks>
+	protected virtual void OnAttached()
+	{
+	}
+
+	/// <summary>
+	/// Called on the main thread when a preview session stops using this scenario. Override it to release what <see cref="OnAttached"/> set up.
+	/// </summary>
+	/// <remarks>
+	/// <para>It runs after the toolkit has removed the scenario's native pipeline from the camera: when the preview stops, when the camera switches,
+	/// when the view's handler disconnects, and in the other cases listed on <see cref="CameraScenario"/>. The same instance can be attached again later.</para>
+	/// <para>For a <see cref="FrameAnalysisCameraScenario"/>, no <see cref="FrameAnalysisCameraScenario.AnalyzeFrame"/> call runs during or after this method,
+	/// until the next <see cref="OnAttached"/>. The toolkit waits up to 1 second for a running call to return; if it is still running
+	/// (for example because it waits for the main thread), this method runs anyway.</para>
+	/// <para>For a <see cref="PlatformCameraScenario"/> on Android, iOS and Mac Catalyst, it also runs once when your create method
+	/// (<c>CreateUseCase</c> or <c>CreateCaptureOutput</c>) returned but the toolkit couldn't use the result, for example because CameraX couldn't bind it.
+	/// <see cref="OnAttached"/> didn't run in that case, so release only what exists.</para>
+	/// <para>For a <see cref="PlatformCameraScenario"/>, callbacks you registered on a native executor or dispatch queue can still run after this method.
+	/// Release what they use on that executor or queue.</para>
+	/// <para>The base implementation does nothing.</para>
+	/// </remarks>
+	protected virtual void OnDetached()
+	{
 	}
 }

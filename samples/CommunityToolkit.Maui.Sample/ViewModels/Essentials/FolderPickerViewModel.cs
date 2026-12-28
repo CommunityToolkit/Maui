@@ -47,6 +47,25 @@ public partial class FolderPickerViewModel(IFolderPicker folderPicker) : BaseVie
 	}
 
 	[RelayCommand]
+	static async Task PickFolderStatic(CancellationToken cancellationToken)
+	{
+		if (!await ArePermissionsGranted())
+		{
+			return;
+		}
+
+		var folderResult = await FolderPicker.PickAsync("DCIM", cancellationToken);
+		if (folderResult.IsSuccessful)
+		{
+			await Shell.Current.CurrentPage.DisplayAlertAsync("Folder picked", $"{DescribeFolder(folderResult.Folder)}\nFiles count: {CountFiles(folderResult.Folder.Path)}", "OK");
+		}
+		else
+		{
+			await Toast.Make($"Folder is not picked, {folderResult.Exception.Message}").Show(cancellationToken);
+		}
+	}
+
+	[RelayCommand]
 	async Task PickFolder(CancellationToken cancellationToken)
 	{
 		if (!await ArePermissionsGranted())
@@ -63,25 +82,6 @@ public partial class FolderPickerViewModel(IFolderPicker folderPicker) : BaseVie
 		else
 		{
 			await Toast.Make($"Folder is not picked, {folderPickerResult.Exception.Message}").Show(cancellationToken);
-		}
-	}
-
-	[RelayCommand]
-	static async Task PickFolderStatic(CancellationToken cancellationToken)
-	{
-		if (!await ArePermissionsGranted())
-		{
-			return;
-		}
-
-		var folderResult = await FolderPicker.PickAsync("DCIM", cancellationToken);
-		if (folderResult.IsSuccessful)
-		{
-			await Shell.Current.CurrentPage.DisplayAlertAsync("Folder picked", $"{DescribeFolder(folderResult.Folder)}\nFiles count: {CountFiles(folderResult.Folder.Path)}", "OK");
-		}
-		else
-		{
-			await Toast.Make($"Folder is not picked, {folderResult.Exception.Message}").Show(cancellationToken);
 		}
 	}
 

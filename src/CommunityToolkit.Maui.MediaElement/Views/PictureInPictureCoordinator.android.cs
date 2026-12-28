@@ -113,11 +113,6 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 		return isPictureInPictureAvailable.Value;
 	}
 
-	bool HandlesPictureInPictureConfigurationChanges() =>
-		activity.ComponentName is ComponentName componentName
-		&& activity.PackageManager?.GetActivityInfo(componentName, 0)?.ConfigChanges is ConfigChanges handledChanges
-		&& (handledChanges & pictureInPictureConfigurationChanges) is pictureInPictureConfigurationChanges;
-
 	public bool TryEnterPictureInPicture(MauiMediaElement element, int mediaWidth, int mediaHeight, Rect? sourceRectHint)
 	{
 		PictureInPictureElement = element;
@@ -378,4 +373,9 @@ sealed class PictureInPictureCoordinator : Java.Lang.Object, AndroidX.Core.Util.
 
 		return null;
 	}
+
+	bool HandlesPictureInPictureConfigurationChanges() =>
+		activity.ComponentName is ComponentName componentName
+		&& activity.PackageManager?.GetActivityInfo(componentName, 0)?.ConfigChanges is ConfigChanges handledChanges
+		&& (handledChanges & pictureInPictureConfigurationChanges) is pictureInPictureConfigurationChanges;
 }

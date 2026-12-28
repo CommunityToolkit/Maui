@@ -7,13 +7,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class MaskedBehaviorTests
 {
-	static void SetPlatformText(PlatformView platformView, string text) => EditTextHelpers.GetEditText(platformView).Text = text;
-
-	static string? GetPlatformText(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).Text;
-
-	// Setting Text replaces the Editable, so it must be read again after the last write.
-	static IEditable GetEditableText(EditText editText) => Assert.IsType<IEditable>(editText.EditableText, exactMatch: false);
-
 	// Android moves the caret to the end of the text on every write, so only a mask without format characters in the middle can show the retyped character in the right place.
 	[Fact]
 	public async Task ACharacterRetypedInTheMiddleOfAFullTextReplacesTheDeletedCharacter()
@@ -75,6 +68,13 @@ public partial class MaskedBehaviorTests
 			Assert.Equal("E 180° 24' 51\"", GetPlatformText(editText));
 		});
 	}
+
+	static void SetPlatformText(PlatformView platformView, string text) => EditTextHelpers.GetEditText(platformView).Text = text;
+
+	static string? GetPlatformText(PlatformView platformView) => EditTextHelpers.GetEditText(platformView).Text;
+
+	// Setting Text replaces the Editable, so it must be read again after the last write.
+	static IEditable GetEditableText(EditText editText) => Assert.IsType<IEditable>(editText.EditableText, exactMatch: false);
 
 	static async Task DeleteTheCharacterBeforeTheCaret(Entry entry, EditText editText, string expectedText)
 	{

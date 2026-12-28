@@ -51,6 +51,32 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		context.RegisterSourceOutput(provider, ExecuteTypeOutput);
 	}
 
+	internal static string GetRestrictedGetterKeywords(Accessibility getterAccessibility)
+	{
+		return getterAccessibility switch
+		{
+			Accessibility.Private => "private ",
+			Accessibility.ProtectedAndInternal => "private protected ",
+			Accessibility.Protected => "protected ",
+			Accessibility.Internal => "internal ",
+			Accessibility.ProtectedOrInternal => "protected internal ",
+			_ => string.Empty
+		};
+	}
+
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal static string GetPropertyAccessibility(Accessibility declaredAccessibility) => declaredAccessibility switch
+	{
+		Accessibility.Internal => "internal",
+		Accessibility.ProtectedOrInternal => "protected internal",
+		_ => "public" // Public, and unreachable for the rest: GetDeclarationDiagnostic rejects every other accessibility before this runs.
+	};
+
+	// Roslyn writes the ranks of nested arrays in the right order (int[][,] is not int[,][]), which concatenating element type and rank gets wrong; the error message format would write multi-dimensional arrays as int[*,*].
+	// Roslyn's display does not escape contextual keywords (file, required, scoped) used as a type parameter name.
+	internal static string GetFormattedReturnType(ITypeSymbol typeSymbol) =>
+		string.Concat(typeSymbol.ToDisplayParts(returnTypeFormat).Select(static part => part.Kind is SymbolDisplayPartKind.TypeParameterName && !part.ToString().StartsWith("@", StringComparison.Ordinal) ? GeneratedTypeNames.EscapeIdentifier(part.ToString()) : part.ToString()));
+
 	static ImmutableArray<BindablePropertyTypeOutput> GroupByDeclaringType(ImmutableArray<BindablePropertySemanticValues> semanticValues)
 	{
 		// Pre-allocate dictionary with expected capacity
@@ -580,27 +606,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 		return GetRestrictedGetterKeywords(getterAccessibility.Value);
 	}
 
-	internal static string GetRestrictedGetterKeywords(Accessibility getterAccessibility)
-	{
-		return getterAccessibility switch
-		{
-			Accessibility.Private => "private ",
-			Accessibility.ProtectedAndInternal => "private protected ",
-			Accessibility.Protected => "protected ",
-			Accessibility.Internal => "internal ",
-			Accessibility.ProtectedOrInternal => "protected internal ",
-			_ => string.Empty
-		};
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	internal static string GetPropertyAccessibility(Accessibility declaredAccessibility) => declaredAccessibility switch
-	{
-		Accessibility.Internal => "internal",
-		Accessibility.ProtectedOrInternal => "protected internal",
-		_ => "public" // Public, and unreachable for the rest: GetDeclarationDiagnostic rejects every other accessibility before this runs.
-	};
-
 	static string GetContainingTypes(INamedTypeSymbol typeSymbol)
 	{
 		var current = typeSymbol.ContainingType;
@@ -699,11 +704,6 @@ public class BindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 	{
 		return classInformation.ContainingNamespace is "<global namespace>";
 	}
-
-	// Roslyn writes the ranks of nested arrays in the right order (int[][,] is not int[,][]), which concatenating element type and rank gets wrong; the error message format would write multi-dimensional arrays as int[*,*].
-	// Roslyn's display does not escape contextual keywords (file, required, scoped) used as a type parameter name.
-	internal static string GetFormattedReturnType(ITypeSymbol typeSymbol) =>
-		string.Concat(typeSymbol.ToDisplayParts(returnTypeFormat).Select(static part => part.Kind is SymbolDisplayPartKind.TypeParameterName && !part.ToString().StartsWith("@", StringComparison.Ordinal) ? GeneratedTypeNames.EscapeIdentifier(part.ToString()) : part.ToString()));
 
 	// typeof(dynamic) is CS1962: at run time a dynamic property is an object property
 	static string GetFormattedTypeOfOperandType(ITypeSymbol typeSymbol) => typeSymbol.TypeKind is TypeKind.Dynamic ? "object" : GetFormattedReturnType(typeSymbol);

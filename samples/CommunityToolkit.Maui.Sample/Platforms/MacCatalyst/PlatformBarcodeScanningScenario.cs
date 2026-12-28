@@ -13,6 +13,18 @@ public sealed partial class PlatformBarcodeScanningScenario : IDisposable
 	AVCaptureMetadataOutput? output;
 	BarcodeDetectionDelegate? outputDelegate;
 
+	/// <summary>
+	/// Releases the output, which <see cref="OnDetached"/> does at the end of every preview session.
+	/// </summary>
+	public void Dispose()
+	{
+		outputDelegate?.Stop();
+		output?.SetDelegate(null, null);
+		output?.Dispose();
+		output = null;
+		outputDelegate = null;
+	}
+
 	/// <inheritdoc/>
 	protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session) => output = new AVCaptureMetadataOutput();
 
@@ -31,18 +43,6 @@ public sealed partial class PlatformBarcodeScanningScenario : IDisposable
 
 	/// <inheritdoc/>
 	protected override void OnDetached() => Dispose();
-
-	/// <summary>
-	/// Releases the output, which <see cref="OnDetached"/> does at the end of every preview session.
-	/// </summary>
-	public void Dispose()
-	{
-		outputDelegate?.Stop();
-		output?.SetDelegate(null, null);
-		output?.Dispose();
-		output = null;
-		outputDelegate = null;
-	}
 }
 
 sealed class BarcodeDetectionDelegate(Func<ICommand?> commandProvider) : AVCaptureMetadataOutputObjectsDelegate

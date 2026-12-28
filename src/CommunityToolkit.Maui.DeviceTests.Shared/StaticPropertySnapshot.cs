@@ -15,6 +15,8 @@ public sealed class StaticPropertySnapshot
 
 	readonly List<(PropertyInfo Property, object? Value)> values = [];
 
+	public int Count => values.Count;
+
 	public StaticPropertySnapshot Capture([DynamicallyAccessedMembers(staticProperties)] Type type)
 	{
 		foreach (var property in type.GetProperties(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
@@ -27,8 +29,6 @@ public sealed class StaticPropertySnapshot
 
 		return this;
 	}
-
-	public int Count => values.Count;
 
 	public void Restore()
 	{

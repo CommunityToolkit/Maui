@@ -11,25 +11,6 @@ public partial class ToastTests
 {
 	protected override bool ObservesToasts => true;
 
-	async Task ShowAndWaitForDisplayAsync(IToast toast)
-	{
-		await toast.Show();
-		await ToastObserver.WaitForDisplayAsync(GetNativeToast());
-	}
-
-	Task<bool> IsDisplayedAsync() => Task.FromResult(ToastObserver.Toasts.Any(toast => toast.IsDisplayed));
-
-	Task<IReadOnlyList<string>> GetDisplayedTextsAsync() =>
-		Task.FromResult<IReadOnlyList<string>>([.. ToastObserver.Toasts.Where(toast => toast.IsDisplayed).Select(toast => toast.Event?.Text ?? string.Empty)]);
-
-	// A toast whose Java peer is disposed while it is displayed can no longer be cancelled: the system keeps it until it times out and
-	// shows every later toast after it (see ToastObserver.WaitForToastsThatCannotBeCancelledAsync).
-	async Task TakeTheToastOffScreenBeforeItIsDisposedAsync()
-	{
-		GetNativeToast().Cancel();
-		await AssertEventually(() => !ToastObserver.Toasts.Any(toast => toast.IsDisplayed), timeout: 10000, message: "The toast did not go away before it was disposed.");
-	}
-
 	[Theory]
 	[InlineData(ToastDuration.Short, ToastLength.Short)]
 	[InlineData(ToastDuration.Long, ToastLength.Long)]
@@ -305,6 +286,25 @@ public partial class ToastTests
 		typeof(Toast).GetProperty("PlatformToast", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, platformToast);
 
 	static Android.Widget.Toast GetNativeToast() => GetPlatformToast() as Android.Widget.Toast ?? throw new InvalidOperationException("The toolkit has no platform toast.");
+
+	async Task ShowAndWaitForDisplayAsync(IToast toast)
+	{
+		await toast.Show();
+		await ToastObserver.WaitForDisplayAsync(GetNativeToast());
+	}
+
+	Task<bool> IsDisplayedAsync() => Task.FromResult(ToastObserver.Toasts.Any(toast => toast.IsDisplayed));
+
+	Task<IReadOnlyList<string>> GetDisplayedTextsAsync() =>
+		Task.FromResult<IReadOnlyList<string>>([.. ToastObserver.Toasts.Where(toast => toast.IsDisplayed).Select(toast => toast.Event?.Text ?? string.Empty)]);
+
+	// A toast whose Java peer is disposed while it is displayed can no longer be cancelled: the system keeps it until it times out and
+	// shows every later toast after it (see ToastObserver.WaitForToastsThatCannotBeCancelledAsync).
+	async Task TakeTheToastOffScreenBeforeItIsDisposedAsync()
+	{
+		GetNativeToast().Cancel();
+		await AssertEventually(() => !ToastObserver.Toasts.Any(toast => toast.IsDisplayed), timeout: 10000, message: "The toast did not go away before it was disposed.");
+	}
 
 	// A subclass can reach the protected Dispose(bool): a Toast has no finalizer, so the false overload is otherwise unreachable.
 	sealed class DisposableToast : Toast

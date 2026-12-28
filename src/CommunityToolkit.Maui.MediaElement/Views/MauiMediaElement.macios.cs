@@ -129,6 +129,15 @@ public class MauiMediaElement : UIView
 		}
 	}
 
+	static UIEdgeInsets CreateSafeAreaInsets(UIView parentView)
+	{
+		// The view of the AVPlayerViewController already gets the parent's safe area where the two overlap, so its additional safe area insets
+		// must not add the parent's insets a second time: the negated insets add none. UIKit does not apply negative additional insets, so
+		// this does not zero out the safe area of the AVPlayerViewController.
+		UIEdgeInsets insets = parentView.SafeAreaInsets;
+		return new UIEdgeInsets(insets.Top * -1, insets.Left * -1, insets.Bottom * -1, insets.Right * -1);
+	}
+
 	void TryAttachToParentViewController(bool forceReattach = false)
 	{
 		// MediaElementHandler disposes the AVPlayerViewController while this view can still be in the view hierarchy, where UIKit keeps
@@ -205,15 +214,6 @@ public class MauiMediaElement : UIView
 	void ApplySafeAreaInsets(UIView parentView)
 	{
 		playerViewController.AdditionalSafeAreaInsets = CreateSafeAreaInsets(parentView);
-	}
-
-	static UIEdgeInsets CreateSafeAreaInsets(UIView parentView)
-	{
-		// The view of the AVPlayerViewController already gets the parent's safe area where the two overlap, so its additional safe area insets
-		// must not add the parent's insets a second time: the negated insets add none. UIKit does not apply negative additional insets, so
-		// this does not zero out the safe area of the AVPlayerViewController.
-		UIEdgeInsets insets = parentView.SafeAreaInsets;
-		return new UIEdgeInsets(insets.Top * -1, insets.Left * -1, insets.Bottom * -1, insets.Right * -1);
 	}
 
 	bool TryGetParentViewController([NotNullWhen(true)] out UIViewController? viewController)

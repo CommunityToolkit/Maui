@@ -9,6 +9,9 @@ public abstract partial class PopupWindowHostTestBase
 {
 	static readonly TimeSpan pageLoadTimeout = TimeSpan.FromSeconds(10);
 
+	// WinUI has no native state to compare: the popup is a .NET MAUI modal page there, which the scenarios already assert through the modal stack
+	protected static Task NoNativeStateToAssertAsync(bool isPresented) => Task.CompletedTask;
+
 	protected Task RunInShellAsync(Func<Shell, Task> scenario, Action<MauiAppBuilder>? configureBuilder = null)
 	{
 		SetupBuilder(configureBuilder);
@@ -66,7 +69,4 @@ public abstract partial class PopupWindowHostTestBase
 				application.CloseWindow(window);
 			}
 		});
-
-	// WinUI has no native state to compare: the popup is a .NET MAUI modal page there, which the scenarios already assert through the modal stack
-	protected static Task NoNativeStateToAssertAsync(bool isPresented) => Task.CompletedTask;
 }

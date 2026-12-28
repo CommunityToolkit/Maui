@@ -43,6 +43,9 @@ sealed partial class CameraManager(
 	// Stays true when the app clears the property again, as a trigger or a visual state does: the preview then goes back to the default
 	bool hasAppSetPreviewAspect;
 
+	// CameraX's PreviewView can't stretch the picture out of shape, so Fill crops like AspectFill on every platform
+	bool IsPreviewCropped => cameraView.PreviewAspect is Aspect.AspectFill or Aspect.Fill;
+
 	/// <summary>
 	/// Connects to the camera.
 	/// </summary>
@@ -239,6 +242,34 @@ sealed partial class CameraManager(
 	public partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token);
 
 	/// <summary>
+	/// Disconnects from the camera, at the platform-specific level.
+	/// </summary>
+	private static partial void PlatformDisconnect();
+
+	// The stop can also make the platform fail the operation (on Windows it releases the MediaCapture that the operation still uses): the caller
+	// gets the OperationCanceledException of a cancelled operation all the same. The exception of a cancellation of the caller's own token keeps
+	// its type and names that token instead of the linked token, as when the platform observed that token itself
+	static async Task RunUntilStopped(Func<CancellationToken, Task> operation, CancellationToken stopCameraPreviewToken, CancellationToken token)
+	{
+		using var operationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token, stopCameraPreviewToken);
+
+		try
+		{
+			await operation(operationTokenSource.Token);
+		}
+		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
+		{
+			throw ex is TaskCanceledException
+				? new TaskCanceledException(ex.Message, ex, token)
+				: new OperationCanceledException(ex.Message, ex, token);
+		}
+		catch (Exception ex) when (!token.IsCancellationRequested && stopCameraPreviewToken.IsCancellationRequested)
+		{
+			throw new OperationCanceledException(cancelledByStopCameraPreviewMessage, ex, stopCameraPreviewToken);
+		}
+	}
+
+	/// <summary>
 	/// Performs the capturing of a picture at the platform-specific level.
 	/// </summary>
 	/// <param name="token">A <see cref="CancellationToken"/> that can be used to cancel the work.</param>
@@ -258,11 +289,6 @@ sealed partial class CameraManager(
 	/// <param name="token">A <see cref="CancellationToken"/> that can be used to cancel the work.</param>
 	/// <returns>A <see cref="Task"/> that can be awaited.</returns>
 	private partial Task PlatformConnectCamera(CancellationToken token);
-
-	/// <summary>
-	/// Disconnects from the camera, at the platform-specific level.
-	/// </summary>
-	private static partial void PlatformDisconnect();
 
 	/// <summary>
 	/// Stops the preview from the camera, at the platform-specific level.
@@ -290,9 +316,6 @@ sealed partial class CameraManager(
 	/// <returns>A task that represents the asynchronous stop operation.</returns>
 	private partial Task<Stream> PlatformStopVideoRecording(CancellationToken token);
 
-	// CameraX's PreviewView can't stretch the picture out of shape, so Fill crops like AspectFill on every platform
-	bool IsPreviewCropped => cameraView.PreviewAspect is Aspect.AspectFill or Aspect.Fill;
-
 	private partial void PlatformUpdatePreviewAspect();
 
 	// The handler restarts the preview for a camera switch, and on Android for a new capture resolution, in an async void mapper that reports
@@ -307,29 +330,6 @@ sealed partial class CameraManager(
 		}
 		catch (OperationCanceledException) when (stopCameraPreviewToken.IsCancellationRequested)
 		{
-		}
-	}
-
-	// The stop can also make the platform fail the operation (on Windows it releases the MediaCapture that the operation still uses): the caller
-	// gets the OperationCanceledException of a cancelled operation all the same. The exception of a cancellation of the caller's own token keeps
-	// its type and names that token instead of the linked token, as when the platform observed that token itself
-	static async Task RunUntilStopped(Func<CancellationToken, Task> operation, CancellationToken stopCameraPreviewToken, CancellationToken token)
-	{
-		using var operationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token, stopCameraPreviewToken);
-
-		try
-		{
-			await operation(operationTokenSource.Token);
-		}
-		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
-		{
-			throw ex is TaskCanceledException
-				? new TaskCanceledException(ex.Message, ex, token)
-				: new OperationCanceledException(ex.Message, ex, token);
-		}
-		catch (Exception ex) when (!token.IsCancellationRequested && stopCameraPreviewToken.IsCancellationRequested)
-		{
-			throw new OperationCanceledException(cancelledByStopCameraPreviewMessage, ex, stopCameraPreviewToken);
 		}
 	}
 }

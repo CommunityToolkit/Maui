@@ -2482,6 +2482,56 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 
 	protected Task WaitForPeakAsync(VisualElement view) => WaitForValueAsync(view, PeakProperty, IsAtPeak);
 
+	// The test's own thread is not the UI thread, and the source's posted PropertyChanged makes the binding write the view on the UI thread, at any moment: a binding set
+	// up on the test's thread at that moment wrote the view's property from both threads, which corrupts .NET MAUI's SetterSpecificityList of that property, and a later
+	// write then threw IndexOutOfRangeException. The binding is set up on the UI thread, and the test goes on once the PropertyChanged posted meanwhile has run there.
+	protected async Task<TSource> BindToASourceThatPostsItsPropertyChangedAsync<TSource>(VisualElement view, Func<TSource> createSource, string path)
+	{
+		var source = await InvokeOnMainThreadAsync(() =>
+		{
+			var createdSource = createSource();
+			view.SetBinding(PeakProperty, new Binding(path, BindingMode.TwoWay, source: createdSource));
+			return createdSource;
+		});
+
+		// Posted after the source's PropertyChanged, so it runs after it
+		await InvokeOnMainThreadAsync(() => { });
+
+		return source;
+	}
+
+	// .NET MAUI builds a new handler and platform view when the view of a page that was left is shown again.
+	// Clear, not Remove: the layout's handler removes a child through the child's handler, which the left view no longer has. RunLoadedAsync's Grid holds only this view.
+	static async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view, string nativeStateAtRest)
+	{
+		var parent = view.Parent as Layout ?? throw new InvalidOperationException("The view is not in a layout.");
+		IPlatformViewHandler? reconnectedHandler = null;
+		string? problem = "The view has no new handler.";
+
+		parent.Children.Clear();
+		parent.Children.Add(view);
+
+		try
+		{
+			// The new platform view gets its place and size in a later layout pass, while the view keeps the Frame it had before the page was left
+			await AssertionExtensions.AssertEventually(
+				() => (reconnectedHandler = view.Handler as IPlatformViewHandler) is not null && (problem = FindNativeMismatch(reconnectedHandler, view) ?? FindDifferenceFromTheStateAtRest(reconnectedHandler)) is null,
+				timeout: 3000, interval: 20);
+		}
+		catch (XunitException)
+		{
+			throw new XunitException($"The view shown again did not get a platform view in its state at rest: {problem}");
+		}
+
+		return reconnectedHandler ?? throw new InvalidOperationException("The view has no handler.");
+
+		string? FindDifferenceFromTheStateAtRest(IPlatformViewHandler handler)
+		{
+			var nativeState = DescribeNativeState(handler);
+			return nativeState == nativeStateAtRest ? null : $"The platform view has {nativeState}; at rest it had {nativeStateAtRest}.";
+		}
+	}
+
 	async Task AssertASecondRunStartedFromAHandlerThatChangedTheSourceKeepsTheViewInSyncAsync(BindingMode bindingMode)
 	{
 		SetupBuilder();
@@ -2676,38 +2726,6 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 		}
 	}
 
-	// .NET MAUI builds a new handler and platform view when the view of a page that was left is shown again.
-	// Clear, not Remove: the layout's handler removes a child through the child's handler, which the left view no longer has. RunLoadedAsync's Grid holds only this view.
-	static async Task<IPlatformViewHandler> ShowTheViewAgainAsync(VisualElement view, string nativeStateAtRest)
-	{
-		var parent = view.Parent as Layout ?? throw new InvalidOperationException("The view is not in a layout.");
-		IPlatformViewHandler? reconnectedHandler = null;
-		string? problem = "The view has no new handler.";
-
-		parent.Children.Clear();
-		parent.Children.Add(view);
-
-		try
-		{
-			// The new platform view gets its place and size in a later layout pass, while the view keeps the Frame it had before the page was left
-			await AssertionExtensions.AssertEventually(
-				() => (reconnectedHandler = view.Handler as IPlatformViewHandler) is not null && (problem = FindNativeMismatch(reconnectedHandler, view) ?? FindDifferenceFromTheStateAtRest(reconnectedHandler)) is null,
-				timeout: 3000, interval: 20);
-		}
-		catch (XunitException)
-		{
-			throw new XunitException($"The view shown again did not get a platform view in its state at rest: {problem}");
-		}
-
-		return reconnectedHandler ?? throw new InvalidOperationException("The view has no handler.");
-
-		string? FindDifferenceFromTheStateAtRest(IPlatformViewHandler handler)
-		{
-			var nativeState = DescribeNativeState(handler);
-			return nativeState == nativeStateAtRest ? null : $"The platform view has {nativeState}; at rest it had {nativeStateAtRest}.";
-		}
-	}
-
 	ValueSource BindOneWayAndGetSource(VisualElement view) => BindAndGetSource(view, BindingMode.OneWay);
 
 	ValueSource BindAndGetSource(VisualElement view, BindingMode bindingMode)
@@ -2747,24 +2765,6 @@ public abstract class AnimationContractTestBase<TAnimation> : AnimationTestBase 
 	sealed class PlainItem
 	{
 		public double Value { get; set; }
-	}
-
-	// The test's own thread is not the UI thread, and the source's posted PropertyChanged makes the binding write the view on the UI thread, at any moment: a binding set
-	// up on the test's thread at that moment wrote the view's property from both threads, which corrupts .NET MAUI's SetterSpecificityList of that property, and a later
-	// write then threw IndexOutOfRangeException. The binding is set up on the UI thread, and the test goes on once the PropertyChanged posted meanwhile has run there.
-	protected async Task<TSource> BindToASourceThatPostsItsPropertyChangedAsync<TSource>(VisualElement view, Func<TSource> createSource, string path)
-	{
-		var source = await InvokeOnMainThreadAsync(() =>
-		{
-			var createdSource = createSource();
-			view.SetBinding(PeakProperty, new Binding(path, BindingMode.TwoWay, source: createdSource));
-			return createdSource;
-		});
-
-		// Posted after the source's PropertyChanged, so it runs after it
-		await InvokeOnMainThreadAsync(() => { });
-
-		return source;
 	}
 
 	// Stores hundredths of a unit, or whole degrees and device-independent units, and raises PropertyChanged through the dispatcher, which runs it after the setter returned

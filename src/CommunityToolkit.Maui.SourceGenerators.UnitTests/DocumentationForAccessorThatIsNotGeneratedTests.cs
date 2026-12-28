@@ -11,11 +11,6 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 	const string getterDocumentation = "GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\"";
 	const string setterDocumentation = "SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\"";
 
-	static string CreateHost(string attribute, string members = "") =>
-		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n{attribute}\npublic static partial class Host\n{{\n{members}}}\n";
-
-	static string CreateAttribute(string settings) => $"[AttachedBindableProperty<int>(\"Level\", {settings})]";
-
 	// 'Item' starts with an I, which Turkish and Azerbaijani case-map differently, so a method name built with the current culture would show.
 	public static TheoryData<string, string, string> RowsThatReportMctsg042 => new()
 	{
@@ -23,6 +18,30 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 		{ CreateHost(CreateAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}")), "SetterMethodXmlDocumentation", "SetLevel" },
 		{ CreateHost(CreateAttribute($"{getterDocumentation}, GetterAccessibility = AccessModifier.None")), "GetterMethodXmlDocumentation", "GetLevel" },
 		{ CreateHost("[AttachedBindableProperty<int>(\"Item\", GetterAccessibility = AccessModifier.None, GetterMethodXmlDocumentation = \"\")]"), "GetterMethodXmlDocumentation", "GetItem" },
+	};
+
+	public static TheoryData<string, string> RowsThatReportNothing => new()
+	{
+		{ "an accessor that is generated", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.Internal, {getterDocumentation}")) },
+		{ "a default accessor", CreateHost(CreateAttribute($"{setterDocumentation}")) },
+		{ "the other accessor is None", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.None, {setterDocumentation}")) },
+		{ "None without documentation", CreateHost(CreateAttribute("GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None")) },
+	};
+
+	public static TheoryData<string, string, string> RowsOfDeclaredAccessors => new()
+	{
+		{ "a partial getter", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetterMethodXmlDocumentation" },
+		{ "a getter written in full", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n"), "GetterMethodXmlDocumentation" },
+		{ "a partial setter", CreateHost(CreateAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetterMethodXmlDocumentation" },
+		{ "a setter written in full", CreateHost(CreateAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static void SetLevel(BindableObject bindable, int value) => bindable.SetValue(LevelProperty, value);\n"), "SetterMethodXmlDocumentation" },
+	};
+
+	public static TheoryData<string, string, string, string> RowsOfOneDeclaredAccessorAndOneNoneAccessor => new()
+	{
+		{ "getters, declared first", CreateTwoAttributeHost(CreateAttribute(getterDocumentation), CreateRowAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetLevel", "GetRow" },
+		{ "getters, declared last", CreateTwoAttributeHost(CreateRowAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), CreateAttribute(getterDocumentation), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetLevel", "GetRow" },
+		{ "setters, declared first", CreateTwoAttributeHost(CreateAttribute(setterDocumentation), CreateRowAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetLevel", "SetRow" },
+		{ "setters, declared last", CreateTwoAttributeHost(CreateRowAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), CreateAttribute(setterDocumentation), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetLevel", "SetRow" },
 	};
 
 	[Theory]
@@ -56,14 +75,6 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 		Assert.Contains("'SetLevel'", messages[1], StringComparison.Ordinal);
 	}
 
-	public static TheoryData<string, string> RowsThatReportNothing => new()
-	{
-		{ "an accessor that is generated", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.Internal, {getterDocumentation}")) },
-		{ "a default accessor", CreateHost(CreateAttribute($"{setterDocumentation}")) },
-		{ "the other accessor is None", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.None, {setterDocumentation}")) },
-		{ "None without documentation", CreateHost(CreateAttribute("GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None")) },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(RowsThatReportNothing))]
 	public void AccessorThatIsGeneratedOrHasNoDocumentation_ReportsNoMctsg042(string cultureName, string name, string source)
@@ -74,14 +85,6 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG042");
 	}
-
-	public static TheoryData<string, string, string> RowsOfDeclaredAccessors => new()
-	{
-		{ "a partial getter", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetterMethodXmlDocumentation" },
-		{ "a getter written in full", CreateHost(CreateAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n"), "GetterMethodXmlDocumentation" },
-		{ "a partial setter", CreateHost(CreateAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetterMethodXmlDocumentation" },
-		{ "a setter written in full", CreateHost(CreateAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static void SetLevel(BindableObject bindable, int value) => bindable.SetValue(LevelProperty, value);\n"), "SetterMethodXmlDocumentation" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(RowsOfDeclaredAccessors))]
@@ -94,19 +97,6 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG042");
 		Assert.Contains(result.AllDiagnostics, diagnostic => diagnostic.Id is "MCTSG033" && diagnostic.Properties?[DiagnosticPropertyNames.SettingName] == documentationSettingName);
 	}
-
-	static string CreateTwoAttributeHost(string firstAttribute, string secondAttribute, string members) =>
-		CreateHost($"{firstAttribute}\n{secondAttribute}", members);
-
-	static string CreateRowAttribute(string settings) => $"[AttachedBindableProperty<int>(\"Row\", {settings})]";
-
-	public static TheoryData<string, string, string, string> RowsOfOneDeclaredAccessorAndOneNoneAccessor => new()
-	{
-		{ "getters, declared first", CreateTwoAttributeHost(CreateAttribute(getterDocumentation), CreateRowAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetLevel", "GetRow" },
-		{ "getters, declared last", CreateTwoAttributeHost(CreateRowAttribute($"GetterAccessibility = AccessModifier.None, {getterDocumentation}"), CreateAttribute(getterDocumentation), "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetLevel", "GetRow" },
-		{ "setters, declared first", CreateTwoAttributeHost(CreateAttribute(setterDocumentation), CreateRowAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetLevel", "SetRow" },
-		{ "setters, declared last", CreateTwoAttributeHost(CreateRowAttribute($"SetterAccessibility = AccessModifier.None, {setterDocumentation}"), CreateAttribute(setterDocumentation), "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetLevel", "SetRow" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(RowsOfOneDeclaredAccessorAndOneNoneAccessor))]
@@ -136,4 +126,14 @@ public class DocumentationForAccessorThatIsNotGeneratedTests
 		Assert.Contains(reported.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG042");
 		Assert.DoesNotContain(silenced.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG042");
 	}
+
+	static string CreateHost(string attribute, string members = "") =>
+		$"using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n{attribute}\npublic static partial class Host\n{{\n{members}}}\n";
+
+	static string CreateAttribute(string settings) => $"[AttachedBindableProperty<int>(\"Level\", {settings})]";
+
+	static string CreateTwoAttributeHost(string firstAttribute, string secondAttribute, string members) =>
+		CreateHost($"{firstAttribute}\n{secondAttribute}", members);
+
+	static string CreateRowAttribute(string settings) => $"[AttachedBindableProperty<int>(\"Row\", {settings})]";
 }

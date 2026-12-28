@@ -9,6 +9,12 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public abstract partial class StatusBarTestBase
 {
+	// StatusBar.android.cs adds this many pixels to the status bar height when it sizes the overlay.
+	protected const int overlayHeightPadding = 3;
+
+	protected static int ExpectedOverlayHeight(AWindow window) =>
+		(OperatingSystem.IsAndroidVersionAtLeast(36) ? AndroidSystemBars.StatusBarInset(window) : AndroidSystemBars.FrameworkDimension("status_bar_height")) + overlayHeightPadding;
+
 	protected Task AttachPageAndRun(Page page, Func<IPlatformViewHandler, Task> action) => AttachViewAndRun(page, action);
 
 	// Not AttachAndRun: it waits for the view's root to report IsLaidOut, which a MAUI page's root view never does on Android.
@@ -55,12 +61,6 @@ public abstract partial class StatusBarTestBase
 			await AndroidSystemBars.FlushPostedActions(window);
 			AndroidSystemBars.Reset(window);
 		});
-
-	// StatusBar.android.cs adds this many pixels to the status bar height when it sizes the overlay.
-	protected const int overlayHeightPadding = 3;
-
-	protected static int ExpectedOverlayHeight(AWindow window) =>
-		(OperatingSystem.IsAndroidVersionAtLeast(36) ? AndroidSystemBars.StatusBarInset(window) : AndroidSystemBars.FrameworkDimension("status_bar_height")) + overlayHeightPadding;
 
 	// The window flags do not depend on the color, transparent or not (#2351: a transparent color used to lay the window out without limits,
 	// behind the status and navigation bars).

@@ -5,116 +5,30 @@ using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// The static AVFoundation and UIKit calls that CameraManager, CameraProvider and CameraViewExtensions make on iOS and Mac Catalyst answer
-// from the hardware, the permission state and the OS version of the machine. The iOS simulator and CI Macs have no camera, no camera
-// permission and only OS 27, so most of the toolkit code that handles those answers could never run.
-//
-// Rules for the tests that use ObjCMethodReplacement:
-//  - always in a `using`, on the UI thread, and never across an await that lets unrelated work run against the replaced method;
-//  - a replacement never throws (it is called from native code, where a managed exception cannot unwind);
-//  - a replacement that only scripts some receivers forwards the others to the original implementation.
-sealed class ObjCMethodReplacement : IDisposable
-{
-	const string objcLibrary = "/usr/lib/libobjc.dylib";
+// Native signatures: (self, _cmd, arguments...) -> result. IntPtr is an object or a pointer, nint an NSInteger.
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate IntPtr ObjCImplementationObject(IntPtr self, IntPtr selector);
 
-	// Native code calls a replacement through the static trampoline of its signature (ObjCTrampolines), which finds it here: in an iOS or Mac
-	// Catalyst Release build (Mono full AOT) native code can only call a static method marked [MonoPInvokeCallback], and a delegate of an
-	// instance method or a lambda fails with "Attempting to JIT compile method '(wrapper native-to-managed) ...' while running in aot-only
-	// mode". A native caller can still be inside a replacement when it is restored, so a restored method keeps its last replacement here.
-	static readonly Dictionary<IntPtr, Delegate> replacements = [];
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate IntPtr ObjCImplementationObjectObject(IntPtr self, IntPtr selector, IntPtr first);
 
-	readonly IntPtr method;
-	readonly Delegate? outerReplacement;
-	bool isDisposed;
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate IntPtr ObjCImplementationObjectObjectObject(IntPtr self, IntPtr selector, IntPtr first, IntPtr second);
 
-	ObjCMethodReplacement(IntPtr method, Delegate replacement)
-	{
-		this.method = method;
-		var trampoline = ObjCTrampolines.For(replacement);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate IntPtr ObjCImplementationObjectObjectObjectInteger(IntPtr self, IntPtr selector, IntPtr first, IntPtr second, nint third);
 
-		lock (replacements)
-		{
-			replacements.TryGetValue(method, out var registered);
-			replacements[method] = replacement;
-			OriginalImplementation = method_setImplementation(method, trampoline);
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate void ObjCImplementationVoid(IntPtr self, IntPtr selector);
 
-			// A method that already runs the trampoline is replaced a second time: the outer replacement is the original of this one.
-			outerReplacement = OriginalImplementation == trampoline ? registered : null;
-		}
-	}
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate void ObjCImplementationVoidObjectObject(IntPtr self, IntPtr selector, IntPtr first, IntPtr second);
 
-	public IntPtr OriginalImplementation { get; }
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate nint ObjCImplementationInteger(IntPtr self, IntPtr selector);
 
-	// An inherited method is replaced on the class that implements it.
-	public static ObjCMethodReplacement OfInstanceMethod(Type nativeType, string selector, Delegate replacement) =>
-		new(FindMethod(class_getInstanceMethod, nativeType, selector), replacement);
-
-	public static ObjCMethodReplacement OfClassMethod(Type nativeType, string selector, Delegate replacement) =>
-		new(FindMethod(class_getClassMethod, nativeType, selector), replacement);
-
-	// The original implementation of a nested replacement is the trampoline, which would only call the nested replacement again.
-	public TDelegate GetOriginal<TDelegate>() where TDelegate : Delegate =>
-		outerReplacement as TDelegate ?? Marshal.GetDelegateForFunctionPointer<TDelegate>(OriginalImplementation);
-
-	public void Dispose()
-	{
-		if (isDisposed)
-		{
-			return;
-		}
-
-		isDisposed = true;
-		lock (replacements)
-		{
-			method_setImplementation(method, OriginalImplementation);
-			if (outerReplacement is not null)
-			{
-				replacements[method] = outerReplacement;
-			}
-		}
-	}
-
-	// A trampoline knows the receiver and the selector, not the replaced method: that is the method that the receiver's class resolves the
-	// selector to, or a superclass's when an override in a subclass called super.
-	public static TDelegate? Find<TDelegate>(IntPtr self, IntPtr selector) where TDelegate : Delegate
-	{
-		for (var objectiveCClass = object_getClass(self); objectiveCClass != IntPtr.Zero; objectiveCClass = class_getSuperclass(objectiveCClass))
-		{
-			var candidate = class_getInstanceMethod(objectiveCClass, selector);
-			lock (replacements)
-			{
-				if (replacements.TryGetValue(candidate, out var replacement))
-				{
-					return replacement as TDelegate;
-				}
-			}
-		}
-
-		return null;
-	}
-
-	static IntPtr FindMethod(Func<IntPtr, IntPtr, IntPtr> lookup, Type nativeType, string selector)
-	{
-		var found = lookup(Class.GetHandle(nativeType), Selector.GetHandle(selector));
-
-		return found != IntPtr.Zero ? found : throw new MissingMethodException(nativeType.FullName, selector);
-	}
-
-	[DllImport(objcLibrary)]
-	static extern IntPtr class_getClassMethod(IntPtr cls, IntPtr selector);
-
-	[DllImport(objcLibrary)]
-	static extern IntPtr class_getInstanceMethod(IntPtr cls, IntPtr selector);
-
-	[DllImport(objcLibrary)]
-	static extern IntPtr method_setImplementation(IntPtr method, IntPtr implementation);
-
-	[DllImport(objcLibrary)]
-	static extern IntPtr object_getClass(IntPtr nativeObject);
-
-	[DllImport(objcLibrary)]
-	static extern IntPtr class_getSuperclass(IntPtr cls);
-}
+[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+delegate void ObjCBlockInvokeBool(IntPtr block, byte value);
 
 // One static entry point per native signature (see ObjCMethodReplacement). A replacement that cannot be found answers nil, 0 or nothing.
 static class ObjCTrampolines
@@ -168,31 +82,6 @@ static class ObjCTrampolines
 		ObjCMethodReplacement.Find<ObjCImplementationInteger>(self, selector)?.Invoke(self, selector) ?? 0;
 }
 
-// Native signatures: (self, _cmd, arguments...) -> result. IntPtr is an object or a pointer, nint an NSInteger.
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate IntPtr ObjCImplementationObject(IntPtr self, IntPtr selector);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate IntPtr ObjCImplementationObjectObject(IntPtr self, IntPtr selector, IntPtr first);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate IntPtr ObjCImplementationObjectObjectObject(IntPtr self, IntPtr selector, IntPtr first, IntPtr second);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate IntPtr ObjCImplementationObjectObjectObjectInteger(IntPtr self, IntPtr selector, IntPtr first, IntPtr second, nint third);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate void ObjCImplementationVoid(IntPtr self, IntPtr selector);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate void ObjCImplementationVoidObjectObject(IntPtr self, IntPtr selector, IntPtr first, IntPtr second);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate nint ObjCImplementationInteger(IntPtr self, IntPtr selector);
-
-[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-delegate void ObjCBlockInvokeBool(IntPtr block, byte value);
-
 static class ObjCNative
 {
 	const string objcLibrary = "/usr/lib/libobjc.dylib";
@@ -225,6 +114,117 @@ static class ObjCNative
 
 	[DllImport(systemLibrary)]
 	static extern void _Block_release(IntPtr block);
+}
+
+// The static AVFoundation and UIKit calls that CameraManager, CameraProvider and CameraViewExtensions make on iOS and Mac Catalyst answer
+// from the hardware, the permission state and the OS version of the machine. The iOS simulator and CI Macs have no camera, no camera
+// permission and only OS 27, so most of the toolkit code that handles those answers could never run.
+//
+// Rules for the tests that use ObjCMethodReplacement:
+//  - always in a `using`, on the UI thread, and never across an await that lets unrelated work run against the replaced method;
+//  - a replacement never throws (it is called from native code, where a managed exception cannot unwind);
+//  - a replacement that only scripts some receivers forwards the others to the original implementation.
+sealed class ObjCMethodReplacement : IDisposable
+{
+	const string objcLibrary = "/usr/lib/libobjc.dylib";
+
+	// Native code calls a replacement through the static trampoline of its signature (ObjCTrampolines), which finds it here: in an iOS or Mac
+	// Catalyst Release build (Mono full AOT) native code can only call a static method marked [MonoPInvokeCallback], and a delegate of an
+	// instance method or a lambda fails with "Attempting to JIT compile method '(wrapper native-to-managed) ...' while running in aot-only
+	// mode". A native caller can still be inside a replacement when it is restored, so a restored method keeps its last replacement here.
+	static readonly Dictionary<IntPtr, Delegate> replacements = [];
+
+	readonly IntPtr method;
+	readonly Delegate? outerReplacement;
+	bool isDisposed;
+
+	ObjCMethodReplacement(IntPtr method, Delegate replacement)
+	{
+		this.method = method;
+		var trampoline = ObjCTrampolines.For(replacement);
+
+		lock (replacements)
+		{
+			replacements.TryGetValue(method, out var registered);
+			replacements[method] = replacement;
+			OriginalImplementation = method_setImplementation(method, trampoline);
+
+			// A method that already runs the trampoline is replaced a second time: the outer replacement is the original of this one.
+			outerReplacement = OriginalImplementation == trampoline ? registered : null;
+		}
+	}
+
+	public IntPtr OriginalImplementation { get; }
+
+	// An inherited method is replaced on the class that implements it.
+	public static ObjCMethodReplacement OfInstanceMethod(Type nativeType, string selector, Delegate replacement) =>
+		new(FindMethod(class_getInstanceMethod, nativeType, selector), replacement);
+
+	public static ObjCMethodReplacement OfClassMethod(Type nativeType, string selector, Delegate replacement) =>
+		new(FindMethod(class_getClassMethod, nativeType, selector), replacement);
+
+	// A trampoline knows the receiver and the selector, not the replaced method: that is the method that the receiver's class resolves the
+	// selector to, or a superclass's when an override in a subclass called super.
+	public static TDelegate? Find<TDelegate>(IntPtr self, IntPtr selector) where TDelegate : Delegate
+	{
+		for (var objectiveCClass = object_getClass(self); objectiveCClass != IntPtr.Zero; objectiveCClass = class_getSuperclass(objectiveCClass))
+		{
+			var candidate = class_getInstanceMethod(objectiveCClass, selector);
+			lock (replacements)
+			{
+				if (replacements.TryGetValue(candidate, out var replacement))
+				{
+					return replacement as TDelegate;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	// The original implementation of a nested replacement is the trampoline, which would only call the nested replacement again.
+	public TDelegate GetOriginal<TDelegate>() where TDelegate : Delegate =>
+		outerReplacement as TDelegate ?? Marshal.GetDelegateForFunctionPointer<TDelegate>(OriginalImplementation);
+
+	public void Dispose()
+	{
+		if (isDisposed)
+		{
+			return;
+		}
+
+		isDisposed = true;
+		lock (replacements)
+		{
+			method_setImplementation(method, OriginalImplementation);
+			if (outerReplacement is not null)
+			{
+				replacements[method] = outerReplacement;
+			}
+		}
+	}
+
+	static IntPtr FindMethod(Func<IntPtr, IntPtr, IntPtr> lookup, Type nativeType, string selector)
+	{
+		var found = lookup(Class.GetHandle(nativeType), Selector.GetHandle(selector));
+
+		return found != IntPtr.Zero ? found : throw new MissingMethodException(nativeType.FullName, selector);
+	}
+
+	[DllImport(objcLibrary)]
+	static extern IntPtr class_getClassMethod(IntPtr cls, IntPtr selector);
+
+	[DllImport(objcLibrary)]
+	static extern IntPtr class_getInstanceMethod(IntPtr cls, IntPtr selector);
+
+	[DllImport(objcLibrary)]
+	static extern IntPtr method_setImplementation(IntPtr method, IntPtr implementation);
+
+	[DllImport(objcLibrary)]
+	static extern IntPtr object_getClass(IntPtr nativeObject);
+
+	[DllImport(objcLibrary)]
+	static extern IntPtr class_getSuperclass(IntPtr cls);
 }
 
 // UIDevice.CheckSystemVersion(major, minor) compares with a Version that the platform assembly parses once from UIDevice.SystemVersion and

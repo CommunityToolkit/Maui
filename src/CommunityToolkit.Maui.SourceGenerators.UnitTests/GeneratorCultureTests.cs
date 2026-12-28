@@ -205,6 +205,8 @@ public class GeneratorCultureTests : BaseTest
 		Assert.Contains("@\"line1" + eol + "line2\"", generatedText, StringComparison.Ordinal);
 	}
 
+	internal static List<MetadataReference> GetReferences() => [.. SharedMetadataReferences.TrustedPlatformAssemblies];
+
 	static Dictionary<string, string> RunGenerators(string source, CultureInfo culture, out List<Diagnostic> errors)
 	{
 		var originalCulture = CultureInfo.CurrentCulture;
@@ -245,6 +247,4 @@ public class GeneratorCultureTests : BaseTest
 			CultureInfo.CurrentUICulture = originalUiCulture;
 		}
 	}
-
-	internal static List<MetadataReference> GetReferences() => [.. SharedMetadataReferences.TrustedPlatformAssemblies];
 }

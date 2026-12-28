@@ -663,6 +663,29 @@ public class CameraViewHandlerAppleConnectTests : CameraHandlerTestBase
 		});
 	}
 
+	// The factory is static: it is set only while a handler creates its platform view, so that no other handler gets a view from it
+	static void WithThePlatformViewFactoryOfTheApp(Func<UIView> createPlatformView, Action action)
+	{
+		var previousFactory = CameraViewHandler.PlatformViewFactory;
+		CameraViewHandler.PlatformViewFactory = _ => createPlatformView();
+
+		try
+		{
+			action();
+		}
+		finally
+		{
+			CameraViewHandler.PlatformViewFactory = previousFactory;
+		}
+	}
+
+	static void DisconnectAndRelease(CameraView view)
+	{
+		view.Handler?.DisconnectHandler();
+		view.Handler = null;
+		view.Dispose();
+	}
+
 	// Disconnecting the handler at the end disposes the manager, whose session stop raises if a failed start left its configuration block open.
 	async Task ConnectAsync(ICameraProvider provider, Action<CameraView, CameraViewHandler, IReadOnlyList<Exception>, IReadOnlyList<Exception>> test, CameraInfo? selectedCamera = null)
 	{
@@ -708,28 +731,5 @@ public class CameraViewHandlerAppleConnectTests : CameraHandlerTestBase
 		}
 
 		return (handler, exception, context.Drain());
-	}
-
-	// The factory is static: it is set only while a handler creates its platform view, so that no other handler gets a view from it
-	static void WithThePlatformViewFactoryOfTheApp(Func<UIView> createPlatformView, Action action)
-	{
-		var previousFactory = CameraViewHandler.PlatformViewFactory;
-		CameraViewHandler.PlatformViewFactory = _ => createPlatformView();
-
-		try
-		{
-			action();
-		}
-		finally
-		{
-			CameraViewHandler.PlatformViewFactory = previousFactory;
-		}
-	}
-
-	static void DisconnectAndRelease(CameraView view)
-	{
-		view.Handler?.DisconnectHandler();
-		view.Handler = null;
-		view.Dispose();
 	}
 }

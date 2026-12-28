@@ -202,6 +202,10 @@ public class MediaManagerLifecycleAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Asked of MediaManager itself: a subclass does not report the private fields of its base class
+	static object? GetPrivateField(MediaManager manager, string name) =>
+		typeof(MediaManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
+
 	// Media3 refuses a second live session with the same id, so building one shows whether the manager's session was released.
 	void BuildAndReleaseSession(string id)
 	{
@@ -215,10 +219,6 @@ public class MediaManagerLifecycleAndroidTests : MediaElementAndroidTestBase
 			player.Release();
 		}
 	}
-
-	// Asked of MediaManager itself: a subclass does not report the private fields of its base class
-	static object? GetPrivateField(MediaManager manager, string name) =>
-		typeof(MediaManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
 
 	sealed class ContextWithoutResources(Context baseContext) : ContextWrapper(baseContext)
 	{

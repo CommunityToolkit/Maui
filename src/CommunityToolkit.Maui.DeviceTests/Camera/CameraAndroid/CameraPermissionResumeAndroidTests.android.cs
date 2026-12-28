@@ -305,17 +305,6 @@ public class CameraPermissionResumeAndroidTests : CameraAndroidTestBase
 		}, previewView);
 	}
 
-	async Task<(ConfigurableContext Context, StubCameraProvider Provider)> SetupWithoutTheCameraPermissionAsync([CallerMemberName] string? testName = null)
-	{
-		SetupBuilder(testName: testName);
-		EnsureCameraPermissions();
-		var provider = new StubCameraProvider { AvailableCameras = await GetRealCamerasAsync() };
-		var context = new ConfigurableContext(AppContext);
-		context.DeniedPermissions.Add(CameraPermission);
-
-		return (context, provider);
-	}
-
 	static async Task<CameraErrorRecorder> ConnectWithoutTheCameraPermissionAsync(ManagerSession session)
 	{
 		var errors = new CameraErrorRecorder(session.View);
@@ -356,6 +345,17 @@ public class CameraPermissionResumeAndroidTests : CameraAndroidTestBase
 		}
 	}
 
+	async Task<(ConfigurableContext Context, StubCameraProvider Provider)> SetupWithoutTheCameraPermissionAsync([CallerMemberName] string? testName = null)
+	{
+		SetupBuilder(testName: testName);
+		EnsureCameraPermissions();
+		var provider = new StubCameraProvider { AvailableCameras = await GetRealCamerasAsync() };
+		var context = new ConfigurableContext(AppContext);
+		context.DeniedPermissions.Add(CameraPermission);
+
+		return (context, provider);
+	}
+
 	// Observing a lifecycle replays its events up to its current state, so a resume only counts once the activity paused.
 	sealed class PauseThenResumeObserver(Action? onResumed) : Java.Lang.Object, ILifecycleEventObserver
 	{
@@ -386,11 +386,11 @@ sealed class GatedCameraProvider(IReadOnlyList<CommunityToolkit.Maui.Core.Camera
 	readonly TaskCompletionSource refreshStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+	public event EventHandler<IReadOnlyList<CommunityToolkit.Maui.Core.CameraInfo>?>? AvailableCamerasChanged;
+
 	public IReadOnlyList<CommunityToolkit.Maui.Core.CameraInfo>? AvailableCameras { get; private set; }
 
 	public Task RefreshStarted => refreshStarted.Task;
-
-	public event EventHandler<IReadOnlyList<CommunityToolkit.Maui.Core.CameraInfo>?>? AvailableCamerasChanged;
 
 	public async Task RefreshAvailableCameras(CancellationToken token)
 	{

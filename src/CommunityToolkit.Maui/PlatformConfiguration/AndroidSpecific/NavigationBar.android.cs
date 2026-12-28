@@ -159,29 +159,6 @@ static partial class NavigationBar
 		}
 	}
 
-	[SupportedOSPlatform("android35.0")]
-	static AView AddNavigationBarOverlay(Activity activity, ViewGroup decorGroup)
-	{
-		var navigationBarOverlay = new AView(activity)
-		{
-			Tag = navigationBarOverlayTag,
-
-			// Without an outline, the elevation below casts no shadow
-			OutlineProvider = null
-		};
-
-		// The decor view adds its own navigation bar background (with three-button navigation, a scrim of the window's background color) the first
-		// time the window dispatches its insets: after the overlay when a page applies its color before that, as the first page of an app or of a
-		// recreated activity does. The decor view draws its children in child order unless they have an elevation, so the overlay has one.
-		navigationBarOverlay.SetZ(navigationBarOverlayElevation);
-
-		navigationBarOverlay.SetOnApplyWindowInsetsListener(new NavigationBarOverlayInsetsListener());
-		UpdateNavigationBarOverlayLayout(navigationBarOverlay, decorGroup.RootWindowInsets);
-		decorGroup.AddView(navigationBarOverlay);
-
-		return navigationBarOverlay;
-	}
-
 	// Laid out like the decor view's own navigation bar background: at the bottom, or, with three-button navigation in landscape, at the right or the left edge
 	[SupportedOSPlatform("android35.0")]
 	internal static void UpdateNavigationBarOverlayLayout(AView navigationBarOverlay, WindowInsets? windowInsets)
@@ -213,6 +190,29 @@ static partial class NavigationBar
 	{
 		PageHandler.Mapper.Add(ColorProperty.PropertyName, MapNavigationColorProperty);
 		PageHandler.Mapper.Add(StyleProperty.PropertyName, MapNavigationStyleProperty);
+	}
+
+	[SupportedOSPlatform("android35.0")]
+	static AView AddNavigationBarOverlay(Activity activity, ViewGroup decorGroup)
+	{
+		var navigationBarOverlay = new AView(activity)
+		{
+			Tag = navigationBarOverlayTag,
+
+			// Without an outline, the elevation below casts no shadow
+			OutlineProvider = null
+		};
+
+		// The decor view adds its own navigation bar background (with three-button navigation, a scrim of the window's background color) the first
+		// time the window dispatches its insets: after the overlay when a page applies its color before that, as the first page of an app or of a
+		// recreated activity does. The decor view draws its children in child order unless they have an elevation, so the overlay has one.
+		navigationBarOverlay.SetZ(navigationBarOverlayElevation);
+
+		navigationBarOverlay.SetOnApplyWindowInsetsListener(new NavigationBarOverlayInsetsListener());
+		UpdateNavigationBarOverlayLayout(navigationBarOverlay, decorGroup.RootWindowInsets);
+		decorGroup.AddView(navigationBarOverlay);
+
+		return navigationBarOverlay;
 	}
 
 	static partial void RestoreNavigationBarColorIfCleared(BindableObject bindable)
@@ -333,6 +333,8 @@ static partial class NavigationBar
 		return takenChanges;
 	}
 
+	readonly record struct NavigationBarAppearance(bool IsLight, bool IsForcedLight, int? NavigationBarColor);
+
 	// The window is held with a Java weak reference, because the .NET object of a Java window can be collected and created again while the window lives on
 	sealed class WindowChange<T>(AWindow changedWindow, T original, Page owner) : IDisposable
 	{
@@ -349,8 +351,6 @@ static partial class NavigationBar
 
 		public void Dispose() => windowReference.Dispose();
 	}
-
-	readonly record struct NavigationBarAppearance(bool IsLight, bool IsForcedLight, int? NavigationBarColor);
 
 	[SupportedOSPlatform("android35.0")]
 	sealed class NavigationBarOverlayInsetsListener : Java.Lang.Object, AView.IOnApplyWindowInsetsListener

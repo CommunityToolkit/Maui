@@ -40,11 +40,6 @@ public class CodeFixProviderCatalogTests
 
 	public static TheoryData<Type> ProviderTypes => [.. providerTypes];
 
-	static IEnumerable<string> GetFixedIds() => providerTypes.SelectMany(static type => CreateProvider(type).FixableDiagnosticIds);
-
-	static CodeFixProvider CreateProvider(Type providerType) =>
-		(CodeFixProvider)(Activator.CreateInstance(providerType) ?? throw new InvalidOperationException($"{providerType} cannot be created."));
-
 	[Fact]
 	public void Providers_ExistForTheBindablePropertyRules()
 	{
@@ -127,4 +122,9 @@ public class CodeFixProviderCatalogTests
 
 		Assert.Equal(idsWithCodeFix, fixedIds);
 	}
+
+	static IEnumerable<string> GetFixedIds() => providerTypes.SelectMany(static type => CreateProvider(type).FixableDiagnosticIds);
+
+	static CodeFixProvider CreateProvider(Type providerType) =>
+		(CodeFixProvider)(Activator.CreateInstance(providerType) ?? throw new InvalidOperationException($"{providerType} cannot be created."));
 }

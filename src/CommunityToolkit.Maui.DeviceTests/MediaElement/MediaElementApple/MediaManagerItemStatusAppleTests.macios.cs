@@ -18,47 +18,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 {
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
-	static AVAsset VideoAsset() => AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("video", "mp4")));
-
-	static NSError ItemError(string description, string? reason = null)
-	{
-		var userInfo = reason is null
-			? NSDictionary.FromObjectAndKey(new NSString(description), NSError.LocalizedDescriptionKey)
-			: NSDictionary.FromObjectsAndKeys(
-				new NSObject[] { new NSString(description), new NSString(reason) },
-				new NSObject[] { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
-		return new NSError(new NSString("test-domain"), 7, userInfo);
-	}
-
 	const string noTracksToPlayMessage = "The media has no tracks to play.";
-
-	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
-	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
-	{
-		await handler.Manager!.PosterUpdateTask;
-		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
-	}
-
-	static async Task WithFakePlayerAsync(AppleMediaManager manager, AppleFakeAVPlayer fake, Func<Task> action)
-	{
-		var player = manager.NativePlayer;
-		manager.NativePlayer = fake;
-		try
-		{
-			await action();
-		}
-		finally
-		{
-			// Dispose needs the real player.
-			manager.NativePlayer = player;
-			fake.AfterNextReplace = fake.AfterPlay = fake.AfterRateSet = null;
-			fake.Pause();
-			fake.ReplaceCurrentItemWithPlayerItem(null);
-			fake.Dispose();
-		}
-	}
 
 	[Fact]
 	public async Task ReadyToPlayStatusOpensTheMediaOnlyOnce()
@@ -808,4 +768,44 @@ public class MediaManagerItemStatusAppleTests : AppleMediaElementTestBase
 			Assert.Null(manager.NativeCurrentItemErrorObserver);
 		});
 	}
+
+	static AVAsset VideoAsset() => AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("video", "mp4")));
+
+	static NSError ItemError(string description, string? reason = null)
+	{
+		var userInfo = reason is null
+			? NSDictionary.FromObjectAndKey(new NSString(description), NSError.LocalizedDescriptionKey)
+			: NSDictionary.FromObjectsAndKeys(
+				new NSObject[] { new NSString(description), new NSString(reason) },
+				new NSObject[] { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
+		return new NSError(new NSString("test-domain"), 7, userInfo);
+	}
+
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
+
+	static async Task WithFakePlayerAsync(AppleMediaManager manager, AppleFakeAVPlayer fake, Func<Task> action)
+	{
+		var player = manager.NativePlayer;
+		manager.NativePlayer = fake;
+		try
+		{
+			await action();
+		}
+		finally
+		{
+			// Dispose needs the real player.
+			manager.NativePlayer = player;
+			fake.AfterNextReplace = fake.AfterPlay = fake.AfterRateSet = null;
+			fake.Pause();
+			fake.ReplaceCurrentItemWithPlayerItem(null);
+			fake.Dispose();
+		}
+	}
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

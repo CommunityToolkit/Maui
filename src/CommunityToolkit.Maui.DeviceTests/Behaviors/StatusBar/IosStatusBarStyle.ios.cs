@@ -17,9 +17,24 @@ public enum StatusBarWindowPage
 	ModalPage
 }
 
+// The background is neither near-white nor near-black (the tests use red pages and bars). The time, signal and battery cover about 5,500
+// pixels of the iOS 27 simulator's status bar (3x) in one color.
+readonly record struct StatusBarContent(int LightPixels, int DarkPixels, string Region)
+{
+	const int minimumContentPixels = 500;
+
+	public bool IsLight => LightPixels >= minimumContentPixels && DarkPixels * 10 < LightPixels;
+
+	public bool IsDark => DarkPixels >= minimumContentPixels && LightPixels * 10 < DarkPixels;
+
+	public override string ToString() => $"{LightPixels} near-white and {DarkPixels} near-black pixels in {Region}";
+}
 // Call it on the UI thread.
 static class IosStatusBarStyle
 {
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+	delegate IntPtr CreateScreenImage();
+
 	// UIKit asks the topmost view controller presented over the root view controller, and from there the end of its
 	// ChildViewControllerForStatusBarStyle chain.
 	public static UIViewController StyleProvider(UIWindow window)
@@ -54,22 +69,6 @@ static class IosStatusBarStyle
 
 		return (UIStatusBarStyle)((delegate* unmanaged<IntPtr, IntPtr, nint>)implementation)(viewController.Handle, selector);
 	}
-
-	// The classes that .NET registers for managed subclasses, such as NavigationRenderer, and the ones that KVO creates are not in UIKitCore.
-	static IntPtr NearestUIKitClass(UIViewController viewController)
-	{
-		for (var objectiveCClass = object_getClass(viewController.Handle); objectiveCClass != IntPtr.Zero; objectiveCClass = class_getSuperclass(objectiveCClass))
-		{
-			if (Marshal.PtrToStringUTF8(class_getImageName(objectiveCClass)) is string imageName && imageName.EndsWith("/UIKitCore", StringComparison.Ordinal))
-			{
-				return objectiveCClass;
-			}
-		}
-
-		throw new InvalidOperationException($"{viewController.GetType().Name} derives from no UIKit class.");
-	}
-
-	static IntPtr UIKitImplementation(IntPtr method) => method_getImplementation(method);
 
 	// iOS 16 and earlier report Default as the content they resolve it to for the user interface style; iOS 17 keeps Default and adapts it.
 	public static UIStatusBarStyle SceneStyle(UIStatusBarStyle style, UITraitCollection traitCollection) =>
@@ -136,8 +135,21 @@ static class IosStatusBarStyle
 		return new StatusBarContent(lightPixels, darkPixels, $"the top {stripHeight} rows of the {width}x{height} screen (status bar frame {statusBarFrame}, scale {image.CurrentScale})");
 	}
 
-	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-	delegate IntPtr CreateScreenImage();
+	// The classes that .NET registers for managed subclasses, such as NavigationRenderer, and the ones that KVO creates are not in UIKitCore.
+	static IntPtr NearestUIKitClass(UIViewController viewController)
+	{
+		for (var objectiveCClass = object_getClass(viewController.Handle); objectiveCClass != IntPtr.Zero; objectiveCClass = class_getSuperclass(objectiveCClass))
+		{
+			if (Marshal.PtrToStringUTF8(class_getImageName(objectiveCClass)) is string imageName && imageName.EndsWith("/UIKitCore", StringComparison.Ordinal))
+			{
+				return objectiveCClass;
+			}
+		}
+
+		throw new InvalidOperationException($"{viewController.GetType().Name} derives from no UIKit class.");
+	}
+
+	static IntPtr UIKitImplementation(IntPtr method) => method_getImplementation(method);
 
 	[DllImport(ObjCRuntime.Constants.ObjectiveCLibrary)]
 	static extern IntPtr object_getClass(IntPtr obj);
@@ -153,17 +165,4 @@ static class IosStatusBarStyle
 
 	[DllImport(ObjCRuntime.Constants.ObjectiveCLibrary)]
 	static extern IntPtr method_getImplementation(IntPtr method);
-}
-
-// The background is neither near-white nor near-black (the tests use red pages and bars). The time, signal and battery cover about 5,500
-// pixels of the iOS 27 simulator's status bar (3x) in one color.
-readonly record struct StatusBarContent(int LightPixels, int DarkPixels, string Region)
-{
-	const int minimumContentPixels = 500;
-
-	public bool IsLight => LightPixels >= minimumContentPixels && DarkPixels * 10 < LightPixels;
-
-	public bool IsDark => DarkPixels >= minimumContentPixels && LightPixels * 10 < DarkPixels;
-
-	public override string ToString() => $"{LightPixels} near-white and {DarkPixels} near-black pixels in {Region}";
 }

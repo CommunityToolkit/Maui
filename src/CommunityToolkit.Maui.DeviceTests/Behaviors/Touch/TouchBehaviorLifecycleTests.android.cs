@@ -488,13 +488,6 @@ public partial class TouchBehaviorLifecycleTests
 		liveView.SetOnGenericMotionListener(null);
 	}
 
-	sealed class CountingClickListener : Java.Lang.Object, Android.Views.View.IOnClickListener
-	{
-		public int Clicks { get; private set; }
-
-		public void OnClick(Android.Views.View? v) => Clicks++;
-	}
-
 	static void InvokeUpdateClickHandler(TouchBehavior behavior) =>
 		(typeof(TouchBehavior).GetMethod("UpdateClickHandler", BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new MissingMethodException(nameof(TouchBehavior), "UpdateClickHandler")).Invoke(behavior, null);
@@ -554,4 +547,11 @@ public partial class TouchBehaviorLifecycleTests
 	static void SetHoverSupported(TouchBehavior behavior, bool value) =>
 		(typeof(TouchBehavior).GetField("isHoverSupported", BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new MissingFieldException(nameof(TouchBehavior), "isHoverSupported")).SetValue(behavior, value);
+
+	sealed class CountingClickListener : Java.Lang.Object, Android.Views.View.IOnClickListener
+	{
+		public int Clicks { get; private set; }
+
+		public void OnClick(Android.Views.View? v) => Clicks++;
+	}
 }

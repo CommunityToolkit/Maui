@@ -24,6 +24,12 @@ public class ModifierAndHostKeywordTests : BaseTest
 
 	public static TheoryData<string, string> ModifierCases { get; } = CreateModifierCases();
 
+	public static TheoryData<string, string> FileLocalHostCases { get; } = CreateFileLocalHostCases();
+
+	public static TheoryData<string, string, string> NonPartialContainerCases { get; } = CreateNonPartialContainerCases();
+
+	public static TheoryData<string, string, string> HostCases { get; } = CreateHostCases();
+
 	[Theory]
 	[MemberData(nameof(ModifierCases))]
 	public void BindablePropertyWithModifier_GeneratesCodeThatCompilesCleanly(string cultureName, string declaration)
@@ -243,8 +249,6 @@ public class ModifierAndHostKeywordTests : BaseTest
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG027");
 	}
 
-	public static TheoryData<string, string> FileLocalHostCases { get; } = CreateFileLocalHostCases();
-
 	[Theory]
 	[MemberData(nameof(FileLocalHostCases))]
 	public void BindablePropertyOnFileLocalHost_ReportsOneErrorOnTheUserCodeAndKeepsGeneratingTheRest(string cultureName, string hostDeclaration)
@@ -260,8 +264,6 @@ public class ModifierAndHostKeywordTests : BaseTest
 		Assert.DoesNotContain(result.Sources.Keys, static fileName => fileName.Contains("Host", StringComparison.Ordinal));
 		Assert.Contains(result.Sources.Keys, static fileName => fileName.Contains("GoodView", StringComparison.Ordinal));
 	}
-
-	public static TheoryData<string, string, string> NonPartialContainerCases { get; } = CreateNonPartialContainerCases();
 
 	[Theory]
 	[MemberData(nameof(NonPartialContainerCases))]
@@ -456,8 +458,6 @@ public class ModifierAndHostKeywordTests : BaseTest
 
 		return cases;
 	}
-
-	public static TheoryData<string, string, string> HostCases { get; } = CreateHostCases();
 
 	static TheoryData<string, string> CreateModifierCases()
 	{

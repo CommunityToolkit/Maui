@@ -13,6 +13,11 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// </summary>
 static class AttachedBindablePropertyRules
 {
+	internal const string ValidBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
+	internal const string ValidAccessModifierNames = ValidBindablePropertyAccessModifierNames + ", None";
+	internal const string BindablePropertyFieldHostAlternatives = "Public, Internal or Private";
+	internal const string AccessorHostAlternatives = "Public, Internal, Private or None";
+	internal static readonly string[] AccessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
 	const int publicAccessModifierValue = 0;
 	const int internalAccessModifierValue = 1;
 	const int protectedInternalAccessModifierValue = 2;
@@ -21,16 +26,11 @@ static class AttachedBindablePropertyRules
 	const int privateAccessModifierValue = 5;
 	const int noneAccessModifierValue = 6;
 	const string bindablePropertyAccessibilityArgumentName = "BindablePropertyAccessibility";
-	internal const string ValidBindablePropertyAccessModifierNames = "Public, Internal, ProtectedInternal, Protected, PrivateProtected, Private";
-	internal const string ValidAccessModifierNames = ValidBindablePropertyAccessModifierNames + ", None";
-	internal const string BindablePropertyFieldHostAlternatives = "Public, Internal or Private";
-	internal const string AccessorHostAlternatives = "Public, Internal, Private or None";
 
 	static readonly string[] ignoredSettingsForDeclaredField = ["BindablePropertyAccessibility", "BindablePropertyXmlDocumentation"];
 	static readonly string[] getterSettingsIgnoredForDeclaredAccessor = ["GetterAccessibility", "GetterMethodXmlDocumentation"];
 	static readonly string[] setterSettingsIgnoredForDeclaredAccessor = ["SetterMethodXmlDocumentation"];
 	static readonly (string AccessibilityName, string DocumentationName, string MethodPrefix)[] accessorDocumentationSettings = [("GetterAccessibility", "GetterMethodXmlDocumentation", "Get"), ("SetterAccessibility", "SetterMethodXmlDocumentation", "Set")];
-	internal static readonly string[] AccessibilityArgumentNames = ["GetterAccessibility", "SetterAccessibility", bindablePropertyAccessibilityArgumentName];
 	static readonly ImmutableDictionary<string, string?> publicTypeNeededProperties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticPropertyNames.SuggestedAccessModifier, "Public");
 
 	public static Diagnostic CreateNonPartialRecordHostDiagnostic(INamedTypeSymbol hostSymbol) =>
@@ -145,6 +145,98 @@ static class AttachedBindablePropertyRules
 		return true;
 	}
 
+	internal static Accessibility GetAccessibility(int accessModifierValue)
+	{
+		return accessModifierValue switch
+		{
+			internalAccessModifierValue => Accessibility.Internal,
+			protectedInternalAccessModifierValue => Accessibility.ProtectedOrInternal,
+			protectedAccessModifierValue => Accessibility.Protected,
+			privateProtectedAccessModifierValue => Accessibility.ProtectedAndInternal,
+			privateAccessModifierValue => Accessibility.Private,
+			_ => Accessibility.Public
+		};
+	}
+
+	internal static bool IsNameOfBindablePropertyOfHost(INamedTypeSymbol hostSymbol, string propertyName) =>
+		hostSymbol.GetMembers(propertyName).OfType<IPropertySymbol>().Any(static property => SymbolMatching.HasAttribute(property, SymbolMatching.BindablePropertyAttributeMetadataName));
+
+	internal static bool IsNoneAccessModifier(int modifierValue) => modifierValue is noneAccessModifierValue;
+
+	internal static bool IsNullableArgumentSet(AttributeData attributeData) =>
+		attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "IsNullable").Value.Value is true;
+
+	// A partial method of the same name whose first parameter is not a BindableObject is the user's own overload, not one the generator implements.
+	internal static IEnumerable<IMethodSymbol> FindDeclaredPartialAccessorCandidates(INamedTypeSymbol hostSymbol, string accessorName, int parameterCount) =>
+		hostSymbol.GetMembers(accessorName).OfType<IMethodSymbol>().Where(method => method.IsPartialDefinition && method.Parameters.Length == parameterCount && IsBindableObject(method.Parameters[0].Type));
+
+	internal static bool IsGetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
+		method.IsStatic && method.Arity is 0 && method.RefKind is RefKind.None && method.Parameters.Length is 1 && method.Parameters[0].RefKind is RefKind.None && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.ReturnType, typeArgument, isNullable);
+
+	internal static bool IsSetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
+		method.IsStatic && method.Arity is 0 && method.ReturnsVoid && method.Parameters.Length is 2 && method.Parameters.All(static parameter => parameter.RefKind is RefKind.None) && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.Parameters[1].Type, typeArgument, isNullable);
+
+	internal static ITypeSymbol ConvertToNonNullableTypeSymbol(ITypeSymbol typeSymbol)
+	{
+		if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType)
+		{
+			return nullableType.TypeArguments[0];
+		}
+
+		return typeSymbol.NullableAnnotation is NullableAnnotation.Annotated ? typeSymbol.WithNullableAnnotation(NullableAnnotation.None) : typeSymbol;
+	}
+
+	// The attributes of the class and of all its constructors end up in one generated file, so names must be unique across all of them.
+	// File-local hosts of the same name in other files share that generated file too, because the generated name does not tell them apart.
+	internal static ImmutableArray<AttachedAttributeIdentity> GetAllAttachedAttributesOfHost(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
+	{
+		var identities = ImmutableArray.CreateBuilder<AttachedAttributeIdentity>();
+
+		foreach (var host in FindHostsSharingGeneratedType(hostSymbol))
+		{
+			AddAttachedAttributeIdentities(host, host.Equals(hostSymbol, SymbolEqualityComparer.Default), identities, cancellationToken);
+		}
+
+		return identities.ToImmutable();
+	}
+
+	internal static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
+	{
+		var accessibility = attributeData.NamedArguments
+			.FirstOrDefault(x => x.Key == "SetterAccessibility")
+			.Value;
+
+		// IsNull comes first because reading Value of a null array constant throws.
+		if (accessibility.IsNull || accessibility.Value is not int enumValue)
+		{
+			return false;
+		}
+
+		return IsReadOnlySetterAccessModifier(enumValue);
+	}
+
+	internal static bool IsReadOnlySetterAccessModifier(int modifierValue) =>
+		modifierValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
+
+	internal static bool IsProtectedFamily(int modifierValue) =>
+		modifierValue is protectedInternalAccessModifierValue or protectedAccessModifierValue or privateProtectedAccessModifierValue;
+
+	internal static string GetAccessModifierName(int modifierValue) => modifierValue switch
+	{
+		protectedInternalAccessModifierValue => "ProtectedInternal",
+		protectedAccessModifierValue => "Protected",
+		_ => "PrivateProtected"
+	};
+
+	internal static bool IsValidAttachedPropertyName(string propertyName) =>
+		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
+
+	internal static bool IsValidAccessModifier(int modifierValue, bool isBindablePropertyField)
+	{
+		var isInRange = modifierValue is >= 0 and <= noneAccessModifierValue;
+		return isInRange && !(isBindablePropertyField && IsNoneAccessModifier(modifierValue));
+	}
+
 	static bool IsGetterDeclaredByUser(INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, bool isNullable) =>
 		FindDeclaredPartialAccessorCandidates(hostSymbol, "Get" + propertyName, parameterCount: 1).Any()
 		|| FindMethodsWrittenInFull(hostSymbol, "Get" + propertyName).Any(method => IsGetterSignatureValid(method, typeArgument, isNullable));
@@ -239,22 +331,6 @@ static class AttachedBindablePropertyRules
 		return argument.IsNull || argument.Value is not int modifierValue ? Accessibility.Public : GetAccessibility(modifierValue);
 	}
 
-	internal static Accessibility GetAccessibility(int accessModifierValue)
-	{
-		return accessModifierValue switch
-		{
-			internalAccessModifierValue => Accessibility.Internal,
-			protectedInternalAccessModifierValue => Accessibility.ProtectedOrInternal,
-			protectedAccessModifierValue => Accessibility.Protected,
-			privateProtectedAccessModifierValue => Accessibility.ProtectedAndInternal,
-			privateAccessModifierValue => Accessibility.Private,
-			_ => Accessibility.Public
-		};
-	}
-
-	internal static bool IsNameOfBindablePropertyOfHost(INamedTypeSymbol hostSymbol, string propertyName) =>
-		hostSymbol.GetMembers(propertyName).OfType<IPropertySymbol>().Any(static property => SymbolMatching.HasAttribute(property, SymbolMatching.BindablePropertyAttributeMetadataName));
-
 	// A partial getter or setter asks the generator to implement it, with or without a declared field.
 	// A method written in full is left alone when it has the generated types; with the generated C# signature but another return type or modifiers it would clash with the generated method (CS0111).
 	static bool AreDeclaredAccessorsValid(AttributeData attributeData, INamedTypeSymbol hostSymbol, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
@@ -303,8 +379,6 @@ static class AttachedBindablePropertyRules
 
 	static bool IsAccessibilityNone(AttributeData attributeData, string accessibilityArgumentName) =>
 		attributeData.NamedArguments.FirstOrDefault(argument => argument.Key.Equals(accessibilityArgumentName, StringComparison.Ordinal)).Value.Value is int modifierValue && IsNoneAccessModifier(modifierValue);
-
-	internal static bool IsNoneAccessModifier(int modifierValue) => modifierValue is noneAccessModifierValue;
 
 	static void ReportIgnoredSettings(AttributeData attributeData, INamedTypeSymbol hostSymbol, IFieldSymbol? declaredField, string propertyName, ITypeSymbol typeArgument, Location? attributeLocation, List<Diagnostic> diagnostics)
 	{
@@ -398,19 +472,6 @@ static class AttachedBindablePropertyRules
 		}
 	}
 
-	internal static bool IsNullableArgumentSet(AttributeData attributeData) =>
-		attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "IsNullable").Value.Value is true;
-
-	// A partial method of the same name whose first parameter is not a BindableObject is the user's own overload, not one the generator implements.
-	internal static IEnumerable<IMethodSymbol> FindDeclaredPartialAccessorCandidates(INamedTypeSymbol hostSymbol, string accessorName, int parameterCount) =>
-		hostSymbol.GetMembers(accessorName).OfType<IMethodSymbol>().Where(method => method.IsPartialDefinition && method.Parameters.Length == parameterCount && IsBindableObject(method.Parameters[0].Type));
-
-	internal static bool IsGetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
-		method.IsStatic && method.Arity is 0 && method.RefKind is RefKind.None && method.Parameters.Length is 1 && method.Parameters[0].RefKind is RefKind.None && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.ReturnType, typeArgument, isNullable);
-
-	internal static bool IsSetterSignatureValid(IMethodSymbol method, ITypeSymbol typeArgument, bool isNullable) =>
-		method.IsStatic && method.Arity is 0 && method.ReturnsVoid && method.Parameters.Length is 2 && method.Parameters.All(static parameter => parameter.RefKind is RefKind.None) && IsBindableObject(method.Parameters[0].Type) && IsTypeTheGeneratorWrites(method.Parameters[1].Type, typeArgument, isNullable);
-
 	static bool IsBindableObject(ITypeSymbol type) => SymbolMatching.IsNamedType(type, "Microsoft.Maui.Controls.BindableObject");
 
 	// A nullable reference annotation only warns when it differs, but 'int' against 'int?' is a different type, so the nullable value type must agree.
@@ -421,30 +482,6 @@ static class AttachedBindablePropertyRules
 	}
 
 	static bool IsNullableValueType(ITypeSymbol type) => type.OriginalDefinition.SpecialType is SpecialType.System_Nullable_T;
-
-	internal static ITypeSymbol ConvertToNonNullableTypeSymbol(ITypeSymbol typeSymbol)
-	{
-		if (typeSymbol is INamedTypeSymbol { IsGenericType: true, ConstructedFrom.SpecialType: SpecialType.System_Nullable_T } nullableType)
-		{
-			return nullableType.TypeArguments[0];
-		}
-
-		return typeSymbol.NullableAnnotation is NullableAnnotation.Annotated ? typeSymbol.WithNullableAnnotation(NullableAnnotation.None) : typeSymbol;
-	}
-
-	// The attributes of the class and of all its constructors end up in one generated file, so names must be unique across all of them.
-	// File-local hosts of the same name in other files share that generated file too, because the generated name does not tell them apart.
-	internal static ImmutableArray<AttachedAttributeIdentity> GetAllAttachedAttributesOfHost(INamedTypeSymbol hostSymbol, CancellationToken cancellationToken)
-	{
-		var identities = ImmutableArray.CreateBuilder<AttachedAttributeIdentity>();
-
-		foreach (var host in FindHostsSharingGeneratedType(hostSymbol))
-		{
-			AddAttachedAttributeIdentities(host, host.Equals(hostSymbol, SymbolEqualityComparer.Default), identities, cancellationToken);
-		}
-
-		return identities.ToImmutable();
-	}
 
 	static List<INamedTypeSymbol> FindHostsSharingGeneratedType(INamedTypeSymbol hostSymbol)
 	{
@@ -488,24 +525,6 @@ static class AttachedBindablePropertyRules
 		}
 	}
 
-	internal static bool GetIsReadOnlyBindableProperty(AttributeData attributeData)
-	{
-		var accessibility = attributeData.NamedArguments
-			.FirstOrDefault(x => x.Key == "SetterAccessibility")
-			.Value;
-
-		// IsNull comes first because reading Value of a null array constant throws.
-		if (accessibility.IsNull || accessibility.Value is not int enumValue)
-		{
-			return false;
-		}
-
-		return IsReadOnlySetterAccessModifier(enumValue);
-	}
-
-	internal static bool IsReadOnlySetterAccessModifier(int modifierValue) =>
-		modifierValue is not (publicAccessModifierValue or internalAccessModifierValue or protectedInternalAccessModifierValue);
-
 	static bool IsAttachedBindablePropertyAttribute(AttributeData attributeData) =>
 		SymbolMatching.IsAttribute(attributeData, SymbolMatching.AttachedBindablePropertyAttributeMetadataName);
 
@@ -515,16 +534,6 @@ static class AttachedBindablePropertyRules
 		modifierValue = argument.Value is int value ? value : -1;
 		return IsProtectedFamily(modifierValue);
 	}
-
-	internal static bool IsProtectedFamily(int modifierValue) =>
-		modifierValue is protectedInternalAccessModifierValue or protectedAccessModifierValue or privateProtectedAccessModifierValue;
-
-	internal static string GetAccessModifierName(int modifierValue) => modifierValue switch
-	{
-		protectedInternalAccessModifierValue => "ProtectedInternal",
-		protectedAccessModifierValue => "Protected",
-		_ => "PrivateProtected"
-	};
 
 	// Of two attributes with the same name, or two read-only ones with the same key name, the one declared later (file path, then position) is reported, so the result does not depend on visiting order.
 	static bool TryCreateNameCollisionDiagnostic(AttributeData attributeData, ImmutableArray<AttachedAttributeIdentity> allHostAttributes, string propertyName, string hostName, Location? attributeLocation, [NotNullWhen(true)] out Diagnostic? diagnostic)
@@ -561,15 +570,6 @@ static class AttachedBindablePropertyRules
 		}
 
 		return false;
-	}
-
-	internal static bool IsValidAttachedPropertyName(string propertyName) =>
-		propertyName.Length > 0 && !char.IsLower(propertyName[0]) && SyntaxFacts.IsValidIdentifier(propertyName);
-
-	internal static bool IsValidAccessModifier(int modifierValue, bool isBindablePropertyField)
-	{
-		var isInRange = modifierValue is >= 0 and <= noneAccessModifierValue;
-		return isInRange && !(isBindablePropertyField && IsNoneAccessModifier(modifierValue));
 	}
 
 	// None is only invalid for the property field itself: a getter or setter set to None is how the attribute asks for no such method.

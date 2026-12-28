@@ -24,6 +24,8 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	const int layoutTimeout = 10_000;
 	const int transitionEndTimeout = 15_000;
 
+	static BindableProperty ShownFractionProperty => Expander.ExpanderLayout.ShownContentFractionProperty;
+
 	[Fact]
 	public async Task BehaviorLifecycleIsInstantBeforeAttachAnimatedWhileAttachedAndInstantAfterDetach()
 	{
@@ -647,23 +649,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		});
 	}
 
-	static void AssertTheTopOnlyMovesOneWay(IEnumerable<double> tops, bool isMovingDown, string moment)
-	{
-		var previousTop = isMovingDown ? double.MinValue : double.MaxValue;
-
-		foreach (var top in tops)
-		{
-			var didTheTopMoveTheOtherWay = isMovingDown ? top < previousTop - heightTolerance : top > previousTop + heightTolerance;
-			Assert.False(didTheTopMoveTheOtherWay, $"During the {moment}, the next item's top went from {previousTop} to {top}.");
-			previousTop = top;
-		}
-	}
-
-	static Task WaitUntilTheItemsAreStackedAsync(Expander first, Expander second, double heightOfTheFirst) => AssertionExtensions.AssertEventually(
-		() => IsAbout(GetPlatformRect(second).Top - GetPlatformRect(first).Top, heightOfTheFirst),
-		timeout: layoutTimeout,
-		message: $"The second item never moved to {heightOfTheFirst} below the first. It is {GetPlatformRect(second).Top - GetPlatformRect(first).Top} below.");
-
 	[Fact]
 	public async Task ScrolledCollectionViewWithBoundIsExpandedShowsEachItemsStateWithoutFrames()
 	{
@@ -693,6 +678,23 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 			AotSafeAssert.Equal(0, fractionWrites.Count);
 		});
 	}
+
+	static void AssertTheTopOnlyMovesOneWay(IEnumerable<double> tops, bool isMovingDown, string moment)
+	{
+		var previousTop = isMovingDown ? double.MinValue : double.MaxValue;
+
+		foreach (var top in tops)
+		{
+			var didTheTopMoveTheOtherWay = isMovingDown ? top < previousTop - heightTolerance : top > previousTop + heightTolerance;
+			Assert.False(didTheTopMoveTheOtherWay, $"During the {moment}, the next item's top went from {previousTop} to {top}.");
+			previousTop = top;
+		}
+	}
+
+	static Task WaitUntilTheItemsAreStackedAsync(Expander first, Expander second, double heightOfTheFirst) => AssertionExtensions.AssertEventually(
+		() => IsAbout(GetPlatformRect(second).Top - GetPlatformRect(first).Top, heightOfTheFirst),
+		timeout: layoutTimeout,
+		message: $"The second item never moved to {heightOfTheFirst} below the first. It is {GetPlatformRect(second).Top - GetPlatformRect(first).Top} below.");
 
 	// A CollectionView on Windows can stop past the requested row, also with plain rows, and stays there until it's asked again
 	static async Task ScrollToRowAsync(CollectionView collectionView, List<Expander> expanders, int row)
@@ -753,29 +755,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		Assert.True(IsDirectPlatformChild(expander.Content, grid), $"The content's platform view is not a child of the grid's platform view when {moment}.");
 	}
 
-	async Task<WeakReference[]> RemoveTheExpanderFromItsWindowMidRunAsync()
-	{
-		var expander = CreateExpander();
-		var behavior = expander.Behaviors.OfType<ExpanderAnimationBehavior>().Single();
-		var rig = CreateRig(expander);
-		WeakReference[] references = [];
-
-		await RunRigAsync(rig, async _ =>
-		{
-			references = [new WeakReference(expander), new WeakReference(behavior), new WeakReference(GetGrid(expander).Handler?.PlatformView)];
-
-			Tap(expander);
-			await AssertionExtensions.AssertEventually(() => GetShownFraction(expander) is > lowestMidRunFraction and < highestMidRunFraction, timeout: layoutTimeout, interval: 20, message: "The run never got to its middle.");
-
-			((Grid)rig.Stack.Parent!).Remove(rig.Stack);
-			rig.Stack.Handler?.DisconnectHandler();
-		});
-
-		return references;
-	}
-
-	static BindableProperty ShownFractionProperty => Expander.ExpanderLayout.ShownContentFractionProperty;
-
 	static double GetShownFraction(Expander expander) => expander.ContentGrid.ShownContentFraction;
 
 	static bool IsShownFractionUnset(Expander expander) => !expander.ContentGrid.IsSet(ShownFractionProperty);
@@ -815,21 +794,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 		var below = new Label { Text = "Below" };
 		return new ExpanderRig(new VerticalStackLayout { Children = { above, expander, below } }, above, expander, below);
 	}
-
-	Task RunRigAsync(ExpanderRig rig, Func<IPlatformViewHandler, Task> runTest) =>
-		RunLoadedAsync(rig.Stack, async (handler, _) =>
-		{
-			await AssertionExtensions.AssertEventually(() => GetGrid(rig.Expander).Width > 0 && GetPlatformRect(GetGrid(rig.Expander)).Height > 0, timeout: layoutTimeout, message: "The Expander was never laid out.");
-			await runTest(handler);
-		});
-
-	Task HostInAPageAsync(View content, Func<IPlatformViewHandler, Task> runTest) =>
-		AttachAndRun(new ContentPage { Content = content }, async handler =>
-		{
-			await content.OnLoadedAsync();
-			await EnableAnimationsAsync(handler);
-			await runTest(handler);
-		});
 
 	static void Tap(Expander expander) => expander.HandleHeaderTap(new TappedEventArgs(null));
 
@@ -893,7 +857,50 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 
 	static bool IsAbout(double actual, double expected) => Math.Abs(actual - expected) <= heightTolerance;
 
+	async Task<WeakReference[]> RemoveTheExpanderFromItsWindowMidRunAsync()
+	{
+		var expander = CreateExpander();
+		var behavior = expander.Behaviors.OfType<ExpanderAnimationBehavior>().Single();
+		var rig = CreateRig(expander);
+		WeakReference[] references = [];
+
+		await RunRigAsync(rig, async _ =>
+		{
+			references = [new WeakReference(expander), new WeakReference(behavior), new WeakReference(GetGrid(expander).Handler?.PlatformView)];
+
+			Tap(expander);
+			await AssertionExtensions.AssertEventually(() => GetShownFraction(expander) is > lowestMidRunFraction and < highestMidRunFraction, timeout: layoutTimeout, interval: 20, message: "The run never got to its middle.");
+
+			((Grid)rig.Stack.Parent!).Remove(rig.Stack);
+			rig.Stack.Handler?.DisconnectHandler();
+		});
+
+		return references;
+	}
+
+	Task RunRigAsync(ExpanderRig rig, Func<IPlatformViewHandler, Task> runTest) =>
+		RunLoadedAsync(rig.Stack, async (handler, _) =>
+		{
+			await AssertionExtensions.AssertEventually(() => GetGrid(rig.Expander).Width > 0 && GetPlatformRect(GetGrid(rig.Expander)).Height > 0, timeout: layoutTimeout, message: "The Expander was never laid out.");
+			await runTest(handler);
+		});
+
+	Task HostInAPageAsync(View content, Func<IPlatformViewHandler, Task> runTest) =>
+		AttachAndRun(new ContentPage { Content = content }, async handler =>
+		{
+			await content.OnLoadedAsync();
+			await EnableAnimationsAsync(handler);
+			await runTest(handler);
+		});
+
 	readonly record struct Sample<T>(double Fraction, bool IsInTransition, double LaidOutFraction, T Value);
+
+	internal sealed class ExpanderRow(int number, bool isExpanded)
+	{
+		public int Number { get; } = number;
+
+		public bool IsExpanded { get; } = isExpanded;
+	}
 
 	sealed class RecordingController : IExpansionController
 	{
@@ -922,13 +929,6 @@ public partial class ExpanderAnimationBehaviorTests : AnimationTestBase
 	sealed record PlatformRects(Rect Grid, Rect? GridClip, Rect Header, Rect? VisibleHeader, Rect Content, Rect? VisibleContent);
 
 	sealed record ExpanderRig(VerticalStackLayout Stack, Label Above, Expander Expander, Label Below);
-
-	internal sealed class ExpanderRow(int number, bool isExpanded)
-	{
-		public int Number { get; } = number;
-
-		public bool IsExpanded { get; } = isExpanded;
-	}
 
 	// Sampled at each write, which is when the platform views still show the previous frame's layout
 	sealed class FractionSampler<T> : IDisposable

@@ -132,18 +132,6 @@ public partial class Popover : ContentView
 		return CloseAndWaitUntilClosedAsync(closeResult, token);
 	}
 
-	async Task<PopoverResultOrException> TryCloseCoreAsync(object? closeResult, CancellationToken token)
-	{
-		try
-		{
-			return await CloseAndGetResultAsync(closeResult, token);
-		}
-		catch (Exception exception)
-		{
-			return exception;
-		}
-	}
-
 	private protected virtual IPopoverResult CreateResult(PopoverCloseReason closeReason, object? closeResult) => new PopoverResult(closeReason);
 
 	static IPopoverPresenter CreatePlatformPresenter() => new PopoverPresenter();
@@ -163,6 +151,65 @@ public partial class Popover : ContentView
 		}
 
 		await current.Presenter.HideAsync();
+	}
+
+	static async Task<IPopoverResult> WaitUntilClosedAsync(Presentation current, CancellationToken token) =>
+		await current.ClosedSource.Task.WaitAsync(token) ?? throw new InvalidPopoverOperationException("The popover closed because it could not be shown.");
+
+	static void ThrowIfAnchorUnavailable(View anchor, IPopoverPresenter popoverPresenter)
+	{
+		var sharedAvailability = PopoverAnchorAvailabilityExtensions.GetSharedAnchorAvailability(anchor);
+		if (sharedAvailability is not PopoverAnchorAvailability.Available)
+		{
+			throw sharedAvailability.CreateException();
+		}
+
+		var nativeAvailability = popoverPresenter.GetAnchorAvailability(anchor);
+		if (nativeAvailability is not PopoverAnchorAvailability.Available)
+		{
+			throw nativeAvailability.CreateException();
+		}
+	}
+
+	static async Task WaitForFirstArrangeAsync(Presentation current, CancellationToken token)
+	{
+		var arrangedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		current.FirstArrangeSource = arrangedSource;
+
+		void OnAnchorSizeChanged(object? sender, EventArgs e)
+		{
+			if (current.Anchor.Width >= 0 && current.Anchor.Height >= 0)
+			{
+				arrangedSource.TrySetResult();
+			}
+		}
+
+		current.Anchor.SizeChanged += OnAnchorSizeChanged;
+		using var tokenRegistration = token.Register(() => arrangedSource.TrySetCanceled(token));
+
+		try
+		{
+			// The arrange can finish between the availability check and the subscription
+			OnAnchorSizeChanged(current.Anchor, EventArgs.Empty);
+			await arrangedSource.Task;
+		}
+		finally
+		{
+			current.Anchor.SizeChanged -= OnAnchorSizeChanged;
+			current.FirstArrangeSource = null;
+		}
+	}
+
+	async Task<PopoverResultOrException> TryCloseCoreAsync(object? closeResult, CancellationToken token)
+	{
+		try
+		{
+			return await CloseAndGetResultAsync(closeResult, token);
+		}
+		catch (Exception exception)
+		{
+			return exception;
+		}
 	}
 
 	async Task<PopoverResultOrException> TryShowCoreAsync(View anchor, PopoverOptions? options, CancellationToken token)
@@ -286,53 +333,6 @@ public partial class Popover : ContentView
 
 		// Like ShowPopupAsync, a canceled token stops the wait only: the popover stays open until it is closed
 		return await WaitUntilClosedAsync(current, token);
-	}
-
-	static async Task<IPopoverResult> WaitUntilClosedAsync(Presentation current, CancellationToken token) =>
-		await current.ClosedSource.Task.WaitAsync(token) ?? throw new InvalidPopoverOperationException("The popover closed because it could not be shown.");
-
-	static void ThrowIfAnchorUnavailable(View anchor, IPopoverPresenter popoverPresenter)
-	{
-		var sharedAvailability = PopoverAnchorAvailabilityExtensions.GetSharedAnchorAvailability(anchor);
-		if (sharedAvailability is not PopoverAnchorAvailability.Available)
-		{
-			throw sharedAvailability.CreateException();
-		}
-
-		var nativeAvailability = popoverPresenter.GetAnchorAvailability(anchor);
-		if (nativeAvailability is not PopoverAnchorAvailability.Available)
-		{
-			throw nativeAvailability.CreateException();
-		}
-	}
-
-	static async Task WaitForFirstArrangeAsync(Presentation current, CancellationToken token)
-	{
-		var arrangedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		current.FirstArrangeSource = arrangedSource;
-
-		void OnAnchorSizeChanged(object? sender, EventArgs e)
-		{
-			if (current.Anchor.Width >= 0 && current.Anchor.Height >= 0)
-			{
-				arrangedSource.TrySetResult();
-			}
-		}
-
-		current.Anchor.SizeChanged += OnAnchorSizeChanged;
-		using var tokenRegistration = token.Register(() => arrangedSource.TrySetCanceled(token));
-
-		try
-		{
-			// The arrange can finish between the availability check and the subscription
-			OnAnchorSizeChanged(current.Anchor, EventArgs.Empty);
-			await arrangedSource.Task;
-		}
-		finally
-		{
-			current.Anchor.SizeChanged -= OnAnchorSizeChanged;
-			current.FirstArrangeSource = null;
-		}
 	}
 
 	async Task<IPopoverResult> CloseAndWaitUntilClosedAsync(object? closeResult, CancellationToken token)

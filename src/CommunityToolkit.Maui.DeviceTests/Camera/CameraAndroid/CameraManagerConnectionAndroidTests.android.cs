@@ -107,20 +107,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		});
 	}
 
-	static bool IsViewfinderLargerThan(PreviewView previewView, int size) =>
-		Enumerable.Range(0, previewView.ChildCount)
-			.Select(previewView.GetChildAt)
-			.OfType<Android.Views.View>()
-			.Where(child => child is Android.Views.SurfaceView or Android.Views.TextureView)
-			.Any(viewfinder => viewfinder.Width * viewfinder.ScaleX > size + 1 || viewfinder.Height * viewfinder.ScaleY > size + 1);
-
-	static Task WaitForNextFrameAsync(Android.Views.View view)
-	{
-		var frameStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		view.PostOnAnimation(new Java.Lang.Runnable(() => frameStartedSource.TrySetResult()));
-		return frameStartedSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
-	}
-
 	[Fact]
 	public async Task StreamingPreviewHoldsATextureViewAndNoSurfaceViewOnlyOnAndroid8Through12()
 	{
@@ -165,20 +151,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		var mode = await InvokeOnMainThreadAsync(() => previewViewOfTheApp!.GetImplementationMode());
 
 		Assert.Equal(PreviewView.ImplementationMode.Performance, mode);
-	}
-
-	internal static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
-	{
-		var count = view is TView ? 1 : 0;
-		if (view is Android.Views.ViewGroup group)
-		{
-			for (var index = 0; index < group.ChildCount; index++)
-			{
-				count += CountDescendants<TView>(group.GetChildAt(index)!);
-			}
-		}
-
-		return count;
 	}
 
 	[Fact]
@@ -759,33 +731,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		});
 	}
 
-	// The gate stays shut for a fixed window, so a block that starts late in the preview start (after its main-executor hops) is still caught.
-	// It is opened from a pool thread, so a start that blocks the UI thread cannot keep it shut and wedge the run.
-	static async Task<bool> PingTheUiThreadWhileTheCameraThreadIsStuckAsync(GatedExecutor cameraThread)
-	{
-		try
-		{
-			var stuckWindow = System.Diagnostics.Stopwatch.StartNew();
-			while (stuckWindow.Elapsed < TimeSpan.FromSeconds(5))
-			{
-				var uiThreadAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-				new Android.OS.Handler(Android.OS.Looper.MainLooper!).Post(() => uiThreadAnswered.TrySetResult());
-				if (await Task.WhenAny(uiThreadAnswered.Task, Task.Delay(2000)) != uiThreadAnswered.Task)
-				{
-					return false;
-				}
-
-				await Task.Delay(50);
-			}
-
-			return true;
-		}
-		finally
-		{
-			cameraThread.Open();
-		}
-	}
-
 	// CameraX reports a failed initialization through the future that EnableModes reads in a listener on the UI thread: the exception escaped
 	// from that listener and terminated the app, and the rebind never completed.
 	[Fact]
@@ -805,91 +750,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 			var initializationException = Assert.IsType<InitializationException>(exception.Cause);
 			Assert.IsType<CameraUnavailableException>(initializationException.Cause);
 		});
-	}
-
-	// Shutting down and then configuring is how CameraX's own tests reconfigure it. The cleanup shuts CameraX down once more, so that the next
-	// test starts it with its default configuration again.
-	async Task ConfigureCameraXToUseAsync(Java.Util.Concurrent.IExecutor cameraExecutor)
-	{
-		var native = await GetNativeCameraProviderAsync();
-		RegisterCleanup(() => native.ShutdownAsync());
-
-		await InvokeOnMainThreadAsync(() => WaitForFutureAsync(native.ShutdownAsync()));
-		var configuration = CameraXConfig.Builder.FromConfig(AndroidX.Camera.Camera2.Camera2Config.DefaultConfig())!.SetCameraExecutor(cameraExecutor)!;
-		AndroidX.Camera.Lifecycle.ProcessCameraProvider.ConfigureInstance(configuration.Build()!);
-	}
-
-	sealed class GatedExecutor : Java.Lang.Object, Java.Util.Concurrent.IExecutor
-	{
-		readonly Lock gate = new();
-		readonly List<Java.Lang.IRunnable> held = [];
-		bool isOpen = true;
-
-		public void Execute(Java.Lang.IRunnable? command)
-		{
-			if (command is null)
-			{
-				return;
-			}
-
-			lock (gate)
-			{
-				if (!isOpen)
-				{
-					held.Add(command);
-					return;
-				}
-			}
-
-			ThreadPool.QueueUserWorkItem(_ => command.Run());
-		}
-
-		public void Close()
-		{
-			lock (gate)
-			{
-				isOpen = false;
-			}
-		}
-
-		public void Open()
-		{
-			List<Java.Lang.IRunnable> released;
-			lock (gate)
-			{
-				isOpen = true;
-				released = [.. held];
-				held.Clear();
-			}
-
-			foreach (var command in released)
-			{
-				ThreadPool.QueueUserWorkItem(_ => command.Run());
-			}
-		}
-	}
-
-	static Task<Java.Lang.Throwable?> ObserveFailureAsync(Google.Common.Util.Concurrent.IListenableFuture future)
-	{
-		var outcome = new TaskCompletionSource<Java.Lang.Throwable?>(TaskCreationOptions.RunContinuationsAsynchronously);
-		future.AddListenerOnMainThread(AppContext, () =>
-		{
-			try
-			{
-				future.Get();
-				outcome.TrySetResult(null);
-			}
-			catch (Java.Util.Concurrent.ExecutionException ex)
-			{
-				outcome.TrySetResult(ex.Cause);
-			}
-			catch (Exception ex)
-			{
-				outcome.TrySetException(ex);
-			}
-		});
-
-		return outcome.Task;
 	}
 
 	[Fact]
@@ -1435,8 +1295,6 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		}, first.PreviewView!, second.PreviewView!);
 	}
 
-	internal static bool IsSharedCameraXObject(string field) => field is "processCameraProvider" or "camera" or "cameraControl";
-
 	[Fact]
 	public async Task ManagerViewAndPreviewViewAreCollectedAfterDispose()
 	{
@@ -1447,6 +1305,98 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 		await WaitForAllCamerasClosedAsync();
 
 		await AssertCollectedAsync(("CameraView", view), ("CameraManager", manager), ("PreviewView", previewView));
+	}
+
+	internal static int CountDescendants<TView>(Android.Views.View view) where TView : Android.Views.View
+	{
+		var count = view is TView ? 1 : 0;
+		if (view is Android.Views.ViewGroup group)
+		{
+			for (var index = 0; index < group.ChildCount; index++)
+			{
+				count += CountDescendants<TView>(group.GetChildAt(index)!);
+			}
+		}
+
+		return count;
+	}
+
+	internal static bool IsSharedCameraXObject(string field) => field is "processCameraProvider" or "camera" or "cameraControl";
+
+	static bool IsViewfinderLargerThan(PreviewView previewView, int size) =>
+		Enumerable.Range(0, previewView.ChildCount)
+			.Select(previewView.GetChildAt)
+			.OfType<Android.Views.View>()
+			.Where(child => child is Android.Views.SurfaceView or Android.Views.TextureView)
+			.Any(viewfinder => viewfinder.Width * viewfinder.ScaleX > size + 1 || viewfinder.Height * viewfinder.ScaleY > size + 1);
+
+	static Task WaitForNextFrameAsync(Android.Views.View view)
+	{
+		var frameStartedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		view.PostOnAnimation(new Java.Lang.Runnable(() => frameStartedSource.TrySetResult()));
+		return frameStartedSource.Task.WaitAsync(TimeSpan.FromSeconds(5));
+	}
+
+	// The gate stays shut for a fixed window, so a block that starts late in the preview start (after its main-executor hops) is still caught.
+	// It is opened from a pool thread, so a start that blocks the UI thread cannot keep it shut and wedge the run.
+	static async Task<bool> PingTheUiThreadWhileTheCameraThreadIsStuckAsync(GatedExecutor cameraThread)
+	{
+		try
+		{
+			var stuckWindow = System.Diagnostics.Stopwatch.StartNew();
+			while (stuckWindow.Elapsed < TimeSpan.FromSeconds(5))
+			{
+				var uiThreadAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				new Android.OS.Handler(Android.OS.Looper.MainLooper!).Post(() => uiThreadAnswered.TrySetResult());
+				if (await Task.WhenAny(uiThreadAnswered.Task, Task.Delay(2000)) != uiThreadAnswered.Task)
+				{
+					return false;
+				}
+
+				await Task.Delay(50);
+			}
+
+			return true;
+		}
+		finally
+		{
+			cameraThread.Open();
+		}
+	}
+
+	static Task<Java.Lang.Throwable?> ObserveFailureAsync(Google.Common.Util.Concurrent.IListenableFuture future)
+	{
+		var outcome = new TaskCompletionSource<Java.Lang.Throwable?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		future.AddListenerOnMainThread(AppContext, () =>
+		{
+			try
+			{
+				future.Get();
+				outcome.TrySetResult(null);
+			}
+			catch (Java.Util.Concurrent.ExecutionException ex)
+			{
+				outcome.TrySetResult(ex.Cause);
+			}
+			catch (Exception ex)
+			{
+				outcome.TrySetException(ex);
+			}
+		});
+
+		return outcome.Task;
+	}
+
+	// Shutting down and then configuring is how CameraX's own tests reconfigure it. The cleanup shuts CameraX down once more, so that the next
+	// test starts it with its default configuration again.
+	async Task ConfigureCameraXToUseAsync(Java.Util.Concurrent.IExecutor cameraExecutor)
+	{
+		var native = await GetNativeCameraProviderAsync();
+		RegisterCleanup(() => native.ShutdownAsync());
+
+		await InvokeOnMainThreadAsync(() => WaitForFutureAsync(native.ShutdownAsync()));
+		var configuration = CameraXConfig.Builder.FromConfig(AndroidX.Camera.Camera2.Camera2Config.DefaultConfig())!.SetCameraExecutor(cameraExecutor)!;
+		AndroidX.Camera.Lifecycle.ProcessCameraProvider.ConfigureInstance(configuration.Build()!);
 	}
 
 	async Task<(WeakReference View, WeakReference Manager, WeakReference PreviewView)> CreateConnectAndDisposeAsync()
@@ -1467,5 +1417,55 @@ public class CameraManagerConnectionAndroidTests : CameraAndroidTestBase
 
 		MarkCameraSessionUsed();
 		return (view!, manager!, previewView!);
+	}
+
+	sealed class GatedExecutor : Java.Lang.Object, Java.Util.Concurrent.IExecutor
+	{
+		readonly Lock gate = new();
+		readonly List<Java.Lang.IRunnable> held = [];
+		bool isOpen = true;
+
+		public void Execute(Java.Lang.IRunnable? command)
+		{
+			if (command is null)
+			{
+				return;
+			}
+
+			lock (gate)
+			{
+				if (!isOpen)
+				{
+					held.Add(command);
+					return;
+				}
+			}
+
+			ThreadPool.QueueUserWorkItem(_ => command.Run());
+		}
+
+		public void Close()
+		{
+			lock (gate)
+			{
+				isOpen = false;
+			}
+		}
+
+		public void Open()
+		{
+			List<Java.Lang.IRunnable> released;
+			lock (gate)
+			{
+				isOpen = true;
+				released = [.. held];
+				held.Clear();
+			}
+
+			foreach (var command in released)
+			{
+				ThreadPool.QueueUserWorkItem(_ => command.Run());
+			}
+		}
 	}
 }

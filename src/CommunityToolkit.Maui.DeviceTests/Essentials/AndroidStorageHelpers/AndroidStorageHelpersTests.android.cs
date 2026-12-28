@@ -16,6 +16,8 @@ public class AndroidStorageHelpersTests : FilesTestBase
 	const string document = "content://com.android.externalstorage.documents/document/";
 	const string downloads = "content://com.android.providers.downloads.documents/";
 
+	static string ExternalStorage => AndroidEnvironment.ExternalStorageDirectory!.Path;
+
 	[Theory]
 	[InlineData(tree + "primary%3ADCIM", "{external}/DCIM")]
 	[InlineData(tree + "primary%3ADCIM%2FCamera", "{external}/DCIM/Camera")]
@@ -240,6 +242,4 @@ public class AndroidStorageHelpersTests : FilesTestBase
 		Assert.Equal(2001, (int)AndroidRequestCode.RequestCodeSaveFilePicker);
 		Assert.Equal(["RequestCodeFolderPicker", "RequestCodeSaveFilePicker"], Enum.GetNames<AndroidRequestCode>());
 	}
-
-	static string ExternalStorage => AndroidEnvironment.ExternalStorageDirectory!.Path;
 }

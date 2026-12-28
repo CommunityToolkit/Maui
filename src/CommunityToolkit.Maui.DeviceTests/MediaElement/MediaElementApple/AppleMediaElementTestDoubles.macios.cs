@@ -21,6 +21,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElement mediaElement, Microsoft.Maui.Dispatching.IDispatcher dispatcher)
 	: MediaManager(context, mediaElement, dispatcher)
 {
+	readonly List<Task> sourceUpdates = [];
+
 	public AVPlayer? NativePlayer
 	{
 		get => Player;
@@ -51,9 +53,16 @@ sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElemen
 	public IDisposable? NativeVolumeObserver => VolumeObserver;
 	public IDisposable? NativeMutedObserver => MutedObserver;
 
-	public void DisposeCore(bool disposing) => Dispose(disposing);
+	/// <summary>
+	/// Makes the next source update continue after an await, as the updates of Android and Windows do (since #3281 the Apple update is
+	/// synchronous).
+	/// </summary>
+	public Task? DelayNextSourceUpdate { get; set; }
 
-	readonly List<Task> sourceUpdates = [];
+	public CancellationTokenSource? NativeItemCancellationTokenSource =>
+		(CancellationTokenSource?)typeof(MediaManager).GetField("playerItemCancellationTokenSource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(this);
+
+	public void DisposeCore(bool disposing) => Dispose(disposing);
 
 	/// <summary>
 	/// The handler fires <see cref="MediaManager.UpdateSource"/> without awaiting it, so a test awaits the calls since the last call of this
@@ -69,11 +78,12 @@ sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElemen
 		}
 	}
 
-	/// <summary>
-	/// Makes the next source update continue after an await, as the updates of Android and Windows do (since #3281 the Apple update is
-	/// synchronous).
-	/// </summary>
-	public Task? DelayNextSourceUpdate { get; set; }
+	public Task RunItemStatusHandler(AVPlayerItem item, CancellationToken token)
+	{
+		var method = typeof(MediaManager).GetMethod("PlayerItemStatusChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+			?? throw new InvalidOperationException("This MediaManager predates #3281 and has no PlayerItemStatusChanged.");
+		return ((ValueTask)method.Invoke(this, [item, token])!).AsTask();
+	}
 
 	protected override ValueTask PlatformUpdateSource()
 	{
@@ -118,16 +128,6 @@ sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElemen
 	{
 		await delay;
 		await base.PlatformUpdateSource();
-	}
-
-	public CancellationTokenSource? NativeItemCancellationTokenSource =>
-		(CancellationTokenSource?)typeof(MediaManager).GetField("playerItemCancellationTokenSource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(this);
-
-	public Task RunItemStatusHandler(AVPlayerItem item, CancellationToken token)
-	{
-		var method = typeof(MediaManager).GetMethod("PlayerItemStatusChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-			?? throw new InvalidOperationException("This MediaManager predates #3281 and has no PlayerItemStatusChanged.");
-		return ((ValueTask)method.Invoke(this, [item, token])!).AsTask();
 	}
 }
 
@@ -206,6 +206,8 @@ sealed class AppleScriptedAVPlayer : AVPlayer
 
 sealed class AppleFakeAVPlayer : AVPlayer
 {
+	bool isInPlayOrPause;
+
 	public AVPlayerStatus? StatusOverride { get; set; }
 	public AVPlayerTimeControlStatus? TimeControlStatusOverride { get; set; }
 
@@ -235,8 +237,6 @@ sealed class AppleFakeAVPlayer : AVPlayer
 
 	/// <summary>Only the rates that callers set: AVPlayer's own play and pause set the rate too, and those are not recorded.</summary>
 	public List<float> RatesSet { get; } = [];
-
-	bool isInPlayOrPause;
 
 	public override AVPlayerStatus Status => StatusOverride ?? base.Status;
 

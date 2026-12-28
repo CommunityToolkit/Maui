@@ -40,39 +40,6 @@ public partial class RangeSliderTests
 	static double lastTouchPosition;
 	static (MauiRangeSlider? View, bool IsLowerThumb) keyTarget;
 
-	protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder mauiAppBuilder) =>
-		base.ConfigureBuilder(mauiAppBuilder).ConfigureMauiHandlers(static handlers => handlers.AddHandler<PlatformSliderView, PlatformSliderHandler>());
-
-	// A test that uses RequestFocusFromTouch takes the window out of touch mode, where Material moves the focused thumb instead of the nearest one
-	protected override async ValueTask InitializeAsyncCore()
-	{
-		await base.InitializeAsyncCore();
-
-		var decorView = Platform.CurrentActivity?.Window?.DecorView;
-		if (MauiTestInstrumentation.Current is not MauiTestInstrumentation instrumentation || decorView is null || decorView.IsInTouchMode)
-		{
-			return;
-		}
-
-		// A system crash dialog in front would get the touch
-		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(decorView, captureTimeoutInMilliseconds);
-
-		await Task.Run(() =>
-		{
-			var automation = instrumentation.UiAutomation ?? throw new InvalidOperationException("No UiAutomation.");
-			var downTime = SystemClock.UptimeMillis();
-
-			foreach (var action in new[] { MotionEventActions.Down, MotionEventActions.Cancel })
-			{
-				using var motionEvent = MotionEvent.Obtain(downTime, SystemClock.UptimeMillis(), action, decorView.Width / 2f, decorView.Height / 2f, 0) ?? throw new InvalidOperationException("No motion event.");
-				motionEvent.SetSource(InputSourceType.Touchscreen);
-				automation.InjectInputEvent(motionEvent, true);
-			}
-		});
-
-		await AssertEventually(() => decorView.IsInTouchMode, captureTimeoutInMilliseconds, message: "The window never entered touch mode.");
-	}
-
 	[Fact]
 	public async Task ScrollThatStartsOnTheSlider_RaisesNoDragEvents()
 	{
@@ -640,6 +607,39 @@ public partial class RangeSliderTests
 		});
 	}
 
+	protected override MauiAppBuilder ConfigureBuilder(MauiAppBuilder mauiAppBuilder) =>
+		base.ConfigureBuilder(mauiAppBuilder).ConfigureMauiHandlers(static handlers => handlers.AddHandler<PlatformSliderView, PlatformSliderHandler>());
+
+	// A test that uses RequestFocusFromTouch takes the window out of touch mode, where Material moves the focused thumb instead of the nearest one
+	protected override async ValueTask InitializeAsyncCore()
+	{
+		await base.InitializeAsyncCore();
+
+		var decorView = Platform.CurrentActivity?.Window?.DecorView;
+		if (MauiTestInstrumentation.Current is not MauiTestInstrumentation instrumentation || decorView is null || decorView.IsInTouchMode)
+		{
+			return;
+		}
+
+		// A system crash dialog in front would get the touch
+		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(decorView, captureTimeoutInMilliseconds);
+
+		await Task.Run(() =>
+		{
+			var automation = instrumentation.UiAutomation ?? throw new InvalidOperationException("No UiAutomation.");
+			var downTime = SystemClock.UptimeMillis();
+
+			foreach (var action in new[] { MotionEventActions.Down, MotionEventActions.Cancel })
+			{
+				using var motionEvent = MotionEvent.Obtain(downTime, SystemClock.UptimeMillis(), action, decorView.Width / 2f, decorView.Height / 2f, 0) ?? throw new InvalidOperationException("No motion event.");
+				motionEvent.SetSource(InputSourceType.Touchscreen);
+				automation.InjectInputEvent(motionEvent, true);
+			}
+		});
+
+		await AssertEventually(() => decorView.IsInTouchMode, captureTimeoutInMilliseconds, message: "The window never entered touch mode.");
+	}
+
 	private static partial (double Lower, double Upper) GetThumbPositions(RangeSliderHandler handler)
 	{
 		var values = handler.PlatformView.Values;
@@ -752,51 +752,6 @@ public partial class RangeSliderTests
 		view.PostOnAnimation(new Java.Lang.Runnable(() => view.Post(() => frameSource.TrySetResult())));
 
 		return frameSource.Task.WaitAsync(TimeSpan.FromMilliseconds(captureTimeoutInMilliseconds));
-	}
-
-	// A new ScrollView for each gesture, because a fling takes the next press. Each slider has been dragged once before its gesture
-	async Task RunInScrollViewAsync(Func<RangeSlider, DragEventCounter, AView, Func<double, (float X, float Y)>, Task> runTest)
-	{
-		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
-		var events = CountDragEvents(view);
-		var scrollView = new ScrollView
-		{
-			HeightRequest = 200,
-			WidthRequest = 300,
-			Content = new VerticalStackLayout { Children = { view, new BoxView { HeightRequest = 1000 } } }
-		};
-
-		await AttachAndRun(scrollView, async _ =>
-		{
-			await view.OnLoadedAsync();
-			var handler = Assert.IsType<RangeSliderHandler>(view.Handler);
-			var platformView = handler.PlatformView;
-			var platformScrollView = Assert.IsType<AView>(scrollView.Handler?.PlatformView, false);
-			await AssertEventually(() => platformView.TrackWidth > 0, message: "The slider was never laid out.");
-			Drag(handler, 0.25, 0.3);
-			events.Started = events.Completed = 0;
-
-			(float X, float Y) GetPoint(double position)
-			{
-				var sliderLocation = new int[2];
-				var scrollViewLocation = new int[2];
-				platformView.GetLocationInWindow(sliderLocation);
-				platformScrollView.GetLocationInWindow(scrollViewLocation);
-
-				return ((float)(sliderLocation[0] - scrollViewLocation[0] + platformView.TrackSidePadding + position * platformView.TrackWidth),
-					sliderLocation[1] - scrollViewLocation[1] + platformView.Height / 2f);
-			}
-
-			await runTest(view, events, platformScrollView, GetPoint);
-		});
-	}
-
-	MaterialRangeSlider CreateNativeRangeSlider(double lowerPosition, double upperPosition)
-	{
-		var slider = new MaterialRangeSlider(CreateThemedContext(MauiContext.Context ?? throw new InvalidOperationException("No Android context."))) { LabelBehavior = LabelFormatter.LabelGone };
-		slider.SetValues(Java.Lang.Float.ValueOf((float)lowerPosition), Java.Lang.Float.ValueOf((float)upperPosition));
-
-		return slider;
 	}
 
 	static Context CreateThemedContext(Context context)
@@ -1023,6 +978,51 @@ public partial class RangeSliderTests
 
 			return Math.Sqrt(Math.Pow(x + 0.5 - centerX, 2) + Math.Pow(distanceY, 2)) <= radius + 1.5;
 		};
+	}
+
+	// A new ScrollView for each gesture, because a fling takes the next press. Each slider has been dragged once before its gesture
+	async Task RunInScrollViewAsync(Func<RangeSlider, DragEventCounter, AView, Func<double, (float X, float Y)>, Task> runTest)
+	{
+		var view = new RangeSlider { Maximum = 100, LowerValue = 25, UpperValue = 75 };
+		var events = CountDragEvents(view);
+		var scrollView = new ScrollView
+		{
+			HeightRequest = 200,
+			WidthRequest = 300,
+			Content = new VerticalStackLayout { Children = { view, new BoxView { HeightRequest = 1000 } } }
+		};
+
+		await AttachAndRun(scrollView, async _ =>
+		{
+			await view.OnLoadedAsync();
+			var handler = Assert.IsType<RangeSliderHandler>(view.Handler);
+			var platformView = handler.PlatformView;
+			var platformScrollView = Assert.IsType<AView>(scrollView.Handler?.PlatformView, false);
+			await AssertEventually(() => platformView.TrackWidth > 0, message: "The slider was never laid out.");
+			Drag(handler, 0.25, 0.3);
+			events.Started = events.Completed = 0;
+
+			(float X, float Y) GetPoint(double position)
+			{
+				var sliderLocation = new int[2];
+				var scrollViewLocation = new int[2];
+				platformView.GetLocationInWindow(sliderLocation);
+				platformScrollView.GetLocationInWindow(scrollViewLocation);
+
+				return ((float)(sliderLocation[0] - scrollViewLocation[0] + platformView.TrackSidePadding + position * platformView.TrackWidth),
+					sliderLocation[1] - scrollViewLocation[1] + platformView.Height / 2f);
+			}
+
+			await runTest(view, events, platformScrollView, GetPoint);
+		});
+	}
+
+	MaterialRangeSlider CreateNativeRangeSlider(double lowerPosition, double upperPosition)
+	{
+		var slider = new MaterialRangeSlider(CreateThemedContext(MauiContext.Context ?? throw new InvalidOperationException("No Android context."))) { LabelBehavior = LabelFormatter.LabelGone };
+		slider.SetValues(Java.Lang.Float.ValueOf((float)lowerPosition), Java.Lang.Float.ValueOf((float)upperPosition));
+
+		return slider;
 	}
 
 	Task AttachWithAccessibilityAsync(RangeSlider view, Func<RangeSliderHandler, List<(EventTypes Type, bool IsOfWholeSlider)>, Task> runTest) => AttachAsync(view, async handler =>

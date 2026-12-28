@@ -14,6 +14,13 @@ public sealed partial class AnimationBehaviorViewModel : BaseViewModel
 
 	public ICommand? SpinFromViewModelCommand { get; set; }
 
+	public void StopSpin()
+	{
+		spinCancellation?.Cancel();
+		spinCancellation?.Dispose();
+		spinCancellation = null;
+	}
+
 	[RelayCommand]
 	Task OnAnimation(CancellationToken token) => Snackbar.Make($"{nameof(AnimationCommand)} is triggered.").Show(token);
 
@@ -33,11 +40,4 @@ public sealed partial class AnimationBehaviorViewModel : BaseViewModel
 
 	[RelayCommand]
 	void OnCancelSpin() => spinCancellation?.Cancel();
-
-	public void StopSpin()
-	{
-		spinCancellation?.Cancel();
-		spinCancellation?.Dispose();
-		spinCancellation = null;
-	}
 }

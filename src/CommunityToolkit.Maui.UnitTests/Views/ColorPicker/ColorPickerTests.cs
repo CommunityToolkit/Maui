@@ -176,11 +176,6 @@ public class ColorPickerTests : BaseViewTest
 		Assert.Equal(Colors.Orange, source.Color);
 	}
 
-	internal sealed class ColorSource
-	{
-		public Color Color { get; set; } = Colors.Black;
-	}
-
 	[Fact]
 	public void ColorsAreEquivalentOnAndroidAndWindowsOnlyWhenTheirTruncatedBytesAreEqual()
 	{
@@ -194,6 +189,11 @@ public class ColorPickerTests : BaseViewTest
 	{
 		Setters = { new Setter { Property = ColorPicker.SelectedColorProperty, Value = color } },
 	};
+
+	internal sealed class ColorSource
+	{
+		public Color Color { get; set; } = Colors.Black;
+	}
 
 	internal sealed class ColorViewModel : BindableObject
 	{

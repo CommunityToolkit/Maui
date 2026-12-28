@@ -300,6 +300,11 @@ public partial class MauiRangeSlider : UIControl
 		}
 	}
 
+	// UISlider turns gray in an inactive Mac window, unless the app chose its color
+	static UIColor? CreateNativeSelectedRangeColor(UIColor? tintColor) => OperatingSystem.IsMacCatalyst() && tintColor is not null
+		? UIColor.FromDynamicProvider(traits => (traits.ActiveAppearance is UIUserInterfaceActiveAppearance.Inactive ? UIColor.SecondaryLabel : tintColor).GetResolvedColor(traits))
+		: tintColor;
+
 	void ShowThumbColors()
 	{
 		// iOS 15 keeps an app's color on a disabled thumb, later versions drop it
@@ -446,11 +451,6 @@ public partial class MauiRangeSlider : UIControl
 	void ShowSelectedRangeColor() =>
 		selectedRange.BackgroundColor = selectedRangeColor ?? (nativeSelectedRangeColor ??= CreateNativeSelectedRangeColor(TintColor));
 
-	// UISlider turns gray in an inactive Mac window, unless the app chose its color
-	static UIColor? CreateNativeSelectedRangeColor(UIColor? tintColor) => OperatingSystem.IsMacCatalyst() && tintColor is not null
-		? UIColor.FromDynamicProvider(traits => (traits.ActiveAppearance is UIUserInterfaceActiveAppearance.Inactive ? UIColor.SecondaryLabel : tintColor).GetResolvedColor(traits))
-		: tintColor;
-
 	// Disabled thumbs are translucent: without a hole under each one, the track and the other thumb show through
 	void UpdateDisabledMasks()
 	{
@@ -503,6 +503,9 @@ public partial class MauiRangeSlider : UIControl
 
 		return thumb;
 	}
+
+	[Export("accessibilityElements")]
+	NSArray GetThumbsLowerFirst() => NSArray.FromNSObjects(lowerSlider, upperSlider);
 
 	// It reaches the container through Superview and subscribes without captures: a reference from a child to its parent would leak both
 	sealed class ThumbSlider : UISlider
@@ -607,7 +610,4 @@ public partial class MauiRangeSlider : UIControl
 			}
 		}
 	}
-
-	[Export("accessibilityElements")]
-	NSArray GetThumbsLowerFirst() => NSArray.FromNSObjects(lowerSlider, upperSlider);
 }

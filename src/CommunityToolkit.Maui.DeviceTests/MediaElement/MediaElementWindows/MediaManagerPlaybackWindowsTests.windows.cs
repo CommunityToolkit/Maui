@@ -13,44 +13,15 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 {
-	static bool IsNear(TimeSpan actual, double expectedSeconds, double toleranceSeconds = 0.35) =>
-		Math.Abs(actual.TotalSeconds - expectedSeconds) <= toleranceSeconds;
-
 	static MediaSource VideoSource => MediaSource.FromFile(WinMediaAssets.VideoPath);
 
-	// The player's state changes queue position updates of their own, at any time
-	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
-
-	// Loops by default so that a slow machine cannot run into the end of the 2 s clip while a test waits.
-	async Task<WinMediaManagerFixture> OpenVideoAsync(bool loop = true, Action<MediaElement>? configure = null, bool? dispatchRequired = null, bool recordDispatches = false)
-	{
-		await RequireDecoderAsync();
-
-		var fixture = await CreateManagerAsync(view =>
-		{
-			view.ShouldLoopPlayback = loop;
-			configure?.Invoke(view);
-		}, dispatchRequired: dispatchRequired, recordDispatches: recordDispatches);
-
-		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateShouldLoopPlayback());
-		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
-		return fixture;
-	}
-
-	static async Task PlayAsync(WinMediaManagerFixture fixture)
-	{
-		await RequireVideoRenderingAsync();
-		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
-		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The native player never started playing.", decodeTimeoutMilliseconds);
-	}
-
-	// In one call on the UI thread, as the handler's mapper applies Speed: in between, a late rate event of the earlier Speed would find the
-	// player still at that rate and take Speed back to it.
-	static Task SetSpeedAsync(WinMediaManagerFixture fixture, double speed) => InvokeOnMainThreadAsync(() =>
-	{
-		fixture.View.Speed = speed;
-		fixture.Manager.UpdateSpeed();
-	});
+	static (string Name, Func<WinMediaHttpServer, MediaSource> Create)[] UnusableSources =>
+	[
+		("a file that is not a media container", _ => new FileMediaSource { Path = WinMediaAssets.CorruptPath }),
+		("a refused connection", _ => new UriMediaSource { Uri = new Uri("http://127.0.0.1:1/never.mp4") }),
+		("an HTTP 404", server => new UriMediaSource { Uri = server.UriFor("missing.mp4") }),
+		("an HTTP resource that is not a media container", server => new UriMediaSource { Uri = server.UriFor("corrupt.mp4") }),
+	];
 
 	[Fact]
 	public async Task OpenedMediaReportsDurationNaturalSizeAndPausedState()
@@ -137,20 +108,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 			Assert.Equal(MediaElementState.None, fixture.View.CurrentState);
 		});
-	}
-
-	static void AssertInOrder(MediaElementState[] actual, params MediaElementState[] expected)
-	{
-		var index = 0;
-		foreach (var state in actual)
-		{
-			if (index < expected.Length && state == expected[index])
-			{
-				index++;
-			}
-		}
-
-		Assert.True(index == expected.Length, $"Expected the state sequence [{string.Join(", ", expected)}] as a subsequence of [{string.Join(", ", actual)}].");
 	}
 
 	[Fact]
@@ -325,41 +282,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		fixture.Player!.Play();
 
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, $"A play that did not go through Play() was not reported after {sequence}.");
-	}
-
-	static void DetachNativeStateHandler(WinMediaManagerFixture fixture) =>
-		fixture.Player!.PlaybackSession.PlaybackStateChanged -= CreateSessionHandler(fixture, "OnPlaybackSessionPlaybackStateChanged");
-
-	static void DetachNativePositionHandlers(WinMediaManagerFixture fixture)
-	{
-		fixture.Player!.PlaybackSession.PositionChanged -= CreateSessionHandler(fixture, "OnPlaybackSessionPositionChanged");
-		fixture.Player.PlaybackSession.SeekCompleted -= CreateSessionHandler(fixture, "OnPlaybackSessionSeekCompleted");
-	}
-
-	static Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object> CreateSessionHandler(WinMediaManagerFixture fixture, string methodName)
-	{
-		var handler = typeof(CommunityToolkit.Maui.Core.Views.MediaManager).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
-			?? throw new MissingMethodException(typeof(CommunityToolkit.Maui.Core.Views.MediaManager).FullName, methodName);
-
-		return handler.CreateDelegate<Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object>>(fixture.Manager);
-	}
-
-	// After the Play() and the pause of the test, the manager's own player either played and paused or never started, so a second spent in Paused
-	// means it has settled.
-	static Task WaitUntilTheOwnPlayerRestsInPausedAsync(WinMediaManagerFixture fixture)
-	{
-		var pausedFor = new Stopwatch();
-		return WaitUntilAsync(() =>
-		{
-			if (fixture.Player!.PlaybackSession.PlaybackState is not MediaPlaybackState.Paused)
-			{
-				pausedFor.Reset();
-				return false;
-			}
-
-			pausedFor.Start();
-			return pausedFor.Elapsed >= TimeSpan.FromSeconds(1);
-		}, "The player did not come to rest in Paused after Play() and the pause.");
 	}
 
 	// Stop() of a paused player: nothing that came before can still report Playing, so the stop settles at once, and a Playing that follows is a new
@@ -1453,56 +1375,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			$"Reported without a source: {string.Join(", ", reportedStates)}.");
 	}
 
-	static async Task OpenAndPlayAsync(WinMediaManagerFixture fixture, string clip)
-	{
-		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
-		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
-		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "Precondition: the first source did not play.");
-	}
-
-	// A frame-server player needs no video renderer
-	async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync()
-	{
-		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			fixture.Player!.IsVideoFrameServerEnabled = true;
-			fixture.Manager.UpdateShouldLoopPlayback();
-		});
-		return fixture;
-	}
-
-	static async Task AssertStaysAtTheStartAsync(WinMediaManagerFixture fixture) =>
-		Assert.False(
-			await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.Position > TimeSpan.Zero, 2000, 50),
-			"The source started by itself, without ShouldAutoPlay.");
-
-	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
-	static async Task<string> FindClipThatPlaysAsync()
-	{
-		await RequireDecoderAsync();
-
-		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
-		{
-			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
-			await using (plain)
-			{
-				if (failure is not null)
-				{
-					continue;
-				}
-
-				plain.Player.Play();
-				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
-				{
-					return path;
-				}
-			}
-		}
-
-		throw new SkipException("This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
-	}
-
 	// A seek that does not go through MediaElement.SeekTo, as the transport controls make one. The session raises PositionChanged on a worker
 	// thread, and the manager queues the update on the UI thread, which is the only thread that can read the player of the MediaPlayerElement.
 	[Fact]
@@ -1642,10 +1514,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 	}
 
-	// The seek raised PositionChanged, whose update copied the native position already. Taken back to the start in the same turn of the UI thread as
-	// UpdateStatus, the position can only move through UpdateStatus.
-	static void ResetPosition(WinMediaManagerFixture fixture) => ((IMediaElement)fixture.View).Position = TimeSpan.Zero;
-
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -1689,24 +1557,179 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		Assert.Equal(TimeSpan.Zero, fixture.View.Position);
 	}
 
+	[Fact]
+	public Task MediaFailedMessageContainsTheErrorMessageThePlatformDelivered() =>
+		AssertTheArmOfTheFirstFailureThatReachesItAsync(
+			observation => !string.IsNullOrWhiteSpace(observation.ErrorMessage),
+			"an ErrorMessage",
+			observation => Assert.Contains($"Error message: {observation.ErrorMessage}", observation.Raised.ErrorMessage, StringComparison.Ordinal));
+
+	[Fact]
+	public Task MediaFailedMessageLeavesOutABlankErrorMessage() =>
+		AssertTheArmOfTheFirstFailureThatReachesItAsync(
+			observation => string.IsNullOrWhiteSpace(observation.ErrorMessage),
+			"a blank ErrorMessage",
+			observation => Assert.DoesNotContain("Error message:", observation.Raised.ErrorMessage, StringComparison.Ordinal));
+
+	[Fact]
+	public Task MediaFailedMessageContainsTheExtendedErrorCodeThePlatformDelivered() =>
+		AssertTheArmOfTheFirstFailureThatReachesItAsync(
+			observation => observation.ExtendedMessage is not null,
+			"an ExtendedErrorCode",
+			observation => Assert.Contains($"Error code: {observation.ExtendedMessage}", observation.Raised.ErrorMessage, StringComparison.Ordinal));
+
+	[Fact]
+	public Task MediaFailedMessageLeavesOutAMissingExtendedErrorCode() =>
+		AssertTheArmOfTheFirstFailureThatReachesItAsync(
+			observation => observation.ExtendedMessage is null,
+			"no ExtendedErrorCode",
+			observation => Assert.DoesNotContain("Error code:", observation.Raised.ErrorMessage, StringComparison.Ordinal));
+
+	static bool IsNear(TimeSpan actual, double expectedSeconds, double toleranceSeconds = 0.35) =>
+		Math.Abs(actual.TotalSeconds - expectedSeconds) <= toleranceSeconds;
+
+	// The player's state changes queue position updates of their own, at any time
+	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
+
+	static async Task PlayAsync(WinMediaManagerFixture fixture)
+	{
+		await RequireVideoRenderingAsync();
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The native player never started playing.", decodeTimeoutMilliseconds);
+	}
+
+	// In one call on the UI thread, as the handler's mapper applies Speed: in between, a late rate event of the earlier Speed would find the
+	// player still at that rate and take Speed back to it.
+	static Task SetSpeedAsync(WinMediaManagerFixture fixture, double speed) => InvokeOnMainThreadAsync(() =>
+	{
+		fixture.View.Speed = speed;
+		fixture.Manager.UpdateSpeed();
+	});
+
+	static void AssertInOrder(MediaElementState[] actual, params MediaElementState[] expected)
+	{
+		var index = 0;
+		foreach (var state in actual)
+		{
+			if (index < expected.Length && state == expected[index])
+			{
+				index++;
+			}
+		}
+
+		Assert.True(index == expected.Length, $"Expected the state sequence [{string.Join(", ", expected)}] as a subsequence of [{string.Join(", ", actual)}].");
+	}
+
+	static void DetachNativeStateHandler(WinMediaManagerFixture fixture) =>
+		fixture.Player!.PlaybackSession.PlaybackStateChanged -= CreateSessionHandler(fixture, "OnPlaybackSessionPlaybackStateChanged");
+
+	static void DetachNativePositionHandlers(WinMediaManagerFixture fixture)
+	{
+		fixture.Player!.PlaybackSession.PositionChanged -= CreateSessionHandler(fixture, "OnPlaybackSessionPositionChanged");
+		fixture.Player.PlaybackSession.SeekCompleted -= CreateSessionHandler(fixture, "OnPlaybackSessionSeekCompleted");
+	}
+
+	static Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object> CreateSessionHandler(WinMediaManagerFixture fixture, string methodName)
+	{
+		var handler = typeof(CommunityToolkit.Maui.Core.Views.MediaManager).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingMethodException(typeof(CommunityToolkit.Maui.Core.Views.MediaManager).FullName, methodName);
+
+		return handler.CreateDelegate<Windows.Foundation.TypedEventHandler<MediaPlaybackSession, object>>(fixture.Manager);
+	}
+
+	// After the Play() and the pause of the test, the manager's own player either played and paused or never started, so a second spent in Paused
+	// means it has settled.
+	static Task WaitUntilTheOwnPlayerRestsInPausedAsync(WinMediaManagerFixture fixture)
+	{
+		var pausedFor = new Stopwatch();
+		return WaitUntilAsync(() =>
+		{
+			if (fixture.Player!.PlaybackSession.PlaybackState is not MediaPlaybackState.Paused)
+			{
+				pausedFor.Reset();
+				return false;
+			}
+
+			pausedFor.Start();
+			return pausedFor.Elapsed >= TimeSpan.FromSeconds(1);
+		}, "The player did not come to rest in Paused after Play() and the pause.");
+	}
+
+	static async Task OpenAndPlayAsync(WinMediaManagerFixture fixture, string clip)
+	{
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.View.Position > TimeSpan.FromSeconds(0.3), "Precondition: the first source did not play.");
+	}
+
+	static async Task AssertStaysAtTheStartAsync(WinMediaManagerFixture fixture) =>
+		Assert.False(
+			await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.Position > TimeSpan.Zero, 2000, 50),
+			"The source started by itself, without ShouldAutoPlay.");
+
+	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
+	static async Task<string> FindClipThatPlaysAsync()
+	{
+		await RequireDecoderAsync();
+
+		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
+		{
+			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
+			await using (plain)
+			{
+				if (failure is not null)
+				{
+					continue;
+				}
+
+				plain.Player.Play();
+				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
+				{
+					return path;
+				}
+			}
+		}
+
+		throw new SkipException("This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
+	}
+
+	// The seek raised PositionChanged, whose update copied the native position already. Taken back to the start in the same turn of the UI thread as
+	// UpdateStatus, the position can only move through UpdateStatus.
+	static void ResetPosition(WinMediaManagerFixture fixture) => ((IMediaElement)fixture.View).Position = TimeSpan.Zero;
+
 	static async Task SeekNativeAsync(WinMediaManagerFixture fixture, double seconds)
 	{
 		fixture.Player!.PlaybackSession.Position = TimeSpan.FromSeconds(seconds);
 		await WaitUntilAsync(() => IsNear(fixture.Player.PlaybackSession.Position, seconds), "The native position did not move.");
 	}
 
-	// OnMediaElementMediaFailed builds the message from an ErrorMessage (blank or not) and an ExtendedErrorCode (null or not), and which unusable
-	// source produces which arm is up to the platform. So each arm has its own test that uses the first of several unusable sources for which the
-	// platform delivered that arm, and skips visibly when none did.
-	sealed record FailureObservation(string SourceName, MediaFailedEventArgs Raised, MediaPlayerError Error, string? ExtendedMessage, string ErrorMessage);
+	// Loops by default so that a slow machine cannot run into the end of the 2 s clip while a test waits.
+	async Task<WinMediaManagerFixture> OpenVideoAsync(bool loop = true, Action<MediaElement>? configure = null, bool? dispatchRequired = null, bool recordDispatches = false)
+	{
+		await RequireDecoderAsync();
 
-	static (string Name, Func<WinMediaHttpServer, MediaSource> Create)[] UnusableSources =>
-	[
-		("a file that is not a media container", _ => new FileMediaSource { Path = WinMediaAssets.CorruptPath }),
-		("a refused connection", _ => new UriMediaSource { Uri = new Uri("http://127.0.0.1:1/never.mp4") }),
-		("an HTTP 404", server => new UriMediaSource { Uri = server.UriFor("missing.mp4") }),
-		("an HTTP resource that is not a media container", server => new UriMediaSource { Uri = server.UriFor("corrupt.mp4") }),
-	];
+		var fixture = await CreateManagerAsync(view =>
+		{
+			view.ShouldLoopPlayback = loop;
+			configure?.Invoke(view);
+		}, dispatchRequired: dispatchRequired, recordDispatches: recordDispatches);
+
+		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateShouldLoopPlayback());
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		return fixture;
+	}
+
+	// A frame-server player needs no video renderer
+	async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync()
+	{
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.Player!.IsVideoFrameServerEnabled = true;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+		return fixture;
+	}
 
 	async Task<FailureObservation> ObserveFailureAsync(string sourceName, MediaSource source)
 	{
@@ -1753,31 +1776,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		throw new SkipException($"The platform delivered {arm} for none of the unusable sources ({string.Join("; ", delivered)}), so this arm of OnMediaElementMediaFailed cannot be reached on this machine.");
 	}
 
-	[Fact]
-	public Task MediaFailedMessageContainsTheErrorMessageThePlatformDelivered() =>
-		AssertTheArmOfTheFirstFailureThatReachesItAsync(
-			observation => !string.IsNullOrWhiteSpace(observation.ErrorMessage),
-			"an ErrorMessage",
-			observation => Assert.Contains($"Error message: {observation.ErrorMessage}", observation.Raised.ErrorMessage, StringComparison.Ordinal));
-
-	[Fact]
-	public Task MediaFailedMessageLeavesOutABlankErrorMessage() =>
-		AssertTheArmOfTheFirstFailureThatReachesItAsync(
-			observation => string.IsNullOrWhiteSpace(observation.ErrorMessage),
-			"a blank ErrorMessage",
-			observation => Assert.DoesNotContain("Error message:", observation.Raised.ErrorMessage, StringComparison.Ordinal));
-
-	[Fact]
-	public Task MediaFailedMessageContainsTheExtendedErrorCodeThePlatformDelivered() =>
-		AssertTheArmOfTheFirstFailureThatReachesItAsync(
-			observation => observation.ExtendedMessage is not null,
-			"an ExtendedErrorCode",
-			observation => Assert.Contains($"Error code: {observation.ExtendedMessage}", observation.Raised.ErrorMessage, StringComparison.Ordinal));
-
-	[Fact]
-	public Task MediaFailedMessageLeavesOutAMissingExtendedErrorCode() =>
-		AssertTheArmOfTheFirstFailureThatReachesItAsync(
-			observation => observation.ExtendedMessage is null,
-			"no ExtendedErrorCode",
-			observation => Assert.DoesNotContain("Error code:", observation.Raised.ErrorMessage, StringComparison.Ordinal));
+	// OnMediaElementMediaFailed builds the message from an ErrorMessage (blank or not) and an ExtendedErrorCode (null or not), and which unusable
+	// source produces which arm is up to the platform. So each arm has its own test that uses the first of several unusable sources for which the
+	// platform delivered that arm, and skips visibly when none did.
+	sealed record FailureObservation(string SourceName, MediaFailedEventArgs Raised, MediaPlayerError Error, string? ExtendedMessage, string ErrorMessage);
 }

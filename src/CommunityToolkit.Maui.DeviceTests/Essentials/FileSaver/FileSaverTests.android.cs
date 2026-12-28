@@ -816,17 +816,6 @@ public partial class FileSaverTests
 		Assert.Empty(session.Launches);
 	}
 
-	async Task<FilesPickerSession> StartSessionAsync()
-	{
-		var session = await FilesPickerSession.StartAsync();
-		AddCleanup(() => session.DisposeAsync().AsTask());
-		AddCleanup(() => FilesActivityResultManagerState.PendingKeys.ToList().ForEach(FilesActivityResultManagerState.Untrack));
-		return session;
-	}
-
-	// A save that is not asked about must never reach the real document picker, so every test has the fake one in front.
-	Task PrepareHostAsync() => StartSessionAsync();
-
 	static Task AssertNoPickerWasStartedAsync()
 	{
 		Assert.Empty(FilesFakePicker.Launches);
@@ -880,4 +869,15 @@ public partial class FileSaverTests
 		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
 		File.WriteAllBytes(file, content);
 	}
+
+	async Task<FilesPickerSession> StartSessionAsync()
+	{
+		var session = await FilesPickerSession.StartAsync();
+		AddCleanup(() => session.DisposeAsync().AsTask());
+		AddCleanup(() => FilesActivityResultManagerState.PendingKeys.ToList().ForEach(FilesActivityResultManagerState.Untrack));
+		return session;
+	}
+
+	// A save that is not asked about must never reach the real document picker, so every test has the fake one in front.
+	Task PrepareHostAsync() => StartSessionAsync();
 }

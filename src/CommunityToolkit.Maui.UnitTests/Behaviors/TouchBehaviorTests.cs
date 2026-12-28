@@ -1273,11 +1273,6 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Same(appBrush, view.Background);
 	}
 
-	static Style CreateBackgroundStyle(Color? color) => new(typeof(MockView))
-	{
-		Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = color } }
-	};
-
 	[Theory]
 	[InlineData("Binding")]
 	[InlineData("DynamicResource")]
@@ -1640,8 +1635,6 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Equal(Colors.Blue, ShownBackgroundColor(view));
 	}
 
-	static Color? ShownBackgroundColor(VisualElement element) => ((IView)element).Background is SolidPaint solidPaint ? solidPaint.Color : null;
-
 	[Fact]
 	public void VerifyOpacityStateMachine()
 	{
@@ -1832,6 +1825,13 @@ public class TouchBehaviorTests() : BaseBehaviorTest<TouchBehavior, VisualElemen
 		Assert.Throws<ObjectDisposedException>(() => touchBehavior.HandleHover(HoverStatus.Entered));
 		Assert.Throws<ObjectDisposedException>(() => touchBehavior.HandleUserInteraction(TouchInteractionStatus.Started));
 	}
+
+	static Style CreateBackgroundStyle(Color? color) => new(typeof(MockView))
+	{
+		Setters = { new Setter { Property = VisualElement.BackgroundColorProperty, Value = color } }
+	};
+
+	static Color? ShownBackgroundColor(VisualElement element) => ((IView)element).Background is SolidPaint solidPaint ? solidPaint.Color : null;
 
 	void AttachTouchBehaviorToVisualElement(in VisualElement element)
 	{

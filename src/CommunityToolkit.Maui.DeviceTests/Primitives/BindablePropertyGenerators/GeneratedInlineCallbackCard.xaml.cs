@@ -4,6 +4,11 @@ using CommunityToolkit.Maui.Core.Extensions;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
+[AttachedBindableProperty<MediaElementState>("PlaybackState", PropertyChangedMethodName = """
+	new BindableProperty.BindingPropertyChangedDelegate((bindable, _, newValue) =>
+		((Label)bindable).TextColor = newValue is MediaElementState.Failed ? Colors.Red : Colors.Green)
+	""")]
+public static partial class GeneratedInlineCallbackPlayback;
 // Callback strings that hold code compile next to the using directives above, so keep those imports in this file only.
 // Only the XAML names the base class of the card: do not add it here.
 public partial class GeneratedInlineCallbackCard
@@ -52,9 +57,3 @@ public partial class GeneratedInlineCallbackMeter : ContentView
 		""")]
 	public partial int Percent { get; set; }
 }
-
-[AttachedBindableProperty<MediaElementState>("PlaybackState", PropertyChangedMethodName = """
-	new BindableProperty.BindingPropertyChangedDelegate((bindable, _, newValue) =>
-		((Label)bindable).TextColor = newValue is MediaElementState.Failed ? Colors.Red : Colors.Green)
-	""")]
-public static partial class GeneratedInlineCallbackPlayback;

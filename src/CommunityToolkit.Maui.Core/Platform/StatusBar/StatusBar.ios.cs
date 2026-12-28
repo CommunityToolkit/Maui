@@ -8,6 +8,30 @@ namespace CommunityToolkit.Maui.Core.Platform;
 [UnsupportedOSPlatform("MacCatalyst")]
 static partial class StatusBar
 {
+	const string viewControllerBasedStatusBarAppearanceKey = "UIViewControllerBasedStatusBarAppearance";
+
+	// The device tests replace it: UIKit gives no way to hand a window a stale status bar frame that later becomes current.
+	internal static Func<UIWindow, CGRect?> ReadStatusBarFrame { get; set; } = static window => window.WindowScene?.StatusBarManager?.StatusBarFrame;
+
+	// The device tests replace it to show what each value of UIViewControllerBasedStatusBarAppearance does.
+	internal static Func<NSObject?> ReadViewControllerBasedStatusBarAppearance { get; set; } = static () => NSBundle.MainBundle.ObjectForInfoDictionary(viewControllerBasedStatusBarAppearanceKey);
+
+	// The device tests replace it: UIKit ignores the call in the runner, whose Info.plist keeps view controller-based status bar appearance.
+	internal static Func<UIStatusBarStyle, bool> TrySetApplicationStatusBarStyle { get; set; } = static uiStatusBarStyle =>
+	{
+		UIApplication.SharedApplication.SetStatusBarStyle(uiStatusBarStyle, false);
+		UpdateStatusBarAppearanceOfEveryWindow();
+
+		return UIApplication.SharedApplication.Windows.All(window => window.WindowScene?.StatusBarManager is not UIStatusBarManager statusBarManager || statusBarManager.StatusBarStyle == uiStatusBarStyle);
+	};
+
+	// A <false/> value is an NSNumber.
+	internal static bool IsViewControllerBasedStatusBarAppearanceOff => ReadViewControllerBasedStatusBarAppearance() is NSNumber { BoolValue: false };
+
+	// Set by CommunityToolkit.Maui in UseMauiCommunityToolkit: only Microsoft.Maui.Controls.Window can change the theme, and
+	// CommunityToolkit.Maui.Core does not reference Microsoft.Maui.Controls.
+	internal static Action<StatusBarTheme>? SetStatusBarThemeOfEveryWindow { get; set; }
+
 	/// <summary>
 	/// Update the status bar size.
 	/// </summary>
@@ -36,6 +60,32 @@ static partial class StatusBar
 		}
 	}
 
+	internal static UIStatusBarStyle ToUIStatusBarStyle(StatusBarStyle statusBarStyle) => statusBarStyle switch
+	{
+		StatusBarStyle.Default => UIStatusBarStyle.Default,
+		StatusBarStyle.LightContent => UIStatusBarStyle.LightContent,
+		StatusBarStyle.DarkContent => UIStatusBarStyle.DarkContent,
+		_ => throw new NotSupportedException($"{nameof(StatusBarStyle)} {statusBarStyle} is not yet supported on iOS")
+	};
+
+	// An app built with the iOS 27 SDK or later ignores UIApplication.SetStatusBarStyle: only view controller-based status bar appearance can change its style
+	internal static void SetStyleOfTheWholeApp(StatusBarStyle statusBarStyle)
+	{
+		if (!TrySetApplicationStatusBarStyle(ToUIStatusBarStyle(statusBarStyle)))
+		{
+			Trace.WriteLine("Unable to apply the Status Bar Style because Info.plist sets UIViewControllerBasedStatusBarAppearance to false: remove the key from Info.plist");
+		}
+	}
+
+	// StatusBarTheme names the background of the status bar: light content (light text and icons) is the style of a dark one
+	internal static StatusBarTheme ToStatusBarTheme(StatusBarStyle statusBarStyle) => statusBarStyle switch
+	{
+		StatusBarStyle.Default => StatusBarTheme.Default,
+		StatusBarStyle.LightContent => StatusBarTheme.Dark,
+		StatusBarStyle.DarkContent => StatusBarTheme.Light,
+		_ => throw new NotSupportedException($"{nameof(StatusBarStyle)} {statusBarStyle} is not yet supported on iOS")
+	};
+
 	static void PlatformSetColor(Color color)
 	{
 		var uiColor = color.ToPlatform();
@@ -63,9 +113,6 @@ static partial class StatusBar
 			TryUpdateStatusBarAppearance(window);
 		}
 	}
-
-	// The device tests replace it: UIKit gives no way to hand a window a stale status bar frame that later becomes current.
-	internal static Func<UIWindow, CGRect?> ReadStatusBarFrame { get; set; } = static window => window.WindowScene?.StatusBarManager?.StatusBarFrame;
 
 	// Only the app's own windows get a status bar view. UIApplication.Windows also contains
 	// system windows (e.g. UITextEffectsWindow, created after a text input gets focus), which sit
@@ -109,14 +156,6 @@ static partial class StatusBar
 			: frame;
 	}
 
-	internal static UIStatusBarStyle ToUIStatusBarStyle(StatusBarStyle statusBarStyle) => statusBarStyle switch
-	{
-		StatusBarStyle.Default => UIStatusBarStyle.Default,
-		StatusBarStyle.LightContent => UIStatusBarStyle.LightContent,
-		StatusBarStyle.DarkContent => UIStatusBarStyle.DarkContent,
-		_ => throw new NotSupportedException($"{nameof(StatusBarStyle)} {statusBarStyle} is not yet supported on iOS")
-	};
-
 	static void UpdateStatusBarAppearanceOfEveryWindow()
 	{
 		foreach (var window in GetApplicationWindows())
@@ -124,36 +163,6 @@ static partial class StatusBar
 			TryUpdateStatusBarAppearance(window);
 		}
 	}
-
-	const string viewControllerBasedStatusBarAppearanceKey = "UIViewControllerBasedStatusBarAppearance";
-
-	// The device tests replace it to show what each value of UIViewControllerBasedStatusBarAppearance does.
-	internal static Func<NSObject?> ReadViewControllerBasedStatusBarAppearance { get; set; } = static () => NSBundle.MainBundle.ObjectForInfoDictionary(viewControllerBasedStatusBarAppearanceKey);
-
-	// The device tests replace it: UIKit ignores the call in the runner, whose Info.plist keeps view controller-based status bar appearance.
-	internal static Func<UIStatusBarStyle, bool> TrySetApplicationStatusBarStyle { get; set; } = static uiStatusBarStyle =>
-	{
-		UIApplication.SharedApplication.SetStatusBarStyle(uiStatusBarStyle, false);
-		UpdateStatusBarAppearanceOfEveryWindow();
-
-		return UIApplication.SharedApplication.Windows.All(window => window.WindowScene?.StatusBarManager is not UIStatusBarManager statusBarManager || statusBarManager.StatusBarStyle == uiStatusBarStyle);
-	};
-
-	// A <false/> value is an NSNumber.
-	internal static bool IsViewControllerBasedStatusBarAppearanceOff => ReadViewControllerBasedStatusBarAppearance() is NSNumber { BoolValue: false };
-
-	// An app built with the iOS 27 SDK or later ignores UIApplication.SetStatusBarStyle: only view controller-based status bar appearance can change its style
-	internal static void SetStyleOfTheWholeApp(StatusBarStyle statusBarStyle)
-	{
-		if (!TrySetApplicationStatusBarStyle(ToUIStatusBarStyle(statusBarStyle)))
-		{
-			Trace.WriteLine("Unable to apply the Status Bar Style because Info.plist sets UIViewControllerBasedStatusBarAppearance to false: remove the key from Info.plist");
-		}
-	}
-
-	// Set by CommunityToolkit.Maui in UseMauiCommunityToolkit: only Microsoft.Maui.Controls.Window can change the theme, and
-	// CommunityToolkit.Maui.Core does not reference Microsoft.Maui.Controls.
-	internal static Action<StatusBarTheme>? SetStatusBarThemeOfEveryWindow { get; set; }
 
 	// The view controllers of .NET MAUI return the style of their window's StatusBarTheme. UIKit takes the style from them unless Info.plist turns
 	// view controller-based status bar appearance off: then it shows the style that UIApplication.SetStatusBarStyle sets for the whole app.
@@ -172,15 +181,6 @@ static partial class StatusBar
 
 		SetStatusBarThemeOfEveryWindow?.Invoke(statusBarTheme);
 	}
-
-	// StatusBarTheme names the background of the status bar: light content (light text and icons) is the style of a dark one
-	internal static StatusBarTheme ToStatusBarTheme(StatusBarStyle statusBarStyle) => statusBarStyle switch
-	{
-		StatusBarStyle.Default => StatusBarTheme.Default,
-		StatusBarStyle.LightContent => StatusBarTheme.Dark,
-		StatusBarStyle.DarkContent => StatusBarTheme.Light,
-		_ => throw new NotSupportedException($"{nameof(StatusBarStyle)} {statusBarStyle} is not yet supported on iOS")
-	};
 
 	static bool TryUpdateStatusBarAppearance(UIWindow? window)
 	{
@@ -202,17 +202,19 @@ static partial class StatusBar
 		return true;
 	}
 
+	readonly record struct StatusBarGeometry(CGSize WindowSize, UIEdgeInsets SafeAreaInsets, CGRect StatusBarFrame);
+
 	// A StatusBarBehavior calls SetBarSize only while it is attached to a page that is on screen, so the view sizes itself again when UIKit lays it
 	// out after its window, the window's safe area or the status bar of the window's scene changed, e.g. after a rotation.
 	sealed class StatusBarView : UIView
 	{
 		public const int StatusBarTag = 38482;
 
+		static readonly TimeSpan[] settleDelays = [TimeSpan.Zero, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(600)];
+
 		bool isUsingSafeArea;
 		StatusBarGeometry? sizedFor;
 		int settleGeneration;
-
-		static readonly TimeSpan[] settleDelays = [TimeSpan.Zero, TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(600)];
 
 		public StatusBarView()
 		{
@@ -290,6 +292,4 @@ static partial class StatusBar
 			});
 		}
 	}
-
-	readonly record struct StatusBarGeometry(CGSize WindowSize, UIEdgeInsets SafeAreaInsets, CGRect StatusBarFrame);
 }

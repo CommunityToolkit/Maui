@@ -22,6 +22,16 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class RangeSliderTests
 {
+	const uint mouseMove = 0x0001;
+
+	const uint mouseLeftDown = 0x0002;
+	const uint mouseLeftUp = 0x0004;
+	const uint mouseAbsolute = 0x8000;
+	const uint keyIsExtended = 0x0001;
+	const uint keyIsReleased = 0x0002;
+	const uint keepSizeAndPosition = 0x0001 | 0x0002;
+	const nint topMost = -1;
+	const nint notTopMost = -2;
 	[Fact]
 	public async Task TemplatePartsAreFound()
 	{
@@ -599,16 +609,6 @@ public partial class RangeSliderTests
 	[UnsafeAccessor(UnsafeAccessorKind.Method, Name = "TryPressKey")]
 	static extern bool TryPressKeyOn(MauiRangeSlider platformView, bool isLowerThumb, VirtualKey key);
 
-	const uint mouseMove = 0x0001;
-	const uint mouseLeftDown = 0x0002;
-	const uint mouseLeftUp = 0x0004;
-	const uint mouseAbsolute = 0x8000;
-	const uint keyIsExtended = 0x0001;
-	const uint keyIsReleased = 0x0002;
-	const uint keepSizeAndPosition = 0x0001 | 0x0002;
-	const nint topMost = -1;
-	const nint notTopMost = -2;
-
 	static nint GetWindowHandle(MauiRangeSlider platformView) =>
 		Microsoft.UI.Win32Interop.GetWindowFromWindowId(platformView.XamlRoot.ContentIslandEnvironment.AppWindowId);
 
@@ -676,13 +676,6 @@ public partial class RangeSliderTests
 		mouse_event(mouseMove | mouseAbsolute, 0, 0, 0, 0);
 	}
 
-	[StructLayout(LayoutKind.Sequential)]
-	struct ScreenPoint
-	{
-		public int X;
-		public int Y;
-	}
-
 	[DllImport("user32.dll")]
 	static extern int ClientToScreen(nint window, ref ScreenPoint point);
 
@@ -703,4 +696,11 @@ public partial class RangeSliderTests
 
 	[DllImport("user32.dll")]
 	static extern void keybd_event(byte virtualKey, byte scanCode, uint flags, nint extraInfo);
+
+	[StructLayout(LayoutKind.Sequential)]
+	struct ScreenPoint
+	{
+		public int X;
+		public int Y;
+	}
 }

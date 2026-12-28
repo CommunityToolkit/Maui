@@ -12,101 +12,6 @@ using ActivityFlags = Android.Content.ActivityFlags;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-public sealed record FilesFakePickerLaunch(FilesFakePickerActivity Activity, Intent Intent, int RequestCode);
-
-/// <summary>
-/// Fakes the system document picker (DocumentsUI) and nothing else: it is a real <see cref="ComponentActivity"/> with a real
-/// ActivityResultRegistry, so the toolkit's <c>ActivityResultManager</c> registers, launches and receives results exactly as it does
-/// in an app, and only <c>StartActivityForResult</c> is replaced, to record the intent instead of starting another activity.
-/// </summary>
-[Activity(
-	Name = FilesFakePicker.FakePickerJavaName,
-	Exported = false,
-	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
-public sealed class FilesFakePickerActivity : ComponentActivity
-{
-	bool createdFromSavedState;
-
-	public FilesFakePickerActivity()
-	{
-		// AndroidX runs the context-available listeners inside ComponentActivity.onCreate: after the ActivityResultRegistry restored the
-		// state of the previous instance (its own listener is added first, by the ComponentActivity constructor) and before
-		// Activity.onCreate dispatches the lifecycle event that MAUI turns into Platform.ActivityStateChanged(Created), which is when
-		// the toolkit registers a pending request with the new instance.
-		ContextAvailable += (_, _) => FilesFakePicker.NotifyContextAvailable(this, createdFromSavedState);
-	}
-
-	public FilesFakePickerActivity(IntPtr handle, JniHandleOwnership transfer)
-		: base(handle, transfer)
-	{
-	}
-
-	protected override void OnCreate(Bundle? savedInstanceState)
-	{
-		// Read by the context-available listener, which runs inside base.OnCreate.
-		createdFromSavedState = savedInstanceState is not null;
-		base.OnCreate(savedInstanceState);
-		FilesFakePicker.NotifyCreated(this, restored: savedInstanceState is not null);
-	}
-
-	protected override void OnStop()
-	{
-		base.OnStop();
-		FilesFakePicker.StoppedBehavior?.Invoke(this);
-	}
-
-	protected override void OnDestroy()
-	{
-		FilesFakePicker.NotifyDestroyed(this);
-		base.OnDestroy();
-	}
-
-	// The registry reaches the system through ActivityCompat.startActivityForResult, which calls the three-argument overload with the
-	// request code that it chose (a positive number). StartActivity, which the tests use to put another activity in front, arrives here
-	// with -1 and is passed on, so that it really starts the activity.
-	public override void StartActivityForResult(Intent? intent, int requestCode, Bundle? options)
-	{
-		if (requestCode < 0)
-		{
-			base.StartActivityForResult(intent, requestCode, options);
-			return;
-		}
-
-		FilesFakePicker.Capture(this, intent ?? throw new ArgumentNullException(nameof(intent)), requestCode);
-	}
-
-	public override void StartActivityForResult(Intent? intent, int requestCode)
-	{
-		if (requestCode < 0)
-		{
-			base.StartActivityForResult(intent, requestCode);
-			return;
-		}
-
-		FilesFakePicker.Capture(this, intent ?? throw new ArgumentNullException(nameof(intent)), requestCode);
-	}
-
-	internal void DeliverResult(int requestCode, Result resultCode, Intent? data) =>
-		OnActivityResult(requestCode, resultCode, data);
-}
-
-/// <summary>Not a <see cref="ComponentActivity"/>, so it has no ActivityResultRegistry.</summary>
-[Activity(
-	Name = FilesFakePicker.PlainJavaName,
-	Exported = false,
-	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
-public sealed class FilesPlainActivity : Activity
-{
-	public FilesPlainActivity()
-	{
-	}
-
-	public FilesPlainActivity(IntPtr handle, JniHandleOwnership transfer)
-		: base(handle, transfer)
-	{
-	}
-}
-
 public static class FilesFakePicker
 {
 	public const string FakePickerJavaName = "com.communitytoolkit.maui.devicetests.files.FilesFakePickerActivity";
@@ -149,6 +54,17 @@ public static class FilesFakePicker
 			lock (gate)
 			{
 				return [.. launches];
+			}
+		}
+	}
+
+	public static IReadOnlyList<FilesFakePickerActivity> LiveActivities
+	{
+		get
+		{
+			lock (gate)
+			{
+				return [.. liveActivities];
 			}
 		}
 	}
@@ -262,17 +178,6 @@ public static class FilesFakePicker
 			string.Create(CultureInfo.InvariantCulture, $"{activity.GetType().Name}@{activity.GetHashCode():x} (IsFinishing={activity.IsFinishing}, IsDestroyed={activity.IsDestroyed})");
 	}
 
-	static void Forget(IEnumerable<Activity> activities)
-	{
-		lock (gate)
-		{
-			foreach (var activity in activities.OfType<FilesFakePickerActivity>())
-			{
-				liveActivities.Remove(activity);
-			}
-		}
-	}
-
 	/// <summary>
 	/// <paramref name="waitForResumed"/> must be false for an activity that is behind another one: its new instance is created but not
 	/// resumed.
@@ -345,17 +250,6 @@ public static class FilesFakePicker
 		LaunchBehavior?.Invoke(launch);
 	}
 
-	public static IReadOnlyList<FilesFakePickerActivity> LiveActivities
-	{
-		get
-		{
-			lock (gate)
-			{
-				return [.. liveActivities];
-			}
-		}
-	}
-
 	internal static void NotifyContextAvailable(FilesFakePickerActivity activity, bool restored) =>
 		ContextAvailableBehavior?.Invoke(activity, restored);
 
@@ -375,6 +269,112 @@ public static class FilesFakePicker
 		{
 			liveActivities.Remove(activity);
 		}
+	}
+
+	static void Forget(IEnumerable<Activity> activities)
+	{
+		lock (gate)
+		{
+			foreach (var activity in activities.OfType<FilesFakePickerActivity>())
+			{
+				liveActivities.Remove(activity);
+			}
+		}
+	}
+}
+
+public sealed record FilesFakePickerLaunch(FilesFakePickerActivity Activity, Intent Intent, int RequestCode);
+
+/// <summary>
+/// Fakes the system document picker (DocumentsUI) and nothing else: it is a real <see cref="ComponentActivity"/> with a real
+/// ActivityResultRegistry, so the toolkit's <c>ActivityResultManager</c> registers, launches and receives results exactly as it does
+/// in an app, and only <c>StartActivityForResult</c> is replaced, to record the intent instead of starting another activity.
+/// </summary>
+[Activity(
+	Name = FilesFakePicker.FakePickerJavaName,
+	Exported = false,
+	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
+public sealed class FilesFakePickerActivity : ComponentActivity
+{
+	bool createdFromSavedState;
+
+	public FilesFakePickerActivity()
+	{
+		// AndroidX runs the context-available listeners inside ComponentActivity.onCreate: after the ActivityResultRegistry restored the
+		// state of the previous instance (its own listener is added first, by the ComponentActivity constructor) and before
+		// Activity.onCreate dispatches the lifecycle event that MAUI turns into Platform.ActivityStateChanged(Created), which is when
+		// the toolkit registers a pending request with the new instance.
+		ContextAvailable += (_, _) => FilesFakePicker.NotifyContextAvailable(this, createdFromSavedState);
+	}
+
+	public FilesFakePickerActivity(IntPtr handle, JniHandleOwnership transfer)
+		: base(handle, transfer)
+	{
+	}
+
+	// The registry reaches the system through ActivityCompat.startActivityForResult, which calls the three-argument overload with the
+	// request code that it chose (a positive number). StartActivity, which the tests use to put another activity in front, arrives here
+	// with -1 and is passed on, so that it really starts the activity.
+	public override void StartActivityForResult(Intent? intent, int requestCode, Bundle? options)
+	{
+		if (requestCode < 0)
+		{
+			base.StartActivityForResult(intent, requestCode, options);
+			return;
+		}
+
+		FilesFakePicker.Capture(this, intent ?? throw new ArgumentNullException(nameof(intent)), requestCode);
+	}
+
+	public override void StartActivityForResult(Intent? intent, int requestCode)
+	{
+		if (requestCode < 0)
+		{
+			base.StartActivityForResult(intent, requestCode);
+			return;
+		}
+
+		FilesFakePicker.Capture(this, intent ?? throw new ArgumentNullException(nameof(intent)), requestCode);
+	}
+
+	internal void DeliverResult(int requestCode, Result resultCode, Intent? data) =>
+		OnActivityResult(requestCode, resultCode, data);
+
+	protected override void OnCreate(Bundle? savedInstanceState)
+	{
+		// Read by the context-available listener, which runs inside base.OnCreate.
+		createdFromSavedState = savedInstanceState is not null;
+		base.OnCreate(savedInstanceState);
+		FilesFakePicker.NotifyCreated(this, restored: savedInstanceState is not null);
+	}
+
+	protected override void OnStop()
+	{
+		base.OnStop();
+		FilesFakePicker.StoppedBehavior?.Invoke(this);
+	}
+
+	protected override void OnDestroy()
+	{
+		FilesFakePicker.NotifyDestroyed(this);
+		base.OnDestroy();
+	}
+}
+
+/// <summary>Not a <see cref="ComponentActivity"/>, so it has no ActivityResultRegistry.</summary>
+[Activity(
+	Name = FilesFakePicker.PlainJavaName,
+	Exported = false,
+	ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
+public sealed class FilesPlainActivity : Activity
+{
+	public FilesPlainActivity()
+	{
+	}
+
+	public FilesPlainActivity(IntPtr handle, JniHandleOwnership transfer)
+		: base(handle, transfer)
+	{
 	}
 }
 

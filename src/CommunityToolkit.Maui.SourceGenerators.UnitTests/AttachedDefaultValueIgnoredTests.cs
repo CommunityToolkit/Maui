@@ -25,9 +25,6 @@ public class AttachedDefaultValueIgnoredTests
 
 	const string creatorMethod = "\tstatic object CreateLevel(BindableObject bindable) => 1;";
 
-	static string CreateHost(string attribute, string members = creatorMethod) =>
-		$"{header}\n{attribute}\npublic static partial class Host\n{{\n{members}\n}}\n";
-
 	public static TheoryData<string, string> Reported => new()
 	{
 		{ "creator named with nameof", CreateHost("[«AttachedBindableProperty<int>(\"Level\", DefaultValue = 5, DefaultValueCreatorMethodName = nameof(CreateLevel))»]") },
@@ -111,6 +108,9 @@ public class AttachedDefaultValueIgnoredTests
 
 		Assert.DoesNotContain(silenced.AllDiagnostics, static diagnostic => diagnostic.Id is ruleId);
 	}
+
+	static string CreateHost(string attribute, string members = creatorMethod) =>
+		$"{header}\n{attribute}\npublic static partial class Host\n{{\n{members}\n}}\n";
 
 	static (string Source, LinePositionSpan Span) ExtractMarkedSpan(string markedSource)
 	{

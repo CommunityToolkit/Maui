@@ -17,16 +17,20 @@ public partial class MediaManager : IDisposable
 	const string tracksKey = "tracks";
 	const string noTracksToPlayMessage = "The media has no tracks to play.";
 
+	// Media time, not real time: about every 200 ms at a Speed of 1, 100 ms at 2 and 400 ms at 0.5. The player also calls the observer when its time jumps
+	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
+	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
+
+	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
+	// let the app that it interrupted resume while another MediaElement still uses the session
+	static int managersHoldingTheAudioSession;
+
 	Metadata? metaData;
 	StreamAssetResourceLoader? streamResourceLoader;
 	CancellationTokenSource? playerItemCancellationTokenSource;
 
 	PlayerViewControllerDelegate? playerViewControllerDelegate;
 	float? previousSpeed;
-
-	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
-	// let the app that it interrupted resume while another MediaElement still uses the session
-	static int managersHoldingTheAudioSession;
 	bool isHoldingTheAudioSession;
 
 	bool hasMediaOpened;
@@ -34,10 +38,6 @@ public partial class MediaManager : IDisposable
 
 	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
 	bool showsArtworkPoster;
-
-	// Media time, not real time: about every 200 ms at a Speed of 1, 100 ms at 2 and 400 ms at 0.5. The player also calls the observer when its time jumps
-	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
-	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
 
 	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
 	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
@@ -567,94 +567,18 @@ public partial class MediaManager : IDisposable
 		}
 	}
 
-	AVAsset? CreateAsset()
+	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
 	{
-		AVAsset? asset = null;
-		if (MediaElement.Source is UriMediaSource uriMediaSource)
+		// Without an item there is no media: the media that is loaded later reads its artwork itself
+		if (Player is null || metaData is null || PlayerItem is not AVPlayerItem playerItem)
 		{
-			var uri = uriMediaSource.Uri;
-			if (!string.IsNullOrWhiteSpace(uri?.AbsoluteUri))
-			{
-				var nsUrl = new NSUrl(uri.AbsoluteUri);
-				var headers = uriMediaSource.HttpHeaders;
-				if (headers.Count > 0)
-				{
-					var pairs = headers.ToArray();
-					var nativeHeaders = NSDictionary.FromObjectsAndKeys(
-						pairs.Select(p => p.Value).ToArray<object>(),
-						pairs.Select(p => p.Key).ToArray<object>());
-					var options = new NSDictionary("AVURLAssetHTTPHeaderFieldsKey", nativeHeaders);
-					asset = new AVUrlAsset(nsUrl, new AVUrlAssetOptions(options));
-				}
-				else
-				{
-					asset = AVAsset.FromUrl(nsUrl);
-				}
-			}
-		}
-		else if (MediaElement.Source is FileMediaSource fileMediaSource)
-		{
-			var uri = fileMediaSource.Path;
-
-			if (!string.IsNullOrWhiteSpace(uri))
-			{
-				asset = AVAsset.FromUrl(NSUrl.CreateFileUrl(uri));
-			}
-		}
-		else if (MediaElement.Source is ResourceMediaSource resourceMediaSource)
-		{
-			var path = resourceMediaSource.Path;
-
-			if (!string.IsNullOrWhiteSpace(path) && Path.HasExtension(path))
-			{
-				string directory = Path.GetDirectoryName(path) ?? "";
-				string filename = Path.GetFileNameWithoutExtension(path);
-				string extension = Path.GetExtension(path)[1..];
-				var url = NSBundle.MainBundle.GetUrlForResource(filename,
-					extension, directory);
-
-				if (url is not null)
-				{
-					asset = AVAsset.FromUrl(url);
-				}
-				else
-				{
-					Logger.LogWarning("Resource file was not found.");
-				}
-			}
-			else
-			{
-				Logger.LogWarning("Invalid file path for ResourceMediaSource.");
-			}
-		}
-		else if (MediaElement.Source is StreamMediaSource streamMediaSource)
-		{
-			if (streamMediaSource.Stream is not null)
-			{
-				// Create a custom URL scheme for the stream
-				var streamUrl = new NSUrl("stream://media");
-
-				// Create an AVURLAsset with the custom scheme
-				var urlAsset = new AVUrlAsset(streamUrl);
-
-				// A stream that cannot be read throws here: the new source fails instead of the previous media staying in the player.
-				streamResourceLoader?.Dispose();
-				streamResourceLoader = null;
-				streamResourceLoader = new StreamAssetResourceLoader(streamMediaSource.Stream, GetStreamContentType(streamMediaSource.Stream));
-
-				// Assign the resource loader delegate to a serial background queue to avoid blocking the UI thread
-				var resourceLoaderQueue = new DispatchQueue("CommunityToolkit.Maui.MediaElement.StreamResourceLoader");
-				urlAsset.ResourceLoader.SetDelegate(streamResourceLoader, resourceLoaderQueue);
-
-				asset = urlAsset;
-			}
-		}
-		else if (MediaElement.Source is not null)
-		{
-			throw new NotSupportedException($"{MediaElement.Source.GetType().FullName} is not yet supported for {nameof(MediaElement.Source)}");
+			return ValueTask.CompletedTask;
 		}
 
-		return asset;
+		metaData.SetMetadataOfChangedArtwork(playerItem, MediaElement);
+
+		// The poster keeps the previous artwork until the new image has loaded: awaiting UpdateMetadataArtwork waits for it
+		return showsArtworkPoster ? new ValueTask(SetPoster(playerItem)) : ValueTask.CompletedTask;
 	}
 
 	static string GetStreamContentType(Stream stream)
@@ -757,6 +681,115 @@ public partial class MediaManager : IDisposable
 		var tracks = await asset.LoadTracksWithMediaTypeAsync(AVMediaTypes.Video.GetConstant() ?? "0").WaitAsync(token);
 
 		return tracks.Count <= 0 ? null : tracks[0];
+	}
+
+	static async Task<bool> HasNoTracksToPlay(AVAsset asset, CancellationToken token)
+	{
+		try
+		{
+			await asset.LoadValuesTaskAsync([playableKey, tracksKey]).WaitAsync(token);
+		}
+		catch (OperationCanceledException) when (token.IsCancellationRequested)
+		{
+			return false;
+		}
+
+		// Playable is read first: reading Tracks creates the managed wrappers of the tracks, which only an asset that cannot play may get
+		// here (the video track of playable media is loaded with LoadTracksWithMediaTypeAsync once it is ready)
+		return asset.StatusOfValue(playableKey, out _) is AVKeyValueStatus.Loaded
+			&& asset.StatusOfValue(tracksKey, out _) is AVKeyValueStatus.Loaded
+			&& !asset.Playable
+			&& asset.Tracks.Length is 0;
+	}
+
+	AVAsset? CreateAsset()
+	{
+		AVAsset? asset = null;
+		if (MediaElement.Source is UriMediaSource uriMediaSource)
+		{
+			var uri = uriMediaSource.Uri;
+			if (!string.IsNullOrWhiteSpace(uri?.AbsoluteUri))
+			{
+				var nsUrl = new NSUrl(uri.AbsoluteUri);
+				var headers = uriMediaSource.HttpHeaders;
+				if (headers.Count > 0)
+				{
+					var pairs = headers.ToArray();
+					var nativeHeaders = NSDictionary.FromObjectsAndKeys(
+						pairs.Select(p => p.Value).ToArray<object>(),
+						pairs.Select(p => p.Key).ToArray<object>());
+					var options = new NSDictionary("AVURLAssetHTTPHeaderFieldsKey", nativeHeaders);
+					asset = new AVUrlAsset(nsUrl, new AVUrlAssetOptions(options));
+				}
+				else
+				{
+					asset = AVAsset.FromUrl(nsUrl);
+				}
+			}
+		}
+		else if (MediaElement.Source is FileMediaSource fileMediaSource)
+		{
+			var uri = fileMediaSource.Path;
+
+			if (!string.IsNullOrWhiteSpace(uri))
+			{
+				asset = AVAsset.FromUrl(NSUrl.CreateFileUrl(uri));
+			}
+		}
+		else if (MediaElement.Source is ResourceMediaSource resourceMediaSource)
+		{
+			var path = resourceMediaSource.Path;
+
+			if (!string.IsNullOrWhiteSpace(path) && Path.HasExtension(path))
+			{
+				string directory = Path.GetDirectoryName(path) ?? "";
+				string filename = Path.GetFileNameWithoutExtension(path);
+				string extension = Path.GetExtension(path)[1..];
+				var url = NSBundle.MainBundle.GetUrlForResource(filename,
+					extension, directory);
+
+				if (url is not null)
+				{
+					asset = AVAsset.FromUrl(url);
+				}
+				else
+				{
+					Logger.LogWarning("Resource file was not found.");
+				}
+			}
+			else
+			{
+				Logger.LogWarning("Invalid file path for ResourceMediaSource.");
+			}
+		}
+		else if (MediaElement.Source is StreamMediaSource streamMediaSource)
+		{
+			if (streamMediaSource.Stream is not null)
+			{
+				// Create a custom URL scheme for the stream
+				var streamUrl = new NSUrl("stream://media");
+
+				// Create an AVURLAsset with the custom scheme
+				var urlAsset = new AVUrlAsset(streamUrl);
+
+				// A stream that cannot be read throws here: the new source fails instead of the previous media staying in the player.
+				streamResourceLoader?.Dispose();
+				streamResourceLoader = null;
+				streamResourceLoader = new StreamAssetResourceLoader(streamMediaSource.Stream, GetStreamContentType(streamMediaSource.Stream));
+
+				// Assign the resource loader delegate to a serial background queue to avoid blocking the UI thread
+				var resourceLoaderQueue = new DispatchQueue("CommunityToolkit.Maui.MediaElement.StreamResourceLoader");
+				urlAsset.ResourceLoader.SetDelegate(streamResourceLoader, resourceLoaderQueue);
+
+				asset = urlAsset;
+			}
+		}
+		else if (MediaElement.Source is not null)
+		{
+			throw new NotSupportedException($"{MediaElement.Source.GetType().FullName} is not yet supported for {nameof(MediaElement.Source)}");
+		}
+
+		return asset;
 	}
 
 	void AddPlayerObservers(NSKeyValueObservingOptions options)
@@ -937,20 +970,6 @@ public partial class MediaManager : IDisposable
 	}
 
 	void RemovePoster() => PlayerViewController?.ContentOverlayView?.Subviews.FirstOrDefault()?.RemoveFromSuperview();
-
-	private protected virtual partial ValueTask PlatformUpdateMetadataArtwork()
-	{
-		// Without an item there is no media: the media that is loaded later reads its artwork itself
-		if (Player is null || metaData is null || PlayerItem is not AVPlayerItem playerItem)
-		{
-			return ValueTask.CompletedTask;
-		}
-
-		metaData.SetMetadataOfChangedArtwork(playerItem, MediaElement);
-
-		// The poster keeps the previous artwork until the new image has loaded: awaiting UpdateMetadataArtwork waits for it
-		return showsArtworkPoster ? new ValueTask(SetPoster(playerItem)) : ValueTask.CompletedTask;
-	}
 
 	void VolumeChanged(NSObservedChange e)
 	{
@@ -1137,25 +1156,6 @@ public partial class MediaManager : IDisposable
 
 				break;
 		}
-	}
-
-	static async Task<bool> HasNoTracksToPlay(AVAsset asset, CancellationToken token)
-	{
-		try
-		{
-			await asset.LoadValuesTaskAsync([playableKey, tracksKey]).WaitAsync(token);
-		}
-		catch (OperationCanceledException) when (token.IsCancellationRequested)
-		{
-			return false;
-		}
-
-		// Playable is read first: reading Tracks creates the managed wrappers of the tracks, which only an asset that cannot play may get
-		// here (the video track of playable media is loaded with LoadTracksWithMediaTypeAsync once it is ready)
-		return asset.StatusOfValue(playableKey, out _) is AVKeyValueStatus.Loaded
-			&& asset.StatusOfValue(tracksKey, out _) is AVKeyValueStatus.Loaded
-			&& !asset.Playable
-			&& asset.Tracks.Length is 0;
 	}
 
 	void ReportMediaFailure(string message, Exception? exception = null)

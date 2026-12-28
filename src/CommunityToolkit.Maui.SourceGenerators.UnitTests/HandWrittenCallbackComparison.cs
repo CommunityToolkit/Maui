@@ -64,6 +64,16 @@ static class HandWrittenCallbackComparison
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: sources.AllowUnsafe));
 	}
 
+	public static string? FindDifference(CSharpCompilation handWritten, CSharpCompilation generated, AttributedMemberPair member)
+	{
+		var expected = DescribeMemberAttributes(handWritten, member.HostName, member.HandWrittenMemberName);
+		var actual = DescribeMemberAttributes(generated, member.HostName, member.GeneratedMemberName);
+
+		return expected.Length > 0 && !expected.Except(actual, StringComparer.Ordinal).Any()
+			? null
+			: $"{member.HostName}.{member.GeneratedMemberName}: expected attributes [{string.Join("; ", expected)}] but found [{string.Join("; ", actual)}]";
+	}
+
 	static string? FindDifference(CSharpCompilation handWritten, CSharpCompilation generated, CallbackPair callback)
 	{
 		var generatedMethodName = $"__Get{callback.PropertyName}{callback.ArgumentName.Replace("MethodName", string.Empty, StringComparison.Ordinal)}Callback";
@@ -157,16 +167,6 @@ static class HandWrittenCallbackComparison
 		return new HandWrittenVersion(rewrittenFiles, callbacks, attributedMembers);
 	}
 
-	public static string? FindDifference(CSharpCompilation handWritten, CSharpCompilation generated, AttributedMemberPair member)
-	{
-		var expected = DescribeMemberAttributes(handWritten, member.HostName, member.HandWrittenMemberName);
-		var actual = DescribeMemberAttributes(generated, member.HostName, member.GeneratedMemberName);
-
-		return expected.Length > 0 && !expected.Except(actual, StringComparer.Ordinal).Any()
-			? null
-			: $"{member.HostName}.{member.GeneratedMemberName}: expected attributes [{string.Join("; ", expected)}] but found [{string.Join("; ", actual)}]";
-	}
-
 	static string[] DescribeMemberAttributes(CSharpCompilation compilation, string hostName, string memberName) =>
 	[
 		.. compilation.GetSymbolsWithName(memberName, SymbolFilter.Member, TestContext.Current.CancellationToken)
@@ -185,9 +185,9 @@ static class HandWrittenCallbackComparison
 
 	static string DescribeAttribute(AttributeData attribute) => $"{attribute} ({attribute.AttributeClass?.ContainingAssembly?.Name})";
 
-	sealed record HandWrittenVersion(IReadOnlyList<UserSourceFile> Files, IReadOnlyList<CallbackPair> Callbacks, IReadOnlyList<AttributedMemberPair> AttributedMembers);
-
 	public sealed record AttributedMemberPair(string HostName, string GeneratedMemberName, string HandWrittenMemberName);
 
 	public sealed record CallbackPair(string HostName, string PropertyName, string ArgumentName, string FieldName);
+
+	sealed record HandWrittenVersion(IReadOnlyList<UserSourceFile> Files, IReadOnlyList<CallbackPair> Callbacks, IReadOnlyList<AttributedMemberPair> AttributedMembers);
 }

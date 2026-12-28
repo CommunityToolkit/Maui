@@ -132,17 +132,6 @@ public partial class KeyboardExtensionsTests
 
 	static PlatformView CreateExpectedPlatformView() => new WTextBox();
 
-	// AttachAndRun hosts every view in a WinUI window of its own, which the tests take from the test's MauiContext (the toolkit takes it
-	// from the view).
-	InputPane InputPaneOfTheHostWindow()
-	{
-		var window = (WWindow?)MauiContext.Services.GetService(typeof(WWindow)) ?? throw new InvalidOperationException("The test's MauiContext has no WinUI window.");
-		var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(window);
-		Assert.NotEqual(IntPtr.Zero, windowHandle);
-
-		return InputPaneInterop.GetForWindow(windowHandle);
-	}
-
 	// The pane only shows for a focused text control. The view stays focused: WinUI raises GotFocus asynchronously, so the test waits until
 	// MAUI reports the focus, and ShowKeyboardAsync then always takes its focused path (no Focus command).
 	static async Task SkipWhenTheInputPaneCannotShowAsync(IView view, IPlatformViewHandler handler, InputPane inputPane)
@@ -158,5 +147,16 @@ public partial class KeyboardExtensionsTests
 
 		Skip.IfNot(paneCanShow, "Environment (Windows): this machine has no touch keyboard: the input pane itself refuses to show.");
 		Assert.True(await Wait(() => view.IsFocused, inputPaneTimeout), "MAUI does not report the focused text control as focused, so ShowKeyboardAsync would not take its focused path.");
+	}
+
+	// AttachAndRun hosts every view in a WinUI window of its own, which the tests take from the test's MauiContext (the toolkit takes it
+	// from the view).
+	InputPane InputPaneOfTheHostWindow()
+	{
+		var window = (WWindow?)MauiContext.Services.GetService(typeof(WWindow)) ?? throw new InvalidOperationException("The test's MauiContext has no WinUI window.");
+		var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(window);
+		Assert.NotEqual(IntPtr.Zero, windowHandle);
+
+		return InputPaneInterop.GetForWindow(windowHandle);
 	}
 }

@@ -19,10 +19,6 @@ sealed class CapturingTraceListener : TraceListener
 		}
 	}
 
-	public override void Write(string? message) => Add(message);
-
-	public override void WriteLine(string? message) => Add(message);
-
 	public static CapturingTraceListener Capture(Action action)
 	{
 		var listener = new CapturingTraceListener();
@@ -38,6 +34,10 @@ sealed class CapturingTraceListener : TraceListener
 
 		return listener;
 	}
+
+	public override void Write(string? message) => Add(message);
+
+	public override void WriteLine(string? message) => Add(message);
 
 	void Add(string? message)
 	{

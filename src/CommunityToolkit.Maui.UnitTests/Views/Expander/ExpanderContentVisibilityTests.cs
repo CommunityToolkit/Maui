@@ -180,6 +180,13 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 		Assert.False(content.IsVisible);
 	}
 
+	static Queue<Action> UseAMainThreadQueueingDispatcherAndGetItsQueue()
+	{
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
+		return dispatchedActions;
+	}
+
 	internal sealed class VisibilityViewModel : System.ComponentModel.INotifyPropertyChanged
 	{
 		bool isShown;
@@ -195,12 +202,5 @@ public class ExpanderContentVisibilityTests : BaseViewTest
 				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsShown)));
 			}
 		}
-	}
-
-	static Queue<Action> UseAMainThreadQueueingDispatcherAndGetItsQueue()
-	{
-		var dispatchedActions = new Queue<Action>();
-		DispatcherProvider.SetCurrent(new MainThreadQueueingDispatcherProvider(dispatchedActions));
-		return dispatchedActions;
 	}
 }

@@ -179,46 +179,7 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 		await WaitForGCAsync(viewReference, behaviorReference);
 	}
 
-	async Task<(WeakReference View, WeakReference Behavior, WeakReference PlatformView)> HostInputAndReleaseItAsync(InputKind kind, bool focus)
-	{
-		var behavior = new SelectAllTextBehavior();
-		var input = CreateInput(kind);
-		input.Behaviors.Add(behavior);
-		WeakReference? platformViewReference = null;
-		var awaitPlatformTextChanged = ObservePlatformTextChanged(input);
-
-		await using var clearedFocusTarget = await FocusHelpers.AddClearedFocusTargetAsync();
-		await AttachAndRun(input, async handler =>
-		{
-			await input.OnLoadedAsync();
-			await awaitPlatformTextChanged();
-
-			if (focus)
-			{
-				await FocusAsync(input);
-				await AssertAllTextIsSelectedAsync(handler);
-				await UnfocusAsync(input);
-			}
-
-			platformViewReference = new WeakReference(handler.PlatformView);
-		});
-
-		await input.OnUnloadedAsync();
-
-		await InvokeOnMainThreadAsync(() =>
-		{
-			input.Behaviors.Remove(behavior);
-			((IElementHandler?)input.Handler)?.DisconnectHandler();
-			input.Handler = null;
-		});
-
-		Assert.NotNull(platformViewReference);
-		return (new WeakReference(input), new WeakReference(behavior), platformViewReference);
-	}
-
 	static Task WaitForGCAsync(params WeakReference[] references) => VisualBehaviorHelpers.WaitForGCAsync(references);
-
-	void SetupBuilderWithTheHandlersOf(InputKind kind) => SetupBuilder(builder => RegisterTheHandlersOf(kind, builder));
 
 	static partial void RegisterTheHandlersOf(InputKind kind, MauiAppBuilder builder);
 
@@ -268,6 +229,45 @@ public partial class SelectAllTextBehaviorTests : CommunityToolkitHandlerTestBas
 
 	static Task AssertTextStaysUnselectedAsync(IPlatformViewHandler handler) =>
 		VisualBehaviorHelpers.AssertStaysFalseAsync(() => IsAllTextSelected(handler.PlatformView!), $"The text was selected although the behavior is not attached: {DescribeNativeSelection(handler.PlatformView!)}");
+
+	async Task<(WeakReference View, WeakReference Behavior, WeakReference PlatformView)> HostInputAndReleaseItAsync(InputKind kind, bool focus)
+	{
+		var behavior = new SelectAllTextBehavior();
+		var input = CreateInput(kind);
+		input.Behaviors.Add(behavior);
+		WeakReference? platformViewReference = null;
+		var awaitPlatformTextChanged = ObservePlatformTextChanged(input);
+
+		await using var clearedFocusTarget = await FocusHelpers.AddClearedFocusTargetAsync();
+		await AttachAndRun(input, async handler =>
+		{
+			await input.OnLoadedAsync();
+			await awaitPlatformTextChanged();
+
+			if (focus)
+			{
+				await FocusAsync(input);
+				await AssertAllTextIsSelectedAsync(handler);
+				await UnfocusAsync(input);
+			}
+
+			platformViewReference = new WeakReference(handler.PlatformView);
+		});
+
+		await input.OnUnloadedAsync();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			input.Behaviors.Remove(behavior);
+			((IElementHandler?)input.Handler)?.DisconnectHandler();
+			input.Handler = null;
+		});
+
+		Assert.NotNull(platformViewReference);
+		return (new WeakReference(input), new WeakReference(behavior), platformViewReference);
+	}
+
+	void SetupBuilderWithTheHandlersOf(InputKind kind) => SetupBuilder(builder => RegisterTheHandlersOf(kind, builder));
 
 	// Some platforms select the text of a focused input by themselves (Mac Catalyst does for a UITextField). Focus alone then cannot tell
 	// whether the behavior did it, so the test is skipped, visibly, and another test drives the native event the behavior listens to.

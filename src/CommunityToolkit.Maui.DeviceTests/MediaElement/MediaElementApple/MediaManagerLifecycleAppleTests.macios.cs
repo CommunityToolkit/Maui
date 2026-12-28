@@ -17,8 +17,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 {
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
 	[Fact]
 	public async Task CreatePlatformViewReturnsAnAvPlayerHostedByThePlayerViewController()
 	{
@@ -299,6 +297,8 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
+
 	[Fact]
 	public async Task CreatePlatformViewConfiguresTheNowPlayingInfoCenterPolicyOfThePlatform()
 	{
@@ -343,10 +343,6 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) deactivationNotifyingOthers = (false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
 
 	static int ManagersHoldingTheAudioSession => (int)typeof(MediaManager).GetField("managersHoldingTheAudioSession", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-
-	// A manager that an earlier test left undisposed would still hold the session, and the last manager of the test wouldn't deactivate it
-	static void AssertNoManagerHoldsTheAudioSession() =>
-		Assert.True(ManagersHoldingTheAudioSession is 0, $"{ManagersHoldingTheAudioSession} managers that earlier tests didn't dispose still hold the audio session.");
 
 	// AVAudioSession is shared by the whole app, so disposing one MediaElement mustn't deactivate it while another still holds it: only the
 	// last manager to be disposed deactivates it, once, with NotifyOthersOnDeactivation, which lets an app that it interrupted resume. A second
@@ -795,4 +791,8 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			}
 		});
 	}
+
+	// A manager that an earlier test left undisposed would still hold the session, and the last manager of the test wouldn't deactivate it
+	static void AssertNoManagerHoldsTheAudioSession() =>
+		Assert.True(ManagersHoldingTheAudioSession is 0, $"{ManagersHoldingTheAudioSession} managers that earlier tests didn't dispose still hold the audio session.");
 }

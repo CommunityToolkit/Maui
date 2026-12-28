@@ -134,6 +134,8 @@ partial class CameraManager
 	CaptureSessionMode currentSessionMode = CaptureSessionMode.Photo;
 	enum CaptureSessionMode { Photo, Video }
 
+	static bool DoesRemovingASurfaceViewPreviewCrash => OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(32);
+
 	bool IsCapturePhotoSession => currentSessionMode is CaptureSessionMode.Photo;
 
 	public async Task SetExtensionMode(int mode, CancellationToken token)
@@ -257,8 +259,6 @@ partial class CameraManager
 		videoRecordingStream = null;
 	}
 
-	static bool DoesRemovingASurfaceViewPreviewCrash => OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(32);
-
 	// IN the future change the return type to be an alias
 	public NativePlatformCameraPreviewView CreatePlatformView()
 	{
@@ -316,17 +316,6 @@ partial class CameraManager
 		cameraControl?.SetZoomRatio(zoomLevel);
 	}
 
-	private partial void PlatformUpdatePreviewAspect()
-	{
-		var scaleType = IsPreviewCropped
-			? NativePlatformCameraPreviewView.ScaleType.FillCenter
-			: NativePlatformCameraPreviewView.ScaleType.FitCenter;
-		if (scaleType is not null)
-		{
-			previewView?.SetScaleType(scaleType);
-		}
-	}
-
 	public async partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
 	{
 		if (resolutionFilter is not null)
@@ -365,6 +354,25 @@ partial class CameraManager
 		}
 	}
 
+	public partial void UpdatePreviewEffect()
+	{
+		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
+		{
+			return;
+		}
+
+		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
+		DetachPreviewEffect();
+		var wasModeSwitched = viewfinderModeToRestore is not null;
+		AttachPreviewEffect();
+		if (!wasModeSwitched && viewfinderModeToRestore is not null)
+		{
+			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
+		ReportPendingPreviewEffectFailure();
+	}
+
 	// `.SetResolutionFilter()` should never return null
 	// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
 	// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
@@ -381,6 +389,61 @@ partial class CameraManager
 		>= 225 and < 315 => (int)SurfaceOrientation.Rotation90,
 		_ => (int)SurfaceOrientation.Rotation0
 	};
+
+	private static partial void PlatformDisconnect()
+	{
+	}
+
+	// The errors are classified according to the documentation of VideoRecordEvent.Finalize:
+	// - ERROR_INVALID_OUTPUT_OPTIONS generates no output file, the output file of ERROR_ENCODING_FAILED and ERROR_RECORDER_ERROR "is not
+	//   properly constructed", and ERROR_NO_VALID_DATA misses "the essential data for a recording to be played correctly": no video.
+	// - ERROR_SOURCE_INACTIVE (the camera closed: StopCameraPreview, the app went to the background), ERROR_INSUFFICIENT_STORAGE (the storage
+	//   became full while recording), ERROR_FILE_SIZE_LIMIT_REACHED, ERROR_DURATION_LIMIT_REACHED and ERROR_RECORDING_GARBAGE_COLLECTED keep
+	//   the video recorded until then in the file, unless the recording ended before CameraX wrote anything, and ERROR_UNKNOWN "may or may
+	//   not" generate the output file: for these errors (and any other one) the file decides, it must hold a video that Android can read.
+	static bool HasPlayableVideo(int error, Java.IO.File file)
+	{
+		if (error is VideoRecordEvent.Finalize.ErrorInvalidOutputOptions
+			or VideoRecordEvent.Finalize.ErrorEncodingFailed
+			or VideoRecordEvent.Finalize.ErrorRecorderError
+			or VideoRecordEvent.Finalize.ErrorNoValidData)
+		{
+			return false;
+		}
+
+		// The manager creates the file before the recording starts: it stays empty when CameraX wrote nothing
+		if (!file.Exists() || file.Length() is 0)
+		{
+			return false;
+		}
+
+		using var retriever = new Android.Media.MediaMetadataRetriever();
+		try
+		{
+			retriever.SetDataSource(file.AbsolutePath);
+			return retriever.ExtractMetadata(Android.Media.MetadataKey.HasVideo) is "yes";
+		}
+		catch (Java.Lang.RuntimeException)
+		{
+			// MediaMetadataRetriever can not read the file, for example an MP4 file without the index that the recording writes last
+			return false;
+		}
+		finally
+		{
+			retriever.Release();
+		}
+	}
+
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		var scaleType = IsPreviewCropped
+			? NativePlatformCameraPreviewView.ScaleType.FillCenter
+			: NativePlatformCameraPreviewView.ScaleType.FitCenter;
+		if (scaleType is not null)
+		{
+			previewView?.SetScaleType(scaleType);
+		}
+	}
 
 	void UsePreviewView(NativePlatformCameraPreviewView platformView)
 	{
@@ -744,25 +807,6 @@ partial class CameraManager
 		}
 	}
 
-	public partial void UpdatePreviewEffect()
-	{
-		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
-		{
-			return;
-		}
-
-		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
-		DetachPreviewEffect();
-		var wasModeSwitched = viewfinderModeToRestore is not null;
-		AttachPreviewEffect();
-		if (!wasModeSwitched && viewfinderModeToRestore is not null)
-		{
-			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
-		}
-
-		ReportPendingPreviewEffectFailure();
-	}
-
 	void DetachScenario()
 	{
 		var failureReporter = scenarioFailureReporter;
@@ -1068,10 +1112,6 @@ partial class CameraManager
 		isCameraSwitchDeferred = false;
 		UnbindUseCases();
 		isInitialized = false;
-	}
-
-	private static partial void PlatformDisconnect()
-	{
 	}
 
 	bool IsCameraPermissionGranted() =>
@@ -1459,46 +1499,6 @@ partial class CameraManager
 		}
 	}
 
-	// The errors are classified according to the documentation of VideoRecordEvent.Finalize:
-	// - ERROR_INVALID_OUTPUT_OPTIONS generates no output file, the output file of ERROR_ENCODING_FAILED and ERROR_RECORDER_ERROR "is not
-	//   properly constructed", and ERROR_NO_VALID_DATA misses "the essential data for a recording to be played correctly": no video.
-	// - ERROR_SOURCE_INACTIVE (the camera closed: StopCameraPreview, the app went to the background), ERROR_INSUFFICIENT_STORAGE (the storage
-	//   became full while recording), ERROR_FILE_SIZE_LIMIT_REACHED, ERROR_DURATION_LIMIT_REACHED and ERROR_RECORDING_GARBAGE_COLLECTED keep
-	//   the video recorded until then in the file, unless the recording ended before CameraX wrote anything, and ERROR_UNKNOWN "may or may
-	//   not" generate the output file: for these errors (and any other one) the file decides, it must hold a video that Android can read.
-	static bool HasPlayableVideo(int error, Java.IO.File file)
-	{
-		if (error is VideoRecordEvent.Finalize.ErrorInvalidOutputOptions
-			or VideoRecordEvent.Finalize.ErrorEncodingFailed
-			or VideoRecordEvent.Finalize.ErrorRecorderError
-			or VideoRecordEvent.Finalize.ErrorNoValidData)
-		{
-			return false;
-		}
-
-		// The manager creates the file before the recording starts: it stays empty when CameraX wrote nothing
-		if (!file.Exists() || file.Length() is 0)
-		{
-			return false;
-		}
-
-		using var retriever = new Android.Media.MediaMetadataRetriever();
-		try
-		{
-			retriever.SetDataSource(file.AbsolutePath);
-			return retriever.ExtractMetadata(Android.Media.MetadataKey.HasVideo) is "yes";
-		}
-		catch (Java.Lang.RuntimeException)
-		{
-			// MediaMetadataRetriever can not read the file, for example an MP4 file without the index that the recording writes last
-			return false;
-		}
-		finally
-		{
-			retriever.Release();
-		}
-	}
-
 	void CleanupVideoRecordingResources(VideoRecordingState? expectedState = null)
 	{
 		if (expectedState is not null && !ReferenceEquals(expectedState, videoRecordingState))
@@ -1647,6 +1647,22 @@ partial class CameraManager
 			}
 		}
 
+		public override void OnError(ImageCaptureException? exception)
+		{
+			try
+			{
+				base.OnError(exception);
+				FailCapture(exception?.Message ?? "An unknown error occurred.");
+			}
+			finally
+			{
+				if (failCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
 		void CompleteCapture(IImageProxy? image)
 		{
 			base.OnCaptureSuccess(image);
@@ -1700,22 +1716,6 @@ partial class CameraManager
 				}
 
 				return planes[0];
-			}
-		}
-
-		public override void OnError(ImageCaptureException? exception)
-		{
-			try
-			{
-				base.OnError(exception);
-				FailCapture(exception?.Message ?? "An unknown error occurred.");
-			}
-			finally
-			{
-				if (failCapture is not null)
-				{
-					Dispose();
-				}
 			}
 		}
 

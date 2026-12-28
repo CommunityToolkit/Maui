@@ -12,37 +12,16 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // device limitation).
 public sealed partial class OfflineSpeechToTextTests
 {
+	// Asked once (the download test asks again): every question creates and destroys a recognizer, and a recognizer destroyed right
+	// before a test starts its session can unbind the connection to the recognition service that the app's recognizers share under the
+	// new session (see SetPreviousSessionAside in OfflineSpeechToTextImplementation).
+	// StartListenAsyncAfterStopListenAsyncReplacesTheStoppedSession failed that way once in a full run: its start threw "11"
+	// (ERROR_SERVER_DISCONNECTED) right after GetStartableOptionsAsync.
+	static (string[] Installed, string[] Supported)? onDeviceLanguages;
+
 	static bool IsAndroid14OrNewer => OperatingSystem.IsAndroidVersionAtLeast(34);
 
 	static bool IsOnDeviceRecognitionAvailable => IsAndroid14OrNewer && SpeechRecognizer.IsOnDeviceRecognitionAvailable(AppContext);
-
-	protected override async Task<SpeechToTextOptions> GetStartableOptionsAsync() => new() { Culture = new CultureInfo(await GetInstalledLanguageAsync()) };
-
-	static async Task<string> GetInstalledLanguageAsync()
-	{
-		Skip.IfNot(IsOnDeviceRecognitionAvailable, "Needs Android 14 or newer with an on-device recognition service.");
-		var (installed, _) = await GetOnDeviceLanguagesAsync();
-		var tag = FirstKnownCulture(installed);
-		Skip.If(tag is null, $"The on-device recognizer has no installed language that .NET knows by the same name (installed: {string.Join(", ", installed)}).");
-
-		return tag;
-	}
-
-	async Task AssertStartListenAsyncThrowsFeatureNotSupported()
-	{
-		var speech = CreateSpeech();
-		var events = new SpeechEventRecorder(speech);
-
-		var exception = await Assert.ThrowsAsync<FeatureNotSupportedException>(() => InvokeOnMainThreadAsync(() => speech.StartListenAsync(DefaultOptions)));
-
-		Assert.Equal("Speech Recognition is not available on this device", exception.Message);
-		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
-		Assert.Empty(events.Entries);
-		Assert.Null(GetRecognizer(speech));
-		Assert.Null(GetListener(speech));
-
-		await speech.DisposeAsync();
-	}
 
 	[Fact]
 	public async Task StartListenAsyncThrowsBeforeAndroid14()
@@ -338,19 +317,24 @@ public sealed partial class OfflineSpeechToTextTests
 		Assert.Equal(nameof(SpeechRecognizerError.LanguageUnavailable), exception.Message);
 	}
 
-	// Asked once (the download test asks again): every question creates and destroys a recognizer, and a recognizer destroyed right
-	// before a test starts its session can unbind the connection to the recognition service that the app's recognizers share under the
-	// new session (see SetPreviousSessionAside in OfflineSpeechToTextImplementation).
-	// StartListenAsyncAfterStopListenAsyncReplacesTheStoppedSession failed that way once in a full run: its start threw "11"
-	// (ERROR_SERVER_DISCONNECTED) right after GetStartableOptionsAsync.
-	static (string[] Installed, string[] Supported)? onDeviceLanguages;
-
 	internal static async Task<(string[] Installed, string[] Supported)> GetOnDeviceLanguagesAsync()
 	{
 		// A CI emulator image may have a service that never answers, so that every question waits 30 s.
 		DeviceTestCapabilities.SkipIfDeclaredMissing(DeviceTestCapabilities.OnDeviceSpeech);
 		onDeviceLanguages ??= await QueryOnDeviceLanguagesAsync();
 		return onDeviceLanguages.Value;
+	}
+
+	protected override async Task<SpeechToTextOptions> GetStartableOptionsAsync() => new() { Culture = new CultureInfo(await GetInstalledLanguageAsync()) };
+
+	static async Task<string> GetInstalledLanguageAsync()
+	{
+		Skip.IfNot(IsOnDeviceRecognitionAvailable, "Needs Android 14 or newer with an on-device recognition service.");
+		var (installed, _) = await GetOnDeviceLanguagesAsync();
+		var tag = FirstKnownCulture(installed);
+		Skip.If(tag is null, $"The on-device recognizer has no installed language that .NET knows by the same name (installed: {string.Join(", ", installed)}).");
+
+		return tag;
 	}
 
 	static async Task<(string[] Installed, string[] Supported)> QueryOnDeviceLanguagesAsync()
@@ -411,5 +395,21 @@ public sealed partial class OfflineSpeechToTextTests
 		}
 
 		return null;
+	}
+
+	async Task AssertStartListenAsyncThrowsFeatureNotSupported()
+	{
+		var speech = CreateSpeech();
+		var events = new SpeechEventRecorder(speech);
+
+		var exception = await Assert.ThrowsAsync<FeatureNotSupportedException>(() => InvokeOnMainThreadAsync(() => speech.StartListenAsync(DefaultOptions)));
+
+		Assert.Equal("Speech Recognition is not available on this device", exception.Message);
+		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
+		Assert.Empty(events.Entries);
+		Assert.Null(GetRecognizer(speech));
+		Assert.Null(GetListener(speech));
+
+		await speech.DisposeAsync();
 	}
 }

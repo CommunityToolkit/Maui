@@ -22,8 +22,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopoverTests
 {
-	static void StartNativeDismissal(PopoverPresenter presenter) =>
-		(presenter.NativeFlyout ?? throw new InvalidOperationException("The native popover is not shown.")).Hide();
+	// Each test opens a window of the system's default size, and AppWindow.Resize sets the outer size, so the XamlRoot is smaller by the window frame
+	const double windowFrameTolerance = 60;
 
 	[Fact]
 	public Task HidingTheFlyoutOutsideOfThePopoverCompletesWithDismissedByUser() => RunWithAnchorAsync(async (_, anchor) =>
@@ -185,48 +185,6 @@ public partial class PopoverTests
 		await WaitForStepAsync(popover.CloseAsync(), "CloseAsync");
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	});
-
-	static Microsoft.UI.Xaml.CornerRadius GetCornerRadiusOfWinUIFlyouts() => (Microsoft.UI.Xaml.CornerRadius)Microsoft.UI.Xaml.Application.Current.Resources["OverlayCornerRadius"];
-
-	static bool IsRedOnTheScreen(View viewInTheWindow, Point pointInTheWindow)
-	{
-		var xamlRoot = (viewInTheWindow.Handler?.PlatformView as WFrameworkElement)?.XamlRoot ?? throw new InvalidOperationException("The view is not in a window.");
-		var windowHandle = Microsoft.UI.Win32Interop.GetWindowFromWindowId(xamlRoot.ContentIslandEnvironment.AppWindowId);
-		var pixel = new ScreenPoint { X = (int)Math.Round(pointInTheWindow.X * xamlRoot.RasterizationScale), Y = (int)Math.Round(pointInTheWindow.Y * xamlRoot.RasterizationScale) };
-		Assert.True(ClientToScreen(windowHandle, ref pixel), "The position of the window is unknown.");
-
-		var screen = GetDC(0);
-		try
-		{
-			var color = GetPixel(screen, pixel.X, pixel.Y);
-			var (red, green, blue) = (color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
-			return red > 200 && green < 60 && blue < 60;
-		}
-		finally
-		{
-			ReleaseDC(0, screen);
-		}
-	}
-
-	[StructLayout(LayoutKind.Sequential)]
-	struct ScreenPoint
-	{
-		public int X;
-		public int Y;
-	}
-
-	[DllImport("user32.dll")]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	static extern bool ClientToScreen(nint window, ref ScreenPoint point);
-
-	[DllImport("user32.dll")]
-	static extern nint GetDC(nint window);
-
-	[DllImport("user32.dll")]
-	static extern int ReleaseDC(nint window, nint deviceContext);
-
-	[DllImport("gdi32.dll")]
-	static extern uint GetPixel(nint deviceContext, int x, int y);
 
 	[Theory]
 	[InlineData(PopoverPlacement.Bottom)]
@@ -427,34 +385,6 @@ public partial class PopoverTests
 		await WaitForStepAsync(showTask, "ShowAsync after CloseAsync");
 	}, horizontalOptions: LayoutOptions.Fill, verticalOptions: LayoutOptions.Fill);
 
-	// .NET MAUI puts a transparent brush on the content so that it receives touches, which paints nothing
-	static bool IsContentBackgroundTransparent(PopoverPresenter presenter) =>
-		presenter.NativeFlyout?.Content is not WPanel { Background: WSolidColorBrush brush } || brush.Color.A is 0;
-
-	// Each test opens a window of the system's default size, and AppWindow.Resize sets the outer size, so the XamlRoot is smaller by the window frame
-	const double windowFrameTolerance = 60;
-
-	static async Task<Rect> ResizeWindowAsync(View anchor, double width, double height)
-	{
-		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
-		window.Width = width;
-		window.Height = height;
-
-		Rect? previousWindowBounds = null;
-		await AssertionExtensions.AssertEventually(() =>
-		{
-			var windowBounds = GetWindowBounds(anchor);
-			var isResizedAndStill = windowBounds.Width <= width && windowBounds.Width >= width - windowFrameTolerance
-				&& windowBounds.Height <= height && windowBounds.Height >= height - windowFrameTolerance
-				&& windowBounds == previousWindowBounds
-				&& IsInside(GetAnchorBoundsInWindow(anchor), windowBounds);
-			previousWindowBounds = windowBounds;
-			return isResizedAndStill;
-		}, nativeStateTimeout, interval: 100, message: $"The window was not resized to {width} x {height} DIPs and laid out.");
-
-		return GetWindowBounds(anchor);
-	}
-
 	// WinUI closes an open flyout whenever its window changes size, without raising Closing, so dismissal off can't keep it open
 	[Theory]
 	[InlineData(true)]
@@ -500,6 +430,69 @@ public partial class PopoverTests
 		Assert.True(oneLineHeight > 0 && longLabelHeight > 1.5 * oneLineHeight, $"The long text is {longLabelHeight} DIPs high and one line is {oneLineHeight} DIPs, so it did not wrap.");
 		Assert.True(windowBounds.Inflate(tolerance, tolerance).Contains(bodyBounds), $"The popover {bodyBounds} is not inside the window {windowBounds}.");
 	});
+
+	static void StartNativeDismissal(PopoverPresenter presenter) =>
+		(presenter.NativeFlyout ?? throw new InvalidOperationException("The native popover is not shown.")).Hide();
+
+	static Microsoft.UI.Xaml.CornerRadius GetCornerRadiusOfWinUIFlyouts() => (Microsoft.UI.Xaml.CornerRadius)Microsoft.UI.Xaml.Application.Current.Resources["OverlayCornerRadius"];
+
+	static bool IsRedOnTheScreen(View viewInTheWindow, Point pointInTheWindow)
+	{
+		var xamlRoot = (viewInTheWindow.Handler?.PlatformView as WFrameworkElement)?.XamlRoot ?? throw new InvalidOperationException("The view is not in a window.");
+		var windowHandle = Microsoft.UI.Win32Interop.GetWindowFromWindowId(xamlRoot.ContentIslandEnvironment.AppWindowId);
+		var pixel = new ScreenPoint { X = (int)Math.Round(pointInTheWindow.X * xamlRoot.RasterizationScale), Y = (int)Math.Round(pointInTheWindow.Y * xamlRoot.RasterizationScale) };
+		Assert.True(ClientToScreen(windowHandle, ref pixel), "The position of the window is unknown.");
+
+		var screen = GetDC(0);
+		try
+		{
+			var color = GetPixel(screen, pixel.X, pixel.Y);
+			var (red, green, blue) = (color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
+			return red > 200 && green < 60 && blue < 60;
+		}
+		finally
+		{
+			ReleaseDC(0, screen);
+		}
+	}
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	static extern bool ClientToScreen(nint window, ref ScreenPoint point);
+
+	[DllImport("user32.dll")]
+	static extern nint GetDC(nint window);
+
+	[DllImport("user32.dll")]
+	static extern int ReleaseDC(nint window, nint deviceContext);
+
+	[DllImport("gdi32.dll")]
+	static extern uint GetPixel(nint deviceContext, int x, int y);
+
+	// .NET MAUI puts a transparent brush on the content so that it receives touches, which paints nothing
+	static bool IsContentBackgroundTransparent(PopoverPresenter presenter) =>
+		presenter.NativeFlyout?.Content is not WPanel { Background: WSolidColorBrush brush } || brush.Color.A is 0;
+
+	static async Task<Rect> ResizeWindowAsync(View anchor, double width, double height)
+	{
+		var window = anchor.Window ?? throw new InvalidOperationException("The anchor has no window.");
+		window.Width = width;
+		window.Height = height;
+
+		Rect? previousWindowBounds = null;
+		await AssertionExtensions.AssertEventually(() =>
+		{
+			var windowBounds = GetWindowBounds(anchor);
+			var isResizedAndStill = windowBounds.Width <= width && windowBounds.Width >= width - windowFrameTolerance
+				&& windowBounds.Height <= height && windowBounds.Height >= height - windowFrameTolerance
+				&& windowBounds == previousWindowBounds
+				&& IsInside(GetAnchorBoundsInWindow(anchor), windowBounds);
+			previousWindowBounds = windowBounds;
+			return isResizedAndStill;
+		}, nativeStateTimeout, interval: 100, message: $"The window was not resized to {width} x {height} DIPs and laid out.");
+
+		return GetWindowBounds(anchor);
+	}
 
 	// Layout rounding and single-precision transforms put an edge that touches the window up to a fraction of a DIP outside it
 	static bool IsInside(Rect bounds, Rect windowBounds) =>
@@ -653,4 +646,11 @@ public partial class PopoverTests
 
 	Task RunInPageAsync(ContentPage page, Func<Task> scenario) =>
 		RunInWindowAsync(page, page, _ => scenario());
+
+	[StructLayout(LayoutKind.Sequential)]
+	struct ScreenPoint
+	{
+		public int X;
+		public int Y;
+	}
 }

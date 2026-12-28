@@ -423,27 +423,6 @@ public class GestureManagerImageTests : TouchBehaviorTestBase
 		});
 	}
 
-	async Task AssertImageAsync(Image image, IPlatformViewHandler handler, string expectedFile, Aspect expectedAspect, Color expectedColor, string step)
-	{
-		await WaitUntilAsync(() => image.Source is FileImageSource source && source.File == expectedFile && image.Aspect == expectedAspect, $"{step}: expected {expectedFile} with {expectedAspect} but the image has {(image.Source as FileImageSource)?.File} with {image.Aspect}.");
-		await WaitUntilAsync(() => GetNativeImageAspect(handler) == expectedAspect, $"{step}: the platform image view shows the image with {GetNativeImageAspect(handler)}, expected {expectedAspect}.");
-
-		// The platform decodes the file asynchronously.
-		var platformView = GetPlatformView(handler);
-		await AssertionExtensions.AssertEventuallyAsync(async () =>
-		{
-			try
-			{
-				await platformView.AssertContainsColor(expectedColor, MauiContext);
-				return true;
-			}
-			catch (XunitException)
-			{
-				return false;
-			}
-		}, timeout: 5000, interval: 100, message: $"{step}: the platform image view never showed {expectedFile} ({expectedColor.ToArgbHex()}).");
-	}
-
 	static string DescribeSource(ImageSource? source) => source switch
 	{
 		FileImageSource { File: "touch_blue.png" } => "the pressed image",
@@ -477,6 +456,27 @@ public class GestureManagerImageTests : TouchBehaviorTestBase
 		}
 
 		return new ThreadPoolRelease(release);
+	}
+
+	async Task AssertImageAsync(Image image, IPlatformViewHandler handler, string expectedFile, Aspect expectedAspect, Color expectedColor, string step)
+	{
+		await WaitUntilAsync(() => image.Source is FileImageSource source && source.File == expectedFile && image.Aspect == expectedAspect, $"{step}: expected {expectedFile} with {expectedAspect} but the image has {(image.Source as FileImageSource)?.File} with {image.Aspect}.");
+		await WaitUntilAsync(() => GetNativeImageAspect(handler) == expectedAspect, $"{step}: the platform image view shows the image with {GetNativeImageAspect(handler)}, expected {expectedAspect}.");
+
+		// The platform decodes the file asynchronously.
+		var platformView = GetPlatformView(handler);
+		await AssertionExtensions.AssertEventuallyAsync(async () =>
+		{
+			try
+			{
+				await platformView.AssertContainsColor(expectedColor, MauiContext);
+				return true;
+			}
+			catch (XunitException)
+			{
+				return false;
+			}
+		}, timeout: 5000, interval: 100, message: $"{step}: the platform image view never showed {expectedFile} ({expectedColor.ToArgbHex()}).");
 	}
 
 	sealed class ThreadPoolRelease(TaskCompletionSource release) : IDisposable

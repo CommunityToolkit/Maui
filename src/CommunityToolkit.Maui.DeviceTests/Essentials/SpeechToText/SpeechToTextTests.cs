@@ -7,8 +7,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public sealed partial class SpeechToTextTests : SpeechImplementationTestsBase
 {
-	protected override ISpeechToText CreateImplementation() => new SpeechToTextImplementation();
-
 	protected override bool IsOffline => false;
 
 	// On net the same API resolves to a stub that throws NotSupportedException.
@@ -22,6 +20,8 @@ public sealed partial class SpeechToTextTests : SpeechImplementationTestsBase
 
 		await InvokeOnMainThreadAsync(() => SpeechToText.StopListenAsync());
 	}
+
+	protected override ISpeechToText CreateImplementation() => new SpeechToTextImplementation();
 
 #if !WINDOWS
 	// Android and Apple pass the token to the platform stop, which checks it first. Windows has its own test: it swallows the token.
