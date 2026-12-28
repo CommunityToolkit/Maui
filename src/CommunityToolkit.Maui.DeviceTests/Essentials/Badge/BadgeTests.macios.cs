@@ -237,16 +237,6 @@ public partial class BadgeTests
 		Assert.Equal(6, await GetBadgeNumberAsync());
 	}
 
-	// SetBadgeCount with 0 answers without an error when the system accepts badge counts from this app.
-	async Task<bool> AcceptsBadgesAsync()
-	{
-		AddCleanup(ResetBadgeAsync);
-		return await SystemSetBadgeCountAsync(0) is null;
-	}
-
-	async Task RequireAcceptedBadgesAsync() =>
-		Skip.IfNot(await AcceptsBadgesAsync(), "The system rejects badge counts for this app (UNErrorDomain 1, notifications are not allowed): showing one needs the user's consent, which a headless run cannot give. SetCountTracesTheErrorThatTheSystemGivesForTheBadgeCount covers this system.");
-
 	static Task<NSError?> SystemSetBadgeCountAsync(nint count)
 	{
 		if (!OperatingSystem.IsIOSVersionAtLeast(16))
@@ -258,6 +248,16 @@ public partial class BadgeTests
 		UNUserNotificationCenter.Current.SetBadgeCount(count, error => answer.TrySetResult(error));
 		return answer.Task.WaitAsync(TimeSpan.FromSeconds(10));
 	}
+
+	// SetBadgeCount with 0 answers without an error when the system accepts badge counts from this app.
+	async Task<bool> AcceptsBadgesAsync()
+	{
+		AddCleanup(ResetBadgeAsync);
+		return await SystemSetBadgeCountAsync(0) is null;
+	}
+
+	async Task RequireAcceptedBadgesAsync() =>
+		Skip.IfNot(await AcceptsBadgesAsync(), "The system rejects badge counts for this app (UNErrorDomain 1, notifications are not allowed): showing one needs the user's consent, which a headless run cannot give. SetCountTracesTheErrorThatTheSystemGivesForTheBadgeCount covers this system.");
 
 	// The system answers only once the notification permission prompt that it may show is answered. On iOS the callers are
 	// RequiresUserInteraction tests and wait for a person (two minutes). Mac Catalyst runs them headless: there a request that is not

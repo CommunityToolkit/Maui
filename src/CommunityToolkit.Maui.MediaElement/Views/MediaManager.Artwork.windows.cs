@@ -13,10 +13,6 @@ partial class MediaManager
 	// The source update whose media has opened: a change of the artwork before then needs no update, the opening media reads its artwork itself
 	int openedSourceUpdateVersion = -1;
 
-	// The thumbnail goes to the system media controls from any thread; the poster is a XAML object, so it is created by the caller of CreatePoster
-	// on the UI thread.
-	sealed record MetadataArtwork(RandomAccessStreamReference? Thumbnail, Func<CancellationToken, Task<BitmapImage>> CreatePoster);
-
 	private protected virtual async partial ValueTask PlatformUpdateMetadataArtwork()
 	{
 		var version = Volatile.Read(ref sourceUpdateVersion);
@@ -26,6 +22,46 @@ partial class MediaManager
 		}
 
 		await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: true);
+	}
+
+	static async Task<MetadataArtwork> LoadMetadataArtworkFromFile(string path, CancellationToken token)
+	{
+		// StorageFile refuses forward slashes, and may refuse "..", which the Uri of earlier releases resolved
+		var file = await StorageFile.GetFileFromPathAsync(Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : path).AsTask(token);
+		return new MetadataArtwork(RandomAccessStreamReference.CreateFromFile(file), posterToken => CreatePosterFromFile(file, posterToken));
+	}
+
+	static async Task<InMemoryRandomAccessStream> CreateRandomAccessStream(byte[] data, CancellationToken token)
+	{
+		var stream = new InMemoryRandomAccessStream();
+		using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+		{
+			writer.WriteBytes(data);
+			await writer.StoreAsync().AsTask(token);
+			await writer.FlushAsync().AsTask(token);
+
+			// The stream outlives the writer, which would close it
+			writer.DetachStream();
+		}
+
+		stream.Seek(0);
+		return stream;
+	}
+
+	static async Task<BitmapImage> CreatePosterFromBytes(byte[] data, CancellationToken token)
+	{
+		var poster = new BitmapImage();
+		using var stream = await CreateRandomAccessStream(data, token);
+		await poster.SetSourceAsync(stream).AsTask(token);
+		return poster;
+	}
+
+	static async Task<BitmapImage> CreatePosterFromFile(StorageFile file, CancellationToken token)
+	{
+		var poster = new BitmapImage();
+		using var stream = await file.OpenReadAsync().AsTask(token);
+		await poster.SetSourceAsync(stream).AsTask(token);
+		return poster;
 	}
 
 	// The token alone is not enough: MediaOpened can start its update on the player's thread just after a newer source cancelled the previous one
@@ -84,13 +120,6 @@ partial class MediaManager
 		}
 	}
 
-	static async Task<MetadataArtwork> LoadMetadataArtworkFromFile(string path, CancellationToken token)
-	{
-		// StorageFile refuses forward slashes, and may refuse "..", which the Uri of earlier releases resolved
-		var file = await StorageFile.GetFileFromPathAsync(Path.IsPathFullyQualified(path) ? Path.GetFullPath(path) : path).AsTask(token);
-		return new MetadataArtwork(RandomAccessStreamReference.CreateFromFile(file), posterToken => CreatePosterFromFile(file, posterToken));
-	}
-
 	async Task<MetadataArtwork?> LoadMetadataArtworkFromBytes(byte[] data, MediaSource artworkSource, CancellationToken token)
 	{
 		if (data.Length is 0)
@@ -104,45 +133,12 @@ partial class MediaManager
 		return new MetadataArtwork(RandomAccessStreamReference.CreateFromStream(thumbnailStream), posterToken => CreatePosterFromBytes(data, posterToken));
 	}
 
-	static async Task<InMemoryRandomAccessStream> CreateRandomAccessStream(byte[] data, CancellationToken token)
-	{
-		var stream = new InMemoryRandomAccessStream();
-		using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-		{
-			writer.WriteBytes(data);
-			await writer.StoreAsync().AsTask(token);
-			await writer.FlushAsync().AsTask(token);
-
-			// The stream outlives the writer, which would close it
-			writer.DetachStream();
-		}
-
-		stream.Seek(0);
-		return stream;
-	}
-
 	// BitmapImage downloads and decodes the image of a URI after it becomes the poster, so a failure (a 404, data that is not an image) only shows
 	// in ImageFailed
 	BitmapImage CreatePosterFromUri(Uri artworkUri, MediaSource artworkSource)
 	{
 		var poster = new BitmapImage(artworkUri);
 		poster.ImageFailed += (_, e) => Logger.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {ErrorMessage}", MetadataArtworkResolver.GetLogName(artworkSource), e.ErrorMessage);
-		return poster;
-	}
-
-	static async Task<BitmapImage> CreatePosterFromBytes(byte[] data, CancellationToken token)
-	{
-		var poster = new BitmapImage();
-		using var stream = await CreateRandomAccessStream(data, token);
-		await poster.SetSourceAsync(stream).AsTask(token);
-		return poster;
-	}
-
-	static async Task<BitmapImage> CreatePosterFromFile(StorageFile file, CancellationToken token)
-	{
-		var poster = new BitmapImage();
-		using var stream = await file.OpenReadAsync().AsTask(token);
-		await poster.SetSourceAsync(stream).AsTask(token);
 		return poster;
 	}
 
@@ -188,4 +184,8 @@ partial class MediaManager
 			}
 		}
 	}
+
+	// The thumbnail goes to the system media controls from any thread; the poster is a XAML object, so it is created by the caller of CreatePoster
+	// on the UI thread.
+	sealed record MetadataArtwork(RandomAccessStreamReference? Thumbnail, Func<CancellationToken, Task<BitmapImage>> CreatePoster);
 }

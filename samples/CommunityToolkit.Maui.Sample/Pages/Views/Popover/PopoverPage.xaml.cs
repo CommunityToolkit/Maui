@@ -23,6 +23,25 @@ public partial class PopoverPage : BasePage<PopoverViewModel>
 		PlacementPicker.SelectedItem = PopoverPlacement.Default;
 	}
 
+	static async Task<string> ShowAsyncAndDescribeResult(Popover<string> popover, View anchor, PopoverOptions options)
+	{
+		try
+		{
+			var result = await popover.ShowAsync(anchor, options, CancellationToken.None);
+			return result.CloseReason is PopoverCloseReason.ClosedByApp
+				? $"Hello, {result.Result}!"
+				: $"The popover closed: {result.CloseReason}.";
+		}
+		catch (PopoverAnchorUnavailableException exception)
+		{
+			return $"This button can't show a popover: {exception.Message}";
+		}
+		catch (Exception exception)
+		{
+			return $"The popover could not be shown: {exception.Message}";
+		}
+	}
+
 	Popover<string> CreatePopover(View anchor)
 	{
 		var popover = new Popover<string> { Padding = 12 };
@@ -92,24 +111,5 @@ public partial class PopoverPage : BasePage<PopoverViewModel>
 				PopoverAnchorUnavailableException exception => $"This button can't show a popover: {exception.Message}",
 				Exception exception => $"The popover could not be shown: {exception.Message}"
 			};
-	}
-
-	static async Task<string> ShowAsyncAndDescribeResult(Popover<string> popover, View anchor, PopoverOptions options)
-	{
-		try
-		{
-			var result = await popover.ShowAsync(anchor, options, CancellationToken.None);
-			return result.CloseReason is PopoverCloseReason.ClosedByApp
-				? $"Hello, {result.Result}!"
-				: $"The popover closed: {result.CloseReason}.";
-		}
-		catch (PopoverAnchorUnavailableException exception)
-		{
-			return $"This button can't show a popover: {exception.Message}";
-		}
-		catch (Exception exception)
-		{
-			return $"The popover could not be shown: {exception.Message}";
-		}
 	}
 }

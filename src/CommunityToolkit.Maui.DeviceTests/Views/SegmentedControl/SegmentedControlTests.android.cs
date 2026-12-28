@@ -291,6 +291,82 @@ public partial class SegmentedControlTests
 		await VisualBehaviorHelpers.WaitForGCAsync(viewReference, handlerReference);
 	}
 
+	static int GetDrawnBackground(MaterialButton button)
+	{
+		if (button.Width is 0 || button.Height is 0)
+		{
+			return AColor.Transparent;
+		}
+
+		using var bitmap = ABitmap.CreateBitmap(button.Width, button.Height, ABitmap.Config.Argb8888 ?? throw new InvalidOperationException("Android has no ARGB bitmaps."));
+		using var canvas = new ACanvas(bitmap);
+		button.Draw(canvas);
+
+		// Between the outline and the text
+		return bitmap.GetPixel(button.Width / 8, button.Height / 2);
+	}
+
+	static ColorStateList GetColorsOfCurrentTheme(MaterialButton button, int colorAttribute)
+	{
+		var context = button.Context ?? throw new InvalidOperationException("The segment has no Android Context.");
+		using var buttonStyle = context.ObtainStyledAttributes(null, [colorAttribute], ButtonAttribute.materialButtonOutlinedStyle, 0);
+
+		try
+		{
+			return Assert.IsType<ColorStateList>(buttonStyle.GetColorStateList(0));
+		}
+		finally
+		{
+			buttonStyle.Recycle();
+		}
+	}
+
+	static int GetColor(ColorStateList colors, int[] state) => colors.GetColorForState(state, new Android.Graphics.Color(colors.DefaultColor));
+
+	static void AssertUnselectedSegmentsHaveColors(SegmentedControlHandler handler, SegmentColors expectedColors)
+	{
+		foreach (var button in GetPlatformSegmentButtons(handler).Where(static button => !button.Checked))
+		{
+			var actualColors = new SegmentColors(button.CurrentTextColor, GetOutlineColor(button));
+			Assert.True(expectedColors == actualColors, $"The unselected segment '{button.Text}' has {actualColors}, not the theme's {expectedColors}.");
+		}
+	}
+
+	static bool DoUnselectedSegmentsHaveColors(SegmentedControlHandler handler, SegmentColors expectedColors) =>
+		GetPlatformSegmentButtons(handler).Where(static button => !button.Checked).All(button => expectedColors == new SegmentColors(button.CurrentTextColor, GetOutlineColor(button)));
+
+	static int GetOutlineColor(MaterialButton button) =>
+		(button.StrokeColor ?? throw new InvalidOperationException("The segment has no outline color.")).GetColorForState(button.GetDrawableState(), new Android.Graphics.Color(0));
+
+	static MaterialButton[] GetPlatformSegmentButtons(SegmentedControlHandler handler) =>
+		[.. Enumerable.Range(0, handler.PlatformView.ChildCount).Select(index => Assert.IsType<MaterialButton>(handler.PlatformView.GetChildAt(index)))];
+
+	static string[] GetPlatformSegmentTitles(SegmentedControlHandler handler) =>
+		[.. GetPlatformSegmentButtons(handler).Select(button => button.Text ?? string.Empty)];
+
+	static bool[] GetPlatformSegmentEnabledStates(SegmentedControlHandler handler) =>
+		[.. GetPlatformSegmentButtons(handler).Select(button => button.Enabled)];
+
+	// The group's CheckedButtonId can name a button that the group then unchecks, so the selection counts only when the buttons agree with it
+	static int GetPlatformSelectedIndex(SegmentedControlHandler handler)
+	{
+		const int inconsistentSelection = -2;
+
+		var buttons = GetPlatformSegmentButtons(handler);
+		var checkedButtonId = handler.PlatformView.CheckedButtonId;
+		int[] checkedIndexes = [.. Enumerable.Range(0, buttons.Length).Where(index => buttons[index].Checked)];
+
+		return checkedIndexes switch
+		{
+			[] when checkedButtonId == AView.NoId => -1,
+			[var checkedIndex] when buttons[checkedIndex].Id == checkedButtonId => checkedIndex,
+			_ => inconsistentSelection,
+		};
+	}
+
+	static void SelectPlatformSegmentAsUser(SegmentedControlHandler handler, int index) =>
+		GetPlatformSegmentButtons(handler)[index].PerformClick();
+
 	async Task<(WeakReference View, WeakReference Handler)> HostAndReleaseSegmentedControlAsync(bool isHandlerDisconnected)
 	{
 		var view = new SegmentedControl
@@ -382,53 +458,6 @@ public partial class SegmentedControlTests
 		});
 	}
 
-	static int GetDrawnBackground(MaterialButton button)
-	{
-		if (button.Width is 0 || button.Height is 0)
-		{
-			return AColor.Transparent;
-		}
-
-		using var bitmap = ABitmap.CreateBitmap(button.Width, button.Height, ABitmap.Config.Argb8888 ?? throw new InvalidOperationException("Android has no ARGB bitmaps."));
-		using var canvas = new ACanvas(bitmap);
-		button.Draw(canvas);
-
-		// Between the outline and the text
-		return bitmap.GetPixel(button.Width / 8, button.Height / 2);
-	}
-
-	static ColorStateList GetColorsOfCurrentTheme(MaterialButton button, int colorAttribute)
-	{
-		var context = button.Context ?? throw new InvalidOperationException("The segment has no Android Context.");
-		using var buttonStyle = context.ObtainStyledAttributes(null, [colorAttribute], ButtonAttribute.materialButtonOutlinedStyle, 0);
-
-		try
-		{
-			return Assert.IsType<ColorStateList>(buttonStyle.GetColorStateList(0));
-		}
-		finally
-		{
-			buttonStyle.Recycle();
-		}
-	}
-
-	static int GetColor(ColorStateList colors, int[] state) => colors.GetColorForState(state, new Android.Graphics.Color(colors.DefaultColor));
-
-	static void AssertUnselectedSegmentsHaveColors(SegmentedControlHandler handler, SegmentColors expectedColors)
-	{
-		foreach (var button in GetPlatformSegmentButtons(handler).Where(static button => !button.Checked))
-		{
-			var actualColors = new SegmentColors(button.CurrentTextColor, GetOutlineColor(button));
-			Assert.True(expectedColors == actualColors, $"The unselected segment '{button.Text}' has {actualColors}, not the theme's {expectedColors}.");
-		}
-	}
-
-	static bool DoUnselectedSegmentsHaveColors(SegmentedControlHandler handler, SegmentColors expectedColors) =>
-		GetPlatformSegmentButtons(handler).Where(static button => !button.Checked).All(button => expectedColors == new SegmentColors(button.CurrentTextColor, GetOutlineColor(button)));
-
-	static int GetOutlineColor(MaterialButton button) =>
-		(button.StrokeColor ?? throw new InvalidOperationException("The segment has no outline color.")).GetColorForState(button.GetDrawableState(), new Android.Graphics.Color(0));
-
 	readonly record struct SegmentColors(int TextColor, int OutlineColor)
 	{
 		public override string ToString() => $"text color {TextColor:X8} and outline color {OutlineColor:X8}";
@@ -438,33 +467,4 @@ public partial class SegmentedControlTests
 	{
 		public override string ToString() => $"selected background {SelectedBackground:X8}, outline {Outline:X8} and ripple {Ripple:X8}";
 	}
-
-	static MaterialButton[] GetPlatformSegmentButtons(SegmentedControlHandler handler) =>
-		[.. Enumerable.Range(0, handler.PlatformView.ChildCount).Select(index => Assert.IsType<MaterialButton>(handler.PlatformView.GetChildAt(index)))];
-
-	static string[] GetPlatformSegmentTitles(SegmentedControlHandler handler) =>
-		[.. GetPlatformSegmentButtons(handler).Select(button => button.Text ?? string.Empty)];
-
-	static bool[] GetPlatformSegmentEnabledStates(SegmentedControlHandler handler) =>
-		[.. GetPlatformSegmentButtons(handler).Select(button => button.Enabled)];
-
-	// The group's CheckedButtonId can name a button that the group then unchecks, so the selection counts only when the buttons agree with it
-	static int GetPlatformSelectedIndex(SegmentedControlHandler handler)
-	{
-		const int inconsistentSelection = -2;
-
-		var buttons = GetPlatformSegmentButtons(handler);
-		var checkedButtonId = handler.PlatformView.CheckedButtonId;
-		int[] checkedIndexes = [.. Enumerable.Range(0, buttons.Length).Where(index => buttons[index].Checked)];
-
-		return checkedIndexes switch
-		{
-			[] when checkedButtonId == AView.NoId => -1,
-			[var checkedIndex] when buttons[checkedIndex].Id == checkedButtonId => checkedIndex,
-			_ => inconsistentSelection,
-		};
-	}
-
-	static void SelectPlatformSegmentAsUser(SegmentedControlHandler handler, int index) =>
-		GetPlatformSegmentButtons(handler)[index].PerformClick();
 }

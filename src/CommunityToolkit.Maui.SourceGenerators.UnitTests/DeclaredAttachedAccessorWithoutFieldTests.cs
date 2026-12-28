@@ -34,13 +34,6 @@ public class DeclaredAttachedAccessorWithoutFieldTests
 		{ "member that hides one of the base class", header + "public class Base : BindableObject\n{\n\tpublic static readonly BindableProperty LevelProperty = BindableProperty.CreateAttached(\"Level\", typeof(int), typeof(Base), 0);\n\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n\tpublic static void SetLevel(BindableObject bindable, int value) => bindable.SetValue(LevelProperty, value);\n}\n\n[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : Base\n{\n\tpublic static readonly new BindableProperty LevelProperty;\n\tpublic static new partial int GetLevel(BindableObject bindable);\n\tpublic static new partial void SetLevel(BindableObject bindable, int value);\n}\n", "Host" },
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(HostsThatCompileCleanly))]
-	public void AccessorWithoutADeclaredField_CompilesCleanly(string cultureName, string _, string source, string hostName)
-	{
-		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, hostName);
-	}
-
 	public static TheoryData<string, string> HostsWithAWrongAccessor => new()
 	{
 		{ "getter returns another type", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic static partial class Host\n{\n\tpublic static partial string GetLevel(BindableObject bindable);\n}\n" },
@@ -51,6 +44,20 @@ public class DeclaredAttachedAccessorWithoutFieldTests
 		{ "getter written in full is an instance method", header + "[AttachedBindableProperty<int>(\"Level\")]\npublic partial class Host : BindableObject\n{\n\tpublic int GetLevel(BindableObject bindable) => 0;\n}\n" },
 		{ "read-only setter written in full is an instance method", header + "[AttachedBindableProperty<int>(\"Level\", SetterAccessibility = AccessModifier.Private)]\npublic partial class Host : BindableObject\n{\n\tvoid SetLevel(BindableObject bindable, int value) { }\n}\n" },
 	};
+
+	public static TheoryData<string, string> SettingsThatAUserAccessorDoesNotIgnore => new()
+	{
+		{ "no user accessor, so the generated getter gets the documentation", header + "[AttachedBindableProperty<int>(\"Level\", GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\", GetterAccessibility = AccessModifier.Internal)]\npublic static partial class Host\n{\n}\n" },
+		{ "None asks for no getter, which the getter written in full already gives", header + "[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None)]\npublic static partial class Host\n{\n\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n}\n" },
+		{ "an overload for another value type is not the generated setter", header + "[AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")]\npublic static partial class Host\n{\n\tpublic static void SetLevel(BindableObject bindable, string value) => SetLevel(bindable, value.Length);\n}\n" },
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(HostsThatCompileCleanly))]
+	public void AccessorWithoutADeclaredField_CompilesCleanly(string cultureName, string _, string source, string hostName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(source, cultureName, hostName);
+	}
 
 	[Theory]
 	[CultureMemberData(nameof(HostsWithAWrongAccessor))]
@@ -77,13 +84,6 @@ public class DeclaredAttachedAccessorWithoutFieldTests
 		Assert.DoesNotContain("GetLevel(", generated, StringComparison.Ordinal);
 		Assert.Contains("SetLevel(", generated, StringComparison.Ordinal);
 	}
-
-	public static TheoryData<string, string> SettingsThatAUserAccessorDoesNotIgnore => new()
-	{
-		{ "no user accessor, so the generated getter gets the documentation", header + "[AttachedBindableProperty<int>(\"Level\", GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\", GetterAccessibility = AccessModifier.Internal)]\npublic static partial class Host\n{\n}\n" },
-		{ "None asks for no getter, which the getter written in full already gives", header + "[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.None)]\npublic static partial class Host\n{\n\tpublic static int GetLevel(BindableObject bindable) => (int)bindable.GetValue(LevelProperty);\n}\n" },
-		{ "an overload for another value type is not the generated setter", header + "[AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")]\npublic static partial class Host\n{\n\tpublic static void SetLevel(BindableObject bindable, string value) => SetLevel(bindable, value.Length);\n}\n" },
-	};
 
 	// The analyzer sees the generated accessors too, so it must not take them for the user's own.
 	[Theory]

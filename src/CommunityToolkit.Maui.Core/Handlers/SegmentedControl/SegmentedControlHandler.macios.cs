@@ -30,6 +30,10 @@ public partial class SegmentedControlHandler
 	static nint GetPlatformSelectedSegment(ISegmentedControl view) =>
 		IsInRange(view.SelectedIndex, view.Segments.Count) ? view.SelectedIndex : noSegment;
 
+	static UIStringAttributes CreateTitleTextAttributes(Color? textColor) => textColor is null
+		? new UIStringAttributes()
+		: new UIStringAttributes { ForegroundColor = textColor.ToPlatform() };
+
 	partial void UpdateSegments(ISegmentedControl view)
 	{
 		PlatformView.RemoveAllSegments();
@@ -53,10 +57,6 @@ public partial class SegmentedControlHandler
 		PlatformView.SetTitleTextAttributes(CreateTitleTextAttributes(view.SelectedTextColor ?? view.TextColor), UIControlState.Selected);
 		PlatformView.SelectedSegmentTintColor = view.SelectedSegmentColor?.ToPlatform();
 	}
-
-	static UIStringAttributes CreateTitleTextAttributes(Color? textColor) => textColor is null
-		? new UIStringAttributes()
-		: new UIStringAttributes { ForegroundColor = textColor.ToPlatform() };
 
 	// The UISegmentedControl keeps its ValueChanged handler alive, so the handler must not be its target: the native view would keep the handler,
 	// the virtual view and its binding context alive in a cycle that the garbage collector can't break. The proxy reads the handler's current

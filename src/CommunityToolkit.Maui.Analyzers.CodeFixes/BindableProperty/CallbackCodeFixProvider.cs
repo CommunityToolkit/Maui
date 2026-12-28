@@ -51,6 +51,35 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 		}
 	}
 
+	/// <summary>
+	/// Adds the generated methods of every diagnostic of a document in one edit, because two methods added at the end of the same type would overlap if each fix were applied on its own.
+	/// Properties that name the same missing method share one method, added where the first of them is written; <paramref name="scopeDiagnostics"/> holds the diagnostics of every document that the fix covers, so a partial type split over several documents still gets one method.
+	/// </summary>
+	internal static async Task<Document> GenerateMethodsAsync(Document document, IEnumerable<Diagnostic> diagnostics, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
+	{
+		var solution = document.Project.Solution;
+		var generatedMethodOwners = await FindGeneratedMethodOwnersAsync(solution, scopeDiagnostics, cancellationToken).ConfigureAwait(false);
+		var documentPath = GetDocumentPath(document);
+		var editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
+		foreach (var diagnostic in diagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start))
+		{
+			if (await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site
+				|| CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit
+				|| GetGeneratedMethodOwner(generatedMethodOwners, site.Host, edit.MethodName) is not GeneratedMethodOwner generatedMethodOwner)
+			{
+				continue;
+			}
+
+			editor.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
+			if (generatedMethodOwner.DocumentPath == documentPath && generatedMethodOwner.ArgumentStart == site.Argument.SpanStart)
+			{
+				editor.ReplaceNode(site.HostDeclaration, (current, _) => current is TypeDeclarationSyntax currentHost ? SourceLayout.AddMemberAtEnd(currentHost, edit.MethodLines, site.DefaultIndentationUnit) ?? current : current);
+			}
+		}
+
+		return editor.GetChangedDocument();
+	}
+
 	static string[] GetEquivalenceKeys(string diagnosticId) => diagnosticId switch
 	{
 		"MCTSG010" => [BindablePropertyEquivalenceKeys.GenerateCallbackMethod],
@@ -167,35 +196,6 @@ public sealed class CallbackCodeFixProvider : CodeFixProvider
 
 		var nameofCall = ParseExpression($"nameof({methodName})").WithTriviaFrom(site.Argument.Expression);
 		return new GenerateMethodEdit(methodName, lines, site.Argument.WithExpression(nameofCall));
-	}
-
-	/// <summary>
-	/// Adds the generated methods of every diagnostic of a document in one edit, because two methods added at the end of the same type would overlap if each fix were applied on its own.
-	/// Properties that name the same missing method share one method, added where the first of them is written; <paramref name="scopeDiagnostics"/> holds the diagnostics of every document that the fix covers, so a partial type split over several documents still gets one method.
-	/// </summary>
-	internal static async Task<Document> GenerateMethodsAsync(Document document, IEnumerable<Diagnostic> diagnostics, ImmutableArray<Diagnostic> scopeDiagnostics, CancellationToken cancellationToken)
-	{
-		var solution = document.Project.Solution;
-		var generatedMethodOwners = await FindGeneratedMethodOwnersAsync(solution, scopeDiagnostics, cancellationToken).ConfigureAwait(false);
-		var documentPath = GetDocumentPath(document);
-		var editor = await DocumentEditor.CreateAsync(document, cancellationToken).ConfigureAwait(false);
-		foreach (var diagnostic in diagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start))
-		{
-			if (await FindAttributeSiteAsync(solution, diagnostic, cancellationToken).ConfigureAwait(false) is not AttributeSite site
-				|| CreateGenerateMethodEdit(site) is not GenerateMethodEdit edit
-				|| GetGeneratedMethodOwner(generatedMethodOwners, site.Host, edit.MethodName) is not GeneratedMethodOwner generatedMethodOwner)
-			{
-				continue;
-			}
-
-			editor.ReplaceNode(site.Argument, edit.ArgumentWithNameof);
-			if (generatedMethodOwner.DocumentPath == documentPath && generatedMethodOwner.ArgumentStart == site.Argument.SpanStart)
-			{
-				editor.ReplaceNode(site.HostDeclaration, (current, _) => current is TypeDeclarationSyntax currentHost ? SourceLayout.AddMemberAtEnd(currentHost, edit.MethodLines, site.DefaultIndentationUnit) ?? current : current);
-			}
-		}
-
-		return editor.GetChangedDocument();
 	}
 
 	static string GetDocumentPath(Document document) => document.FilePath ?? document.Name;

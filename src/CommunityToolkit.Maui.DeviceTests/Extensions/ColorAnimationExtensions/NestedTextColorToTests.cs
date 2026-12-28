@@ -85,11 +85,11 @@ public partial class TextViewContainer
 
 		public Label ChildLabel { get; } = new();
 
-		static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue) => ((NestedTextView)bindable).ChildLabel.TextColor = (Color)newValue;
-
 		public Microsoft.Maui.Font Font => default;
 
 		public double CharacterSpacing => 0;
+
+		static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue) => ((NestedTextView)bindable).ChildLabel.TextColor = (Color)newValue;
 	}
 
 	internal partial class Middle
@@ -107,11 +107,11 @@ public partial class TextViewContainer
 
 			public Label ChildLabel { get; } = new();
 
-			static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue) => ((DeeplyNestedTextView)bindable).ChildLabel.TextColor = (Color)newValue;
-
 			public Microsoft.Maui.Font Font => default;
 
 			public double CharacterSpacing => 0;
+
+			static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue) => ((DeeplyNestedTextView)bindable).ChildLabel.TextColor = (Color)newValue;
 		}
 	}
 }
@@ -131,10 +131,10 @@ public partial class GenericTextViewContainer<T>
 
 		public Label ChildLabel { get; } = new();
 
-		static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue) => ((NestedTextView)bindable).ChildLabel.TextColor = (Color)newValue;
-
 		public Microsoft.Maui.Font Font => default;
 
 		public double CharacterSpacing => 0;
+
+		static void OnTextColorPropertyChanged(BindableObject bindable, object oldValue, object newValue) => ((NestedTextView)bindable).ChildLabel.TextColor = (Color)newValue;
 	}
 }

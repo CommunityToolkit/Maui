@@ -74,21 +74,6 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		});
 	}
 
-	[UnsafeAccessor(UnsafeAccessorKind.Method)]
-	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
-
-	sealed class CountingFrameScenario : FrameAnalysisCameraScenario
-	{
-		public int AttachCount { get; private set; }
-		public int DetachCount { get; private set; }
-
-		protected override void OnAttached() => AttachCount++;
-		protected override void OnDetached() => DetachCount++;
-		public override void AnalyzeFrame(CameraFrame frame)
-		{
-		}
-	}
-
 	[Fact]
 	public async Task StartVideoRecordingWithoutCameraPermissionThrowsCameraExceptionBeforeTouchingTheSession()
 	{
@@ -637,37 +622,6 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		});
 	}
 
-	static NSError CreateUnfinishedRecordingError()
-	{
-		var userInfo = NSDictionary.FromObjectsAndKeys(
-			new NSObject[] { NSNumber.FromBoolean(false), new NSString("The recording could not be completed.") },
-			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey });
-
-		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.DiskFull, userInfo);
-	}
-
-	static NSError CreateInterruptedRecordingError()
-	{
-		var userInfo = NSDictionary.FromObjectsAndKeys(
-			new NSObject[] { NSNumber.FromBoolean(true), new NSString("Recording Stopped"), new NSString("The capture session was interrupted.") },
-			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
-
-		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.SessionWasInterrupted, userInfo);
-	}
-
-	static NSError CreateRecordingError(bool? recordingSuccessfullyFinished)
-	{
-		var keys = new List<NSObject> { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey };
-		var values = new List<NSObject> { new NSString("The recording stopped"), new NSString("The encoder failed.") };
-		if (recordingSuccessfullyFinished is bool finished)
-		{
-			keys.Add(AVErrorKeys.RecordingSuccessfullyFinished);
-			values.Add(NSNumber.FromBoolean(finished));
-		}
-
-		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.Unknown, NSDictionary.FromObjectsAndKeys([.. values], [.. keys]));
-	}
-
 	[Fact]
 	public async Task DisposeAfterStartingAVideoRecordingReleasesTheInputOutputAndSession()
 	{
@@ -1199,6 +1153,40 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		});
 	}
 
+	[UnsafeAccessor(UnsafeAccessorKind.Method)]
+	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
+
+	static NSError CreateUnfinishedRecordingError()
+	{
+		var userInfo = NSDictionary.FromObjectsAndKeys(
+			new NSObject[] { NSNumber.FromBoolean(false), new NSString("The recording could not be completed.") },
+			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey });
+
+		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.DiskFull, userInfo);
+	}
+
+	static NSError CreateInterruptedRecordingError()
+	{
+		var userInfo = NSDictionary.FromObjectsAndKeys(
+			new NSObject[] { NSNumber.FromBoolean(true), new NSString("Recording Stopped"), new NSString("The capture session was interrupted.") },
+			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
+
+		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.SessionWasInterrupted, userInfo);
+	}
+
+	static NSError CreateRecordingError(bool? recordingSuccessfullyFinished)
+	{
+		var keys = new List<NSObject> { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey };
+		var values = new List<NSObject> { new NSString("The recording stopped"), new NSString("The encoder failed.") };
+		if (recordingSuccessfullyFinished is bool finished)
+		{
+			keys.Add(AVErrorKeys.RecordingSuccessfullyFinished);
+			values.Add(NSNumber.FromBoolean(finished));
+		}
+
+		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.Unknown, NSDictionary.FromObjectsAndKeys([.. values], [.. keys]));
+	}
+
 	static void AssertRecordingStarted(RecordingHarness recording, Stream destination)
 	{
 		var access = recording.Scope.Access;
@@ -1264,6 +1252,18 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 				}
 			}
 		});
+	}
+
+	sealed class CountingFrameScenario : FrameAnalysisCameraScenario
+	{
+		public int AttachCount { get; private set; }
+		public int DetachCount { get; private set; }
+		public override void AnalyzeFrame(CameraFrame frame)
+		{
+		}
+
+		protected override void OnAttached() => AttachCount++;
+		protected override void OnDetached() => DetachCount++;
 	}
 
 	sealed record RecordingHarness(

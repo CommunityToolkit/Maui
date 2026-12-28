@@ -41,11 +41,22 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 		output.WeakVideoSettings = settings;
 	}
 
-	// Full range gives 0-255 brightness without a copy. Without it, the delegate expands the video range (16-235) while copying
-	static CVPixelFormatType GetGrayscalePixelFormat(AVCaptureVideoDataOutput output) =>
-		output.AvailableVideoCVPixelFormatTypes?.Contains(CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange) is true
-			? CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange
-			: CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
+	// The angle that the frames of this output are turned to, which a preview effect needs to turn them to the viewfinder
+	public int ConnectionAngle => outputDelegate.ConnectionAngle;
+
+	public void Dispose()
+	{
+		outputDelegate.Stop();
+		output.SetSampleBufferDelegate(null, null);
+		output.Dispose();
+		captureQueue.Dispose();
+		analysisQueue.Dispose();
+	}
+
+	// Shares the frames of this output with the preview effect, so that the session needs no second video data output
+	public void StartSendingPreviewFrames(PreviewFrameReceiver receiver) => outputDelegate.PreviewFrameReceiver = receiver;
+
+	public void StopSendingPreviewFrames() => outputDelegate.PreviewFrameReceiver = null;
 
 	protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session) => output;
 
@@ -62,22 +73,11 @@ sealed class FrameAnalysisAdapter : PlatformCameraScenario, IDisposable
 		processor.DetachFromSession();
 	}
 
-	public void Dispose()
-	{
-		outputDelegate.Stop();
-		output.SetSampleBufferDelegate(null, null);
-		output.Dispose();
-		captureQueue.Dispose();
-		analysisQueue.Dispose();
-	}
-
-	// The angle that the frames of this output are turned to, which a preview effect needs to turn them to the viewfinder
-	public int ConnectionAngle => outputDelegate.ConnectionAngle;
-
-	// Shares the frames of this output with the preview effect, so that the session needs no second video data output
-	public void StartSendingPreviewFrames(PreviewFrameReceiver receiver) => outputDelegate.PreviewFrameReceiver = receiver;
-
-	public void StopSendingPreviewFrames() => outputDelegate.PreviewFrameReceiver = null;
+	// Full range gives 0-255 brightness without a copy. Without it, the delegate expands the video range (16-235) while copying
+	static CVPixelFormatType GetGrayscalePixelFormat(AVCaptureVideoDataOutput output) =>
+		output.AvailableVideoCVPixelFormatTypes?.Contains(CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange) is true
+			? CVPixelFormatType.CV420YpCbCr8BiPlanarFullRange
+			: CVPixelFormatType.CV420YpCbCr8BiPlanarVideoRange;
 
 	sealed class VideoDataOutputDelegate(
 		FrameAnalysisCameraScenario processor,

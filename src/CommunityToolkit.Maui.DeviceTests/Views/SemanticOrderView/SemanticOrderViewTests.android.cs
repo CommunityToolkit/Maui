@@ -8,6 +8,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class SemanticOrderViewTests
 {
+	const string noAndroidContextMessage = "Android Context is null, please ensure your MauiApplication is initialized.";
+
 	[Fact]
 	public async Task UpdateViewOrderKeepsPositiveViewIdsAndReplacesTheOthers()
 	{
@@ -330,8 +332,6 @@ public partial class SemanticOrderViewTests
 		AssertPlatformOrder(handler, previousOrder);
 
 	static PlatformContentViewGroup CreatePlatformViewOfTheApp(ViewHandler<IContentView, PlatformContentViewGroup> handler) => new(handler.Context);
-
-	const string noAndroidContextMessage = "Android Context is null, please ensure your MauiApplication is initialized.";
 
 	// Exposes the protected CreatePlatformView so that its guard is reached without going through MAUI's SetVirtualView first.
 	sealed class PlatformViewCreatingHandler : SemanticOrderViewHandler

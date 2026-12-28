@@ -8,13 +8,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Category(TestCategory.CameraInfoAndroid)]
 public class CameraInfoAndroidTests
 {
-	static CameraInfo Create(string deviceId = "0", string name = "Back Camera", CameraPosition position = CameraPosition.Rear, bool flash = true,
-		float minZoom = 1, float maxZoom = 4, IEnumerable<Size>? resolutions = null, CameraSelector? selector = null) =>
-		new(name, deviceId, position, flash, minZoom, maxZoom, resolutions ?? [new Size(1, 1), new Size(2, 2)], selector!);
-
-	static CameraSelector SelectorFor(int lensFacing) =>
-		new CameraSelector.Builder().RequireLensFacing(lensFacing)!.Build()!;
-
 	[Fact]
 	public void ConstructorKeepsEveryArgument()
 	{
@@ -139,4 +132,11 @@ public class CameraInfoAndroidTests
 
 		Assert.EndsWith("resolutions 1x1, 2x2, 1x1. ", info.ToString());
 	}
+
+	static CameraInfo Create(string deviceId = "0", string name = "Back Camera", CameraPosition position = CameraPosition.Rear, bool flash = true,
+		float minZoom = 1, float maxZoom = 4, IEnumerable<Size>? resolutions = null, CameraSelector? selector = null) =>
+		new(name, deviceId, position, flash, minZoom, maxZoom, resolutions ?? [new Size(1, 1), new Size(2, 2)], selector!);
+
+	static CameraSelector SelectorFor(int lensFacing) =>
+		new CameraSelector.Builder().RequireLensFacing(lensFacing)!.Build()!;
 }

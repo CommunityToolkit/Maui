@@ -21,6 +21,8 @@ sealed class PopoverPresenter : IPopoverPresenter
 
 	// UIKit resizes an animated popover for a change smaller than this, which is only measurement noise
 	const double minimumPreferredContentSizeChange = 0.5;
+	readonly List<IDisposable> contentOffsetObservers = [];
+	readonly List<VisualElement> elementsAroundTheAnchor = [];
 
 	PopoverViewController? viewController;
 
@@ -30,8 +32,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 	WeakReference<Popover>? popoverReference;
 	WeakReference<View>? anchorReference;
 	Action? handleAnchorUnavailable;
-	readonly List<IDisposable> contentOffsetObservers = [];
-	readonly List<VisualElement> elementsAroundTheAnchor = [];
 	bool isPreferredContentSizeUpdatePending;
 	bool didReportAnchorUnavailable;
 	bool isAnchorCheckPending;
@@ -348,6 +348,15 @@ sealed class PopoverPresenter : IPopoverPresenter
 		return visibleRect.IsNull() || visibleRect.Width <= 0 || visibleRect.Height <= 0 ? Rect.Zero : new Rect(visibleRect.X, visibleRect.Y, visibleRect.Width, visibleRect.Height);
 	}
 
+	// On iOS the container view holds the chrome, material and arrow that UIKit draws (AppKit draws them on Mac Catalyst), which the content's own alpha does not reach
+	static void ApplyOpacity(UIPresentationController? presentationController, double opacity)
+	{
+		if (presentationController?.ContainerView is UIView containerView)
+		{
+			containerView.Alpha = (nfloat)opacity;
+		}
+	}
+
 	void ObserveScrollingOfAnchor(UIView anchorView)
 	{
 		// Users can't scroll beneath a presented popover, so this catches programmatic scrolls, for example a chat list that scrolls itself
@@ -454,15 +463,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 		var color = popover.GetSolidBackgroundColor()?.ToPlatform();
 		presentationController.BackgroundColor = color;
 		popoverViewController.SetBackgroundColor(color);
-	}
-
-	// On iOS the container view holds the chrome, material and arrow that UIKit draws (AppKit draws them on Mac Catalyst), which the content's own alpha does not reach
-	static void ApplyOpacity(UIPresentationController? presentationController, double opacity)
-	{
-		if (presentationController?.ContainerView is UIView containerView)
-		{
-			containerView.Alpha = (nfloat)opacity;
-		}
 	}
 
 	void UpdatePreferredContentSize()

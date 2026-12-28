@@ -13,8 +13,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 {
-	static string AssetPath(AVPlayerItem? item) => ((AVUrlAsset)item!.Asset).Url.Path!;
-
 	[Fact]
 	public async Task ResourceSourceLoadsTheFileFromTheAppBundle()
 	{
@@ -84,25 +82,6 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public Task ResourceSourceWithoutPathLogsAnInvalidPathWarning() => AssertInvalidResourcePathAsync(null);
 
-	async Task AssertInvalidResourcePathAsync(string? path)
-	{
-		SetupApple();
-		var mediaElement = CreateMediaElement();
-
-		await HostAsync(mediaElement, async handler =>
-		{
-			var manager = handler.Manager!;
-			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
-
-			mediaElement.Source = new ResourceMediaSource { Path = path };
-			await manager.TakeSourceUpdates();
-
-			Assert.Null(manager.NativePlayer!.CurrentItem);
-			Assert.Contains(Logs.Entries, entry => entry.Level is LogLevel.Warning && entry.Message == "Invalid file path for ResourceMediaSource.");
-			Assert.DoesNotContain(Logs.Entries, entry => entry.Message == "Resource file was not found.");
-		});
-	}
-
 	[Fact]
 	public async Task FileSourceLoadsALocalFile()
 	{
@@ -127,25 +106,6 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 
 	[Fact]
 	public Task FileSourceWithoutPathClearsThePlayerItem() => AssertFilePathClearsThePlayerItemAsync(null);
-
-	async Task AssertFilePathClearsThePlayerItemAsync(string? path)
-	{
-		SetupApple();
-		var mediaElement = CreateMediaElement();
-
-		await HostAsync(mediaElement, async handler =>
-		{
-			var manager = handler.Manager!;
-			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
-			Assert.NotNull(manager.NativePlayer!.CurrentItem);
-
-			mediaElement.Source = new FileMediaSource { Path = path };
-			await manager.TakeSourceUpdates();
-
-			Assert.Null(manager.NativePlayer.CurrentItem);
-			AotSafeAssert.Equal((0, 0), (mediaElement.MediaWidth, mediaElement.MediaHeight));
-		});
-	}
 
 	[Fact]
 	public async Task UriSourceLoadsFromAnHttpServer()
@@ -636,13 +596,6 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	static string CreateCorruptMediaFile()
-	{
-		var path = Path.Combine(Path.GetTempPath(), $"corrupt_{Guid.NewGuid():N}.mp4");
-		File.WriteAllText(path, "This is not a media file.");
-		return path;
-	}
-
 	[Fact]
 	public async Task UnreadableMediaIsNotReportedAsOpened()
 	{
@@ -1048,6 +1001,53 @@ public class MediaManagerSourceAppleTests : AppleMediaElementTestBase
 			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
 
 			AotSafeAssert.Equal((64, 48), (mediaElement.MediaWidth, mediaElement.MediaHeight));
+		});
+	}
+
+	static string AssetPath(AVPlayerItem? item) => ((AVUrlAsset)item!.Asset).Url.Path!;
+
+	static string CreateCorruptMediaFile()
+	{
+		var path = Path.Combine(Path.GetTempPath(), $"corrupt_{Guid.NewGuid():N}.mp4");
+		File.WriteAllText(path, "This is not a media file.");
+		return path;
+	}
+
+	async Task AssertInvalidResourcePathAsync(string? path)
+	{
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var manager = handler.Manager!;
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+
+			mediaElement.Source = new ResourceMediaSource { Path = path };
+			await manager.TakeSourceUpdates();
+
+			Assert.Null(manager.NativePlayer!.CurrentItem);
+			Assert.Contains(Logs.Entries, entry => entry.Level is LogLevel.Warning && entry.Message == "Invalid file path for ResourceMediaSource.");
+			Assert.DoesNotContain(Logs.Entries, entry => entry.Message == "Resource file was not found.");
+		});
+	}
+
+	async Task AssertFilePathClearsThePlayerItemAsync(string? path)
+	{
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var manager = handler.Manager!;
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+			Assert.NotNull(manager.NativePlayer!.CurrentItem);
+
+			mediaElement.Source = new FileMediaSource { Path = path };
+			await manager.TakeSourceUpdates();
+
+			Assert.Null(manager.NativePlayer.CurrentItem);
+			AotSafeAssert.Equal((0, 0), (mediaElement.MediaWidth, mediaElement.MediaHeight));
 		});
 	}
 

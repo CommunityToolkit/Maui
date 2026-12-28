@@ -3,6 +3,8 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
+public enum ConversionMode { Off, On }
+
 public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 {
 	[Fact]
@@ -433,8 +435,6 @@ public class GeneratedBindablePropertyDefaultValueConversionTests : BaseTest
 		Assert.Equal(new Thickness(10), host.Inset);
 	}
 }
-
-public enum ConversionMode { Off, On }
 
 public partial class FoldedByteInitializerHost : View
 {

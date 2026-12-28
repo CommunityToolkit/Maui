@@ -16,13 +16,13 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 [Generator]
 public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 {
-	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, ImmutableArray<AttachedBindablePropertyModel>.Empty);
-
 	const string typeOutputsTrackingName = "AttachedBindablePropertyTypes";
+
 	const string classModelsTrackingName = "AttachedBindablePropertyModels";
 	const string constructorModelsTrackingName = "AttachedBindablePropertyConstructorModels";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 	const string bindableObjectFullName = "global::Microsoft.Maui.Controls.BindableObject";
+	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, ImmutableArray<AttachedBindablePropertyModel>.Empty);
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -412,6 +412,23 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	const string nullBindableGuard = "global::System.ArgumentNullException.ThrowIfNull(bindable);\n";
 
+	// The implementation must repeat the declaration's type exactly, including nullable annotations, or the compiler reports a mismatch inside the generated file.
+	static readonly SymbolDisplayFormat declaredTypeDisplayFormat = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+	internal static string? GetAccessibilityKeyword(int enumValue)
+	{
+		return enumValue switch
+		{
+			0 => "public ",
+			1 => "internal ",
+			2 => "protected internal ",
+			3 => "protected ",
+			4 => "private protected ",
+			5 => "private ",
+			_ => null // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
+		};
+	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateGetter(in StringBuilder sb, in string getterMethodXmlDocumentation, in string getterAccessibility, in string returnType, in string propertyName, in string bindablePropertyName)
 	{
@@ -648,11 +665,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		return new DeclaredPartialAccessor(accessibility, declaration.IsExtensionMethod, declaration.PartialImplementationPart is not null, newKeywordText, getValueType(declaration).ToDisplayString(declaredTypeDisplayFormat));
 	}
 
-	// The implementation must repeat the declaration's type exactly, including nullable annotations, or the compiler reports a mismatch inside the generated file.
-	static readonly SymbolDisplayFormat declaredTypeDisplayFormat = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
-	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser, string NewKeywordText, string TypeName);
-
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
 	{
 		var defaultValue = attributeData.NamedArguments.FirstOrDefault(static argument => argument.Key is "DefaultValue").Value;
@@ -753,20 +765,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		return GetAccessibilityKeyword((int)accessibility.Value);
-	}
-
-	internal static string? GetAccessibilityKeyword(int enumValue)
-	{
-		return enumValue switch
-		{
-			0 => "public ",
-			1 => "internal ",
-			2 => "protected internal ",
-			3 => "protected ",
-			4 => "private protected ",
-			5 => "private ",
-			_ => null // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
-		};
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -910,4 +908,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			var value => ConstantFormatter.Format(value),
 		};
 	}
+
+	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser, string NewKeywordText, string TypeName);
 }

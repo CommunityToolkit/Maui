@@ -7,50 +7,6 @@ public class NullAndDefaultCallbackStringTests
 {
 	public static TheoryData<string, string, string> NamedArguments { get; } = BuildNamedArguments();
 
-	static TheoryData<string, string, string> BuildNamedArguments()
-	{
-		var data = new TheoryData<string, string, string>();
-		foreach (var culture in new[] { "", "tr-TR", "az-Latn-AZ" })
-		{
-			foreach (var argument in new[] { "ValidateValueMethodName", "PropertyChangedMethodName", "PropertyChangingMethodName", "CoerceValueMethodName", "DefaultValueCreatorMethodName" })
-			{
-				foreach (var keyword in new[] { "null", "default" })
-				{
-					data.Add(culture, argument, keyword);
-				}
-			}
-		}
-
-		return data;
-	}
-
-	static string CreateRegularSource(string argument, string keyword) =>
-		$$"""
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace N;
-
-		public partial class D1 : View
-		{
-			[BindableProperty({{argument}} = "{{keyword}}")]
-			public partial string P1 { get; set; }
-		}
-		""";
-
-	static string CreateAttachedSource(string argument, string keyword) =>
-		$$"""
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace N;
-
-		[AttachedBindableProperty<int>("Foo", {{argument}} = "{{keyword}}")]
-		public partial class D1a : View
-		{
-		}
-		""";
-
 	[Theory]
 	[MemberData(nameof(NamedArguments))]
 	public void RegularProperty_NullOrDefaultCallbackString_CompilesCleanlyAndPassesTheKeywordAsWritten(string cultureName, string argument, string keyword)
@@ -151,6 +107,50 @@ public class NullAndDefaultCallbackStringTests
 
 		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG010");
 	}
+
+	static TheoryData<string, string, string> BuildNamedArguments()
+	{
+		var data = new TheoryData<string, string, string>();
+		foreach (var culture in new[] { "", "tr-TR", "az-Latn-AZ" })
+		{
+			foreach (var argument in new[] { "ValidateValueMethodName", "PropertyChangedMethodName", "PropertyChangingMethodName", "CoerceValueMethodName", "DefaultValueCreatorMethodName" })
+			{
+				foreach (var keyword in new[] { "null", "default" })
+				{
+					data.Add(culture, argument, keyword);
+				}
+			}
+		}
+
+		return data;
+	}
+
+	static string CreateRegularSource(string argument, string keyword) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace N;
+
+		public partial class D1 : View
+		{
+			[BindableProperty({{argument}} = "{{keyword}}")]
+			public partial string P1 { get; set; }
+		}
+		""";
+
+	static string CreateAttachedSource(string argument, string keyword) =>
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace N;
+
+		[AttachedBindableProperty<int>("Foo", {{argument}} = "{{keyword}}")]
+		public partial class D1a : View
+		{
+		}
+		""";
 
 	static void AssertNoMctsgErrorOrWarning(string source, string cultureName)
 	{

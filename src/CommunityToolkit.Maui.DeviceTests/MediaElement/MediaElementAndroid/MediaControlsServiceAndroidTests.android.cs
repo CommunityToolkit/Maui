@@ -30,148 +30,7 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 	static readonly FieldInfo notificationBuilderField = typeof(MediaControlsService).GetField("notificationBuilder", BindingFlags.Instance | BindingFlags.NonPublic)!;
 	static readonly FieldInfo notificationSessionField = typeof(MediaControlsService).GetField("notificationSession", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-	async Task HostBoundAsync(MediaElement mediaElement, Func<AndroidMediaElementProbeHandler, BoundServiceConnection, Task> test)
-	{
-		await HostAsync(mediaElement, async handler =>
-		{
-			var connection = GetServiceConnection(handler.Manager!) ?? throw new InvalidOperationException("The MediaManager has no service connection.");
-			// The system connects the manager to the service on a later turn of the UI thread.
-			await WaitUntilAsync(() => connection.IsConnected, "The MediaManager never connected to MediaControlsService.");
-			await test(handler, connection);
-		});
-	}
-
-	static async Task WaitForForegroundNotificationAsync(BoundServiceConnection connection)
-	{
-		if (!await Wait(() => FindMediaControlsService()?.Foreground == true && FindServiceNotification() is not null, waitTimeout, 25))
-		{
-			Assert.Fail($"MediaControlsService never showed its foreground notification.{Environment.NewLine}{await DescribeNotificationStateAsync(connection)}");
-		}
-	}
-
-	// The failure of this wait is rare and only seen in CI, so its message has to say which layer lost the notification: the service, the
-	// permission, the app's own notification, or Android's view of it.
-	static async Task<string> DescribeNotificationStateAsync(BoundServiceConnection connection) => string.Join(Environment.NewLine,
-	[
-		DescribeSafely("service", DescribeForegroundService),
-		DescribeSafely("notification permission", DescribeNotificationPermission),
-		DescribeSafely("active notifications", DescribeActiveNotifications),
-		DescribeSafely("connection", () => DescribeConnection(connection)),
-		await DescribeSafelyAsync("dumpsys activity services", () => DescribeAndroidDumpAsync($"dumpsys activity services {PackageName}", maxCharacters: 4096)),
-		await DescribeSafelyAsync("dumpsys notification", () => DescribeAndroidDumpAsync($"dumpsys notification --noredact --package {PackageName}", maxCharacters: 16384)),
-	]);
-
 	static string PackageName => Microsoft.Maui.ApplicationModel.Platform.AppContext.PackageName!;
-
-	// A diagnostic must never replace the failure that it describes.
-	static string DescribeSafely(string name, Func<string> describe)
-	{
-		try
-		{
-			return FormattableString.Invariant($"{name}: {describe()}");
-		}
-		catch (Exception exception)
-		{
-			return FormattableString.Invariant($"{name}: unavailable: {exception.GetType().Name}: {exception.Message}");
-		}
-	}
-
-	static async Task<string> DescribeSafelyAsync(string name, Func<Task<string>> describe)
-	{
-		try
-		{
-			return FormattableString.Invariant($"{name}: {await describe()}");
-		}
-		catch (Exception exception)
-		{
-			return FormattableString.Invariant($"{name}: unavailable: {exception.GetType().Name}: {exception.Message}");
-		}
-	}
-
-	static string DescribeForegroundService()
-	{
-		var service = FindMediaControlsService();
-		return service is null
-			? "not listed as running"
-			: FormattableString.Invariant($"listed, Started: {service.Started}, Foreground: {service.Foreground}, ClientCount: {service.ClientCount}, Restarting: {service.Restarting}");
-	}
-
-	static string DescribeNotificationPermission()
-	{
-		var context = Microsoft.Maui.ApplicationModel.Platform.AppContext;
-		var areNotificationsEnabled = NotificationManagerCompat.From(context)!.AreNotificationsEnabled();
-		var permission = OperatingSystem.IsAndroidVersionAtLeast(33)
-			? $"POST_NOTIFICATIONS granted: {AndroidRuntimePermissions.IsGranted("android.permission.POST_NOTIFICATIONS")}"
-			: "POST_NOTIFICATIONS does not exist before Android 13";
-		return FormattableString.Invariant($"AreNotificationsEnabled: {areNotificationsEnabled}, {permission}");
-	}
-
-	static string DescribeActiveNotifications()
-	{
-		var now = Java.Lang.JavaSystem.CurrentTimeMillis();
-		var notifications = GetActiveNotifications();
-		return notifications.Length is 0
-			? "none"
-			: string.Join("; ", notifications.Select(notification => FormattableString.Invariant(
-				$"[id {notification.Id}, tag '{notification.Tag}', IsMediaStyle: {IsMediaStyle(notification.Notification)}, Flags: {notification.Notification?.Flags}, PostTime: {notification.PostTime}, posted {now - notification.PostTime} ms ago]")));
-	}
-
-	static string DescribeConnection(BoundServiceConnection connection)
-	{
-		var description = new List<string> { FormattableString.Invariant($"IsConnected: {connection.IsConnected}") };
-		description.Add(DescribeSafely("player", () => DescribePlayerOf(connection)));
-		description.Add(DescribeSafely("service notification", () => DescribeNotificationOfTheServiceOf(connection)));
-		return string.Join(", ", description);
-	}
-
-	static string DescribePlayerOf(BoundServiceConnection connection)
-	{
-		var manager = connection.Activity ?? throw new InvalidOperationException("The connection has no MediaManager");
-		var session = GetMediaSession(manager);
-		var player = (IExoPlayer?)typeof(MediaManager).GetProperty("Player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
-		return player is null
-			? FormattableString.Invariant($"no player, session set: {session is not null}")
-			: FormattableString.Invariant($"{DescribePlaybackState(player.PlaybackState)}, session set: {session is not null}");
-	}
-
-	static string DescribeNotificationOfTheServiceOf(BoundServiceConnection connection)
-	{
-		var service = connection.Binder?.Service ?? throw new InvalidOperationException("the service never connected, so its state cannot be read");
-		var didReachUpdateNotifications = notificationSessionField.GetValue(service) is not null;
-		var builder = (NotificationCompat.Builder?)notificationBuilderField.GetValue(service);
-		var isBuiltAsMediaStyle = IsMediaStyle(builder?.Build());
-		return FormattableString.Invariant($"UpdateNotifications reached: {didReachUpdateNotifications}, builder exists: {builder is not null}, builder builds a MediaStyle notification: {isBuiltAsMediaStyle}, ForegroundServiceType: {DescribeForegroundServiceType(service)}");
-	}
-
-	static string DescribeForegroundServiceType(MediaControlsService service) => OperatingSystem.IsAndroidVersionAtLeast(29)
-		? service.ForegroundServiceType.ToString()
-		: "not available before Android 10";
-
-	// The shell runs on the instrumentation's UiAutomation: a visual runner has none. Reading it can reconnect it, which must not happen on
-	// the UI thread, where this description runs.
-	static async Task<string> DescribeAndroidDumpAsync(string command, int maxCharacters)
-	{
-		var shellTimeout = TimeSpan.FromSeconds(15);
-		if (MauiTestInstrumentation.Current is null)
-		{
-			return "unavailable: the app was not started by an instrumentation";
-		}
-
-		var shellTask = Task.Run(() => AndroidRuntimePermissions.RunShellCommand(command));
-		if (await Task.WhenAny(shellTask, Task.Delay(shellTimeout)) != shellTask)
-		{
-			// Only a task that can't be awaited any more is left to a continuation: it logs the fault the way a catch block would.
-			_ = shellTask.ContinueWith(
-				finishedShellTask => Android.Util.Log.Warn(nameof(MediaControlsServiceAndroidTests), $"A late shell command failed: {finishedShellTask.Exception?.GetBaseException().Message}"),
-				CancellationToken.None,
-				TaskContinuationOptions.OnlyOnFaulted,
-				TaskScheduler.Default);
-			return FormattableString.Invariant($"unavailable: the shell command did not finish within {shellTimeout.TotalSeconds} seconds");
-		}
-
-		var text = await shellTask;
-		return text.Length <= maxCharacters ? text : text[..maxCharacters] + "...(cut)";
-	}
 
 	[Fact]
 	public async Task EnabledForegroundServiceRunsMediaControlsServiceInTheForegroundWithItsChannel()
@@ -445,10 +304,6 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	static string? GetServiceNotificationTitle() => FindServiceNotification()?.Extras?.GetCharSequence(Notification.ExtraTitle)?.ToString();
-
-	static string? GetServiceNotificationText() => FindServiceNotification()?.Extras?.GetCharSequence(Notification.ExtraText)?.ToString();
-
 	// SystemUI shows "<app> is running..." on its media card when the notification has no title and the session had none yet when it read it.
 	[Fact]
 	public async Task ServiceNotificationShowsTheTitleAndArtistOfTheMedia()
@@ -467,6 +322,151 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 				() => $"The notification never showed the media's title and artist ({DescribeServiceNotification()}).");
 
 			Assert.True(IsMediaStyle(FindServiceNotification()));
+		});
+	}
+
+	static async Task WaitForForegroundNotificationAsync(BoundServiceConnection connection)
+	{
+		if (!await Wait(() => FindMediaControlsService()?.Foreground == true && FindServiceNotification() is not null, waitTimeout, 25))
+		{
+			Assert.Fail($"MediaControlsService never showed its foreground notification.{Environment.NewLine}{await DescribeNotificationStateAsync(connection)}");
+		}
+	}
+
+	// The failure of this wait is rare and only seen in CI, so its message has to say which layer lost the notification: the service, the
+	// permission, the app's own notification, or Android's view of it.
+	static async Task<string> DescribeNotificationStateAsync(BoundServiceConnection connection) => string.Join(Environment.NewLine,
+	[
+		DescribeSafely("service", DescribeForegroundService),
+		DescribeSafely("notification permission", DescribeNotificationPermission),
+		DescribeSafely("active notifications", DescribeActiveNotifications),
+		DescribeSafely("connection", () => DescribeConnection(connection)),
+		await DescribeSafelyAsync("dumpsys activity services", () => DescribeAndroidDumpAsync($"dumpsys activity services {PackageName}", maxCharacters: 4096)),
+		await DescribeSafelyAsync("dumpsys notification", () => DescribeAndroidDumpAsync($"dumpsys notification --noredact --package {PackageName}", maxCharacters: 16384)),
+	]);
+
+	// A diagnostic must never replace the failure that it describes.
+	static string DescribeSafely(string name, Func<string> describe)
+	{
+		try
+		{
+			return FormattableString.Invariant($"{name}: {describe()}");
+		}
+		catch (Exception exception)
+		{
+			return FormattableString.Invariant($"{name}: unavailable: {exception.GetType().Name}: {exception.Message}");
+		}
+	}
+
+	static async Task<string> DescribeSafelyAsync(string name, Func<Task<string>> describe)
+	{
+		try
+		{
+			return FormattableString.Invariant($"{name}: {await describe()}");
+		}
+		catch (Exception exception)
+		{
+			return FormattableString.Invariant($"{name}: unavailable: {exception.GetType().Name}: {exception.Message}");
+		}
+	}
+
+	static string DescribeForegroundService()
+	{
+		var service = FindMediaControlsService();
+		return service is null
+			? "not listed as running"
+			: FormattableString.Invariant($"listed, Started: {service.Started}, Foreground: {service.Foreground}, ClientCount: {service.ClientCount}, Restarting: {service.Restarting}");
+	}
+
+	static string DescribeNotificationPermission()
+	{
+		var context = Microsoft.Maui.ApplicationModel.Platform.AppContext;
+		var areNotificationsEnabled = NotificationManagerCompat.From(context)!.AreNotificationsEnabled();
+		var permission = OperatingSystem.IsAndroidVersionAtLeast(33)
+			? $"POST_NOTIFICATIONS granted: {AndroidRuntimePermissions.IsGranted("android.permission.POST_NOTIFICATIONS")}"
+			: "POST_NOTIFICATIONS does not exist before Android 13";
+		return FormattableString.Invariant($"AreNotificationsEnabled: {areNotificationsEnabled}, {permission}");
+	}
+
+	static string DescribeActiveNotifications()
+	{
+		var now = Java.Lang.JavaSystem.CurrentTimeMillis();
+		var notifications = GetActiveNotifications();
+		return notifications.Length is 0
+			? "none"
+			: string.Join("; ", notifications.Select(notification => FormattableString.Invariant(
+				$"[id {notification.Id}, tag '{notification.Tag}', IsMediaStyle: {IsMediaStyle(notification.Notification)}, Flags: {notification.Notification?.Flags}, PostTime: {notification.PostTime}, posted {now - notification.PostTime} ms ago]")));
+	}
+
+	static string DescribeConnection(BoundServiceConnection connection)
+	{
+		var description = new List<string> { FormattableString.Invariant($"IsConnected: {connection.IsConnected}") };
+		description.Add(DescribeSafely("player", () => DescribePlayerOf(connection)));
+		description.Add(DescribeSafely("service notification", () => DescribeNotificationOfTheServiceOf(connection)));
+		return string.Join(", ", description);
+	}
+
+	static string DescribePlayerOf(BoundServiceConnection connection)
+	{
+		var manager = connection.Activity ?? throw new InvalidOperationException("The connection has no MediaManager");
+		var session = GetMediaSession(manager);
+		var player = (IExoPlayer?)typeof(MediaManager).GetProperty("Player", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
+		return player is null
+			? FormattableString.Invariant($"no player, session set: {session is not null}")
+			: FormattableString.Invariant($"{DescribePlaybackState(player.PlaybackState)}, session set: {session is not null}");
+	}
+
+	static string DescribeNotificationOfTheServiceOf(BoundServiceConnection connection)
+	{
+		var service = connection.Binder?.Service ?? throw new InvalidOperationException("the service never connected, so its state cannot be read");
+		var didReachUpdateNotifications = notificationSessionField.GetValue(service) is not null;
+		var builder = (NotificationCompat.Builder?)notificationBuilderField.GetValue(service);
+		var isBuiltAsMediaStyle = IsMediaStyle(builder?.Build());
+		return FormattableString.Invariant($"UpdateNotifications reached: {didReachUpdateNotifications}, builder exists: {builder is not null}, builder builds a MediaStyle notification: {isBuiltAsMediaStyle}, ForegroundServiceType: {DescribeForegroundServiceType(service)}");
+	}
+
+	static string DescribeForegroundServiceType(MediaControlsService service) => OperatingSystem.IsAndroidVersionAtLeast(29)
+		? service.ForegroundServiceType.ToString()
+		: "not available before Android 10";
+
+	// The shell runs on the instrumentation's UiAutomation: a visual runner has none. Reading it can reconnect it, which must not happen on
+	// the UI thread, where this description runs.
+	static async Task<string> DescribeAndroidDumpAsync(string command, int maxCharacters)
+	{
+		var shellTimeout = TimeSpan.FromSeconds(15);
+		if (MauiTestInstrumentation.Current is null)
+		{
+			return "unavailable: the app was not started by an instrumentation";
+		}
+
+		var shellTask = Task.Run(() => AndroidRuntimePermissions.RunShellCommand(command));
+		if (await Task.WhenAny(shellTask, Task.Delay(shellTimeout)) != shellTask)
+		{
+			// Only a task that can't be awaited any more is left to a continuation: it logs the fault the way a catch block would.
+			_ = shellTask.ContinueWith(
+				finishedShellTask => Android.Util.Log.Warn(nameof(MediaControlsServiceAndroidTests), $"A late shell command failed: {finishedShellTask.Exception?.GetBaseException().Message}"),
+				CancellationToken.None,
+				TaskContinuationOptions.OnlyOnFaulted,
+				TaskScheduler.Default);
+			return FormattableString.Invariant($"unavailable: the shell command did not finish within {shellTimeout.TotalSeconds} seconds");
+		}
+
+		var text = await shellTask;
+		return text.Length <= maxCharacters ? text : text[..maxCharacters] + "...(cut)";
+	}
+
+	static string? GetServiceNotificationTitle() => FindServiceNotification()?.Extras?.GetCharSequence(Notification.ExtraTitle)?.ToString();
+
+	static string? GetServiceNotificationText() => FindServiceNotification()?.Extras?.GetCharSequence(Notification.ExtraText)?.ToString();
+
+	async Task HostBoundAsync(MediaElement mediaElement, Func<AndroidMediaElementProbeHandler, BoundServiceConnection, Task> test)
+	{
+		await HostAsync(mediaElement, async handler =>
+		{
+			var connection = GetServiceConnection(handler.Manager!) ?? throw new InvalidOperationException("The MediaManager has no service connection.");
+			// The system connects the manager to the service on a later turn of the UI thread.
+			await WaitUntilAsync(() => connection.IsConnected, "The MediaManager never connected to MediaControlsService.");
+			await test(handler, connection);
 		});
 	}
 
@@ -747,6 +747,8 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		Player,
 	}
 
+	static int ManagersBoundToTheService => (int)typeof(MediaManager).GetField("managersBoundToTheService", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
 	// The notification is taken away first (a plain StopForeground), so that only a post by the update under test could bring it back; the same
 	// update with everything in place afterwards shows that the wait for "nothing" is not vacuous. The source is loaded first and the legacy
 	// manager is detached for the wait: before Android 13 it posts the notification on every playback event of the player.
@@ -859,8 +861,6 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 			Assert.Null(FindMediaControlsService());
 		});
 	}
-
-	static int ManagersBoundToTheService => (int)typeof(MediaManager).GetField("managersBoundToTheService", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
 	// The failing context must be in place before the handler connects, because that maps the null Source and starts the service.
 	// A failed bind must be unbound and not counted, or nothing would ever decrement the count again.
@@ -1264,18 +1264,6 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	async Task<BoundServiceConnection> ConnectToTheServiceAsync(MediaElement mediaElement)
-	{
-		var connection = await InvokeOnMainThreadAsync(() =>
-		{
-			var handler = CreateHandler<AndroidMediaElementProbeHandler>(mediaElement);
-			return GetServiceConnection(handler.Manager!) ?? throw new InvalidOperationException("The MediaManager has no service connection.");
-		});
-		await WaitUntilAsync(() => connection.IsConnected, "The MediaManager never connected to MediaControlsService.");
-
-		return connection;
-	}
-
 	[Fact]
 	public async Task RebindingTheServiceStartsItInTheForegroundAgain()
 	{
@@ -1475,6 +1463,18 @@ public class MediaControlsServiceAndroidTests : MediaElementAndroidTestBase
 
 		Assert.Null(exception);
 		Assert.Equal(IntPtr.Zero, service.Handle);
+	}
+
+	async Task<BoundServiceConnection> ConnectToTheServiceAsync(MediaElement mediaElement)
+	{
+		var connection = await InvokeOnMainThreadAsync(() =>
+		{
+			var handler = CreateHandler<AndroidMediaElementProbeHandler>(mediaElement);
+			return GetServiceConnection(handler.Manager!) ?? throw new InvalidOperationException("The MediaManager has no service connection.");
+		});
+		await WaitUntilAsync(() => connection.IsConnected, "The MediaManager never connected to MediaControlsService.");
+
+		return connection;
 	}
 
 	const int sentinelNotificationId = 777;

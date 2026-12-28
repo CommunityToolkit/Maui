@@ -19,6 +19,10 @@ namespace CommunityToolkit.Maui.DeviceTests;
 //  - CI machines without a camera: only the camera-less tests run.
 static class AppleCameraEnvironment
 {
+	static readonly TimeSpan captureSessionStartTimeout = TimeSpan.FromSeconds(5);
+
+	static readonly Lazy<Task<string?>> captureSessionStartProblem = new(ProbeCaptureSessionStartAsync);
+
 	// Every process of an iOS simulator has the SIMULATOR_UDID variable; Mac Catalyst has no simulator.
 	public static bool IsSimulator => Environment.GetEnvironmentVariable("SIMULATOR_UDID") is not null;
 
@@ -35,10 +39,6 @@ static class AppleCameraEnvironment
 	public static string DescribeCameraAccess() =>
 		$"camera authorization is {CameraAuthorizationStatus}, video capture device present: {HasVideoCaptureDevice}, simulator: {IsSimulator}";
 
-	static readonly TimeSpan captureSessionStartTimeout = TimeSpan.FromSeconds(5);
-
-	static readonly Lazy<Task<string?>> captureSessionStartProblem = new(ProbeCaptureSessionStartAsync);
-
 	// For the tests that start the manager's real AVCaptureSession on the UI thread. Measured with sessions that an AVCaptureVideoPreviewLayer
 	// shows, as CameraManager.CreatePlatformView builds them (an empty session does not start at all): on the iOS 27 simulator StartRunning
 	// and StopRunning each take about 9 s, on either thread, so such a test blocks the UI thread for about 27 s; on a Mac with a camera they
@@ -52,6 +52,30 @@ static class AppleCameraEnvironment
 		var problem = await captureSessionStartProblem.Value;
 
 		Skip.If(problem is not null, problem ?? string.Empty);
+	}
+
+	public static async Task<IReadOnlyList<CameraInfo>> DiscoverCamerasAsync()
+	{
+		var provider = new CameraProvider();
+
+		try
+		{
+			await provider.RefreshAvailableCameras(CancellationToken.None);
+
+			return provider.AvailableCameras ?? [];
+		}
+		finally
+		{
+			provider.Dispose();
+		}
+	}
+
+	// Mac Catalyst cannot run a camera extension such as the OBS Virtual Camera in a session with a photo or video data output (Apple
+	// FB15294117): CameraManager reports it as refused, which EveryCameraStartsThePreviewOrIsRefusedWithoutBreakingTheManager covers
+	public static async Task<IReadOnlyList<CameraInfo>> DiscoverCamerasThatCanRunAsync()
+	{
+		var cameras = await DiscoverCamerasAsync();
+		return [.. cameras.Where(camera => !IsVirtualCamera(camera))];
 	}
 
 	static async Task<string?> ProbeCaptureSessionStartAsync()
@@ -86,30 +110,6 @@ static class AppleCameraEnvironment
 		}
 	}
 
-	public static async Task<IReadOnlyList<CameraInfo>> DiscoverCamerasAsync()
-	{
-		var provider = new CameraProvider();
-
-		try
-		{
-			await provider.RefreshAvailableCameras(CancellationToken.None);
-
-			return provider.AvailableCameras ?? [];
-		}
-		finally
-		{
-			provider.Dispose();
-		}
-	}
-
-	// Mac Catalyst cannot run a camera extension such as the OBS Virtual Camera in a session with a photo or video data output (Apple
-	// FB15294117): CameraManager reports it as refused, which EveryCameraStartsThePreviewOrIsRefusedWithoutBreakingTheManager covers
-	public static async Task<IReadOnlyList<CameraInfo>> DiscoverCamerasThatCanRunAsync()
-	{
-		var cameras = await DiscoverCamerasAsync();
-		return [.. cameras.Where(camera => !IsVirtualCamera(camera))];
-	}
-
 	public static bool IsVirtualCamera(CameraInfo camera)
 	{
 #if MACCATALYST
@@ -129,6 +129,43 @@ static class AppleNativeClasses
 {
 	// New in iOS 17: below it a managed subclass of the class gets no native superclass. Asks the ObjC runtime, so AppleSystemVersionOverride cannot fool it.
 	public static bool HasRotationCoordinator { get; } = ObjCRuntime.Class.GetHandle("AVCaptureDeviceRotationCoordinator") != ObjCRuntime.NativeHandle.Zero;
+}
+
+static class CameraProviderAccessor
+{
+	public static AVCaptureDeviceType[] CaptureDevices
+	{
+		get
+		{
+			var captureDevicesField = typeof(CameraProvider).GetField("captureDevices", BindingFlags.Static | BindingFlags.NonPublic)
+				?? throw new MissingFieldException(nameof(CameraProvider), "captureDevices");
+
+			return (AVCaptureDeviceType[])captureDevicesField.GetValue(null)!;
+		}
+	}
+
+	public static AVCaptureDeviceType[] InitializeCaptureDevices()
+	{
+		var method = typeof(CameraProvider).GetMethod("InitializeCaptureDevices", BindingFlags.Static | BindingFlags.NonPublic)
+			?? throw new MissingMethodException(nameof(CameraProvider), "InitializeCaptureDevices");
+
+		return (AVCaptureDeviceType[])method.Invoke(null, null)!;
+	}
+
+	// Runs the type initializer now, so that it caches CaptureDevices for the real OS version and never inside an OS version override.
+	public static void EnsureTypeInitialized() =>
+		System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(CameraProvider).TypeHandle);
+}
+
+static class AppleFakeCameras
+{
+	public static CameraInfo Create(FakeCaptureDevice device, CameraPosition position = CameraPosition.Rear, params AVCaptureDeviceFormat[] formats) =>
+		new(device.Name, device.Identifier, position, device.FlashIsAvailable, (float)device.MinimumZoomFactor, (float)device.MaximumZoomFactor,
+			[.. formats.Select(format => format is FakeCaptureDeviceFormat fake ? new Size(fake.Width, fake.Height) : Size.Zero)], device, formats);
+
+	// PlatformStartCameraPreview fails on this camera with "No Camera found".
+	public static CameraInfo WithoutCaptureDevice(string deviceId = "fake-no-device", CameraPosition position = CameraPosition.Rear) =>
+		new("Camera without capture device", deviceId, position, false, 1f, 4f, [new Size(640, 480)], null!, []);
 }
 
 // Reads and writes the private state of CameraManager (macios) so that branches that a real capture session would reach
@@ -230,16 +267,6 @@ sealed class CameraManagerAccessor(CameraManager manager)
 		set => Set("previewView", value);
 	}
 
-	public void UpdateVideoOrientation() => GetInstanceMethod("UpdateVideoOrientation").Invoke(manager, null);
-
-	public bool TryConfigureAVCaptureConnection(AVCaptureOutput output, out string? errorMessage)
-	{
-		object?[] arguments = [output, null];
-		var result = (bool)GetInstanceMethod("TryConfigureAVCaptureConnection").Invoke(manager, arguments)!;
-		errorMessage = (string?)arguments[1];
-		return result;
-	}
-
 	public static AVCaptureVideoOrientation GetVideoOrientation() =>
 		(AVCaptureVideoOrientation)GetStaticMethod("GetVideoOrientation").Invoke(null, null)!;
 
@@ -281,6 +308,16 @@ sealed class CameraManagerAccessor(CameraManager manager)
 		}
 	}
 
+	public void UpdateVideoOrientation() => GetInstanceMethod("UpdateVideoOrientation").Invoke(manager, null);
+
+	public bool TryConfigureAVCaptureConnection(AVCaptureOutput output, out string? errorMessage)
+	{
+		object?[] arguments = [output, null];
+		var result = (bool)GetInstanceMethod("TryConfigureAVCaptureConnection").Invoke(manager, arguments)!;
+		errorMessage = (string?)arguments[1];
+		return result;
+	}
+
 	static MethodInfo GetInstanceMethod(string name) =>
 		typeof(CameraManager).GetMethod(name, instanceFlags) ?? throw new MissingMethodException(nameof(CameraManager), name);
 
@@ -293,43 +330,6 @@ sealed class CameraManagerAccessor(CameraManager manager)
 	T Get<T>(string name) => (T)GetField(name).GetValue(manager)!;
 
 	void Set(string name, object? value) => GetField(name).SetValue(manager, value);
-}
-
-static class CameraProviderAccessor
-{
-	public static AVCaptureDeviceType[] CaptureDevices
-	{
-		get
-		{
-			var captureDevicesField = typeof(CameraProvider).GetField("captureDevices", BindingFlags.Static | BindingFlags.NonPublic)
-				?? throw new MissingFieldException(nameof(CameraProvider), "captureDevices");
-
-			return (AVCaptureDeviceType[])captureDevicesField.GetValue(null)!;
-		}
-	}
-
-	public static AVCaptureDeviceType[] InitializeCaptureDevices()
-	{
-		var method = typeof(CameraProvider).GetMethod("InitializeCaptureDevices", BindingFlags.Static | BindingFlags.NonPublic)
-			?? throw new MissingMethodException(nameof(CameraProvider), "InitializeCaptureDevices");
-
-		return (AVCaptureDeviceType[])method.Invoke(null, null)!;
-	}
-
-	// Runs the type initializer now, so that it caches CaptureDevices for the real OS version and never inside an OS version override.
-	public static void EnsureTypeInitialized() =>
-		System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(CameraProvider).TypeHandle);
-}
-
-static class AppleFakeCameras
-{
-	public static CameraInfo Create(FakeCaptureDevice device, CameraPosition position = CameraPosition.Rear, params AVCaptureDeviceFormat[] formats) =>
-		new(device.Name, device.Identifier, position, device.FlashIsAvailable, (float)device.MinimumZoomFactor, (float)device.MaximumZoomFactor,
-			[.. formats.Select(format => format is FakeCaptureDeviceFormat fake ? new Size(fake.Width, fake.Height) : Size.Zero)], device, formats);
-
-	// PlatformStartCameraPreview fails on this camera with "No Camera found".
-	public static CameraInfo WithoutCaptureDevice(string deviceId = "fake-no-device", CameraPosition position = CameraPosition.Rear) =>
-		new("Camera without capture device", deviceId, position, false, 1f, 4f, [new Size(640, 480)], null!, []);
 }
 
 // CameraProvider raises AvailableCamerasChanged through a WeakEventManager, so the recorder must stay referenced by the test.
@@ -389,13 +389,13 @@ sealed class AppleCameraManagerScope : IDisposable
 
 sealed class AppleFakeCameraProvider : ICameraProvider
 {
+	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
+
 	public IReadOnlyList<CameraInfo>? AvailableCameras { get; set; }
 
 	public IReadOnlyList<CameraInfo> CamerasAfterRefresh { get; set; } = [];
 
 	public int RefreshCount { get; private set; }
-
-	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
 
 	public Task RefreshAvailableCameras(CancellationToken token)
 	{
@@ -470,15 +470,15 @@ sealed class AppleMapperCameraViewHandler : CameraViewHandler
 // AvailableCameras stays null after a refresh, to reach the "still no camera after refreshing" checks.
 sealed class AppleNeverPublishingCameraProvider : ICameraProvider
 {
-	public IReadOnlyList<CameraInfo>? AvailableCameras => null;
-
-	public int RefreshCount { get; private set; }
-
 	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged
 	{
 		add { }
 		remove { }
 	}
+
+	public IReadOnlyList<CameraInfo>? AvailableCameras => null;
+
+	public int RefreshCount { get; private set; }
 
 	public Task RefreshAvailableCameras(CancellationToken token)
 	{

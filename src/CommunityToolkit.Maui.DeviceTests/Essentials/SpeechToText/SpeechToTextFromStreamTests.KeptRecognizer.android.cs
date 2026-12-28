@@ -16,6 +16,8 @@ public sealed partial class SpeechToTextFromStreamTests
 
 	static readonly TimeSpan keptRecognizerReleaseTimeout = TimeSpan.FromSeconds(30);
 
+	static long lastRecognizeAsyncReturnedTimestamp;
+
 	[Theory]
 	[MemberData(nameof(OnlineAndOffline))]
 	public async Task RecognizeAsyncKeepsItsRecognizerUntilTheNextSessionIsInProgress(bool isOffline)
@@ -206,8 +208,6 @@ public sealed partial class SpeechToTextFromStreamTests
 		Log($"collected={wasCollected} elapsed={Stopwatch.GetElapsedTime(collectStartTimestamp).TotalSeconds:F1}s");
 		SpeechKeptRecognizerSupport.AssertObservedValue("the implementation was collected after the idle release", wasCollected, true);
 	}
-
-	static long lastRecognizeAsyncReturnedTimestamp;
 
 	static async Task<SpeechToTextResult> RecognizeShortAudioAsync(ISpeechToText speech, bool isOffline)
 	{

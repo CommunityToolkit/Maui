@@ -11,18 +11,7 @@ public abstract partial class SpeechImplementationTestsBase : CommunityToolkitHa
 
 	protected static SpeechToTextOptions DefaultOptions => new() { Culture = EnglishUnitedStates };
 
-	protected abstract ISpeechToText CreateImplementation();
-
 	protected abstract bool IsOffline { get; }
-
-	/// <summary>The platform objects (audio engine, recognizer peers, ...) that belong to <paramref name="speech"/> and must not leak.</summary>
-	protected partial object[] GetNativeObjects(ISpeechToText speech);
-
-	protected ISpeechToText CreateSpeech()
-	{
-		SetupBuilder();
-		return CreateImplementation();
-	}
 
 	[Fact]
 	public async Task NewImplementationIsStoppedAndRaisesNoEvents()
@@ -240,6 +229,17 @@ public abstract partial class SpeechImplementationTestsBase : CommunityToolkitHa
 		await speech.DisposeAsync();
 
 		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
+	}
+
+	protected abstract ISpeechToText CreateImplementation();
+
+	/// <summary>The platform objects (audio engine, recognizer peers, ...) that belong to <paramref name="speech"/> and must not leak.</summary>
+	protected partial object[] GetNativeObjects(ISpeechToText speech);
+
+	protected ISpeechToText CreateSpeech()
+	{
+		SetupBuilder();
+		return CreateImplementation();
 	}
 
 	// Shared body, not a test of its own: the platform classes decide whether the implementation throws (the shared offline file and the

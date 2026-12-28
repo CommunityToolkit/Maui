@@ -210,13 +210,13 @@ public partial class NestedHostContainer
 		Assert.Same(secondDefault, second.GetValue(itemsProperty));
 	}
 
-	partial class PrivateNestedHost : BindableObject
+	protected partial class ProtectedNestedHost : BindableObject
 	{
 		[BindableProperty]
 		public partial List<int> Items { get; set; } = new();
 	}
 
-	protected partial class ProtectedNestedHost : BindableObject
+	partial class PrivateNestedHost : BindableObject
 	{
 		[BindableProperty]
 		public partial List<int> Items { get; set; } = new();

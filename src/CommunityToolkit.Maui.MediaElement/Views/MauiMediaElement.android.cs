@@ -153,16 +153,6 @@ public partial class MauiMediaElement : CoordinatorLayout
 		}
 	}
 
-	// Only after picture-in-picture: at any other return of the focus, bars that the app or the user has shown in full screen stay
-	void HideSystemBarsAfterPictureInPicture()
-	{
-		if (shouldHideSystemBarsOnWindowFocus && fullScreenActivity is Activity activity)
-		{
-			shouldHideSystemBarsOnWindowFocus = false;
-			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
-		}
-	}
-
 	/// <summary>
 	/// Checks the visibility of the view
 	/// </summary>
@@ -220,6 +210,16 @@ public partial class MauiMediaElement : CoordinatorLayout
 		}
 
 		base.Dispose(disposing);
+	}
+
+	// Only after picture-in-picture: at any other return of the focus, bars that the app or the user has shown in full screen stay
+	void HideSystemBarsAfterPictureInPicture()
+	{
+		if (shouldHideSystemBarsOnWindowFocus && fullScreenActivity is Activity activity)
+		{
+			shouldHideSystemBarsOnWindowFocus = false;
+			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
+		}
 	}
 
 	void OnFullscreenButtonClick(object? sender, PlayerView.FullscreenButtonClickEventArgs e)
@@ -418,6 +418,25 @@ public partial class MauiMediaElement : CoordinatorLayout
 		}
 	}
 
+	readonly record struct CurrentPlatformContext
+	{
+		public static Activity CurrentActivity
+		{
+			get
+			{
+				if (Platform.CurrentActivity is null)
+				{
+					throw new InvalidOperationException("CurrentActivity cannot be null");
+				}
+
+				return Platform.CurrentActivity;
+			}
+		}
+
+		public static global::Android.Views.Window GetWindow(Activity activity) =>
+			activity.Window ?? throw new InvalidOperationException("Window cannot be null");
+	}
+
 	// Android tears a window down (ViewRootImpl.dispatchDetachedFromWindow) by telling its OnWindowAttachListeners that the window detaches, and
 	// only then detaching the views of the window. A view that is merely removed from the window, or a decor view that Android preserves for the
 	// relaunched activity, raises no such notification.
@@ -470,24 +489,5 @@ public partial class MauiMediaElement : CoordinatorLayout
 				observer.RemoveOnWindowAttachListener(this);
 			}
 		}
-	}
-
-	readonly record struct CurrentPlatformContext
-	{
-		public static Activity CurrentActivity
-		{
-			get
-			{
-				if (Platform.CurrentActivity is null)
-				{
-					throw new InvalidOperationException("CurrentActivity cannot be null");
-				}
-
-				return Platform.CurrentActivity;
-			}
-		}
-
-		public static global::Android.Views.Window GetWindow(Activity activity) =>
-			activity.Window ?? throw new InvalidOperationException("Window cannot be null");
 	}
 }

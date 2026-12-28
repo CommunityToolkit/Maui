@@ -40,70 +40,9 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 
 	internal static readonly TimeSpan VideoDuration = TimeSpan.FromSeconds(2);
 
+	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MediaElement, System.Collections.Concurrent.ConcurrentBag<EventWaiter>> eventWaiters = new();
+
 	internal AppleCapturingLoggerFactory Logs { get; } = new();
-
-	// Every MediaManager that updates its source creates a Metadata, which registers six targets on the process-wide MPRemoteCommandCenter
-	// (disposing the manager removes them, but a Metadata that a test creates itself keeps them) and publishes its Now Playing info on the
-	// process-wide MPNowPlayingInfoCenter. Both are reset, so that no test leaves targets behind (they keep its Metadata and AVPlayer
-	// reachable and would answer a media key pressed during a later test) or the Now Playing info of its media.
-	protected override async ValueTask DisposeAsyncCore()
-	{
-		try
-		{
-			await base.DisposeAsyncCore();
-		}
-		finally
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				AppleRemoteCommands.RemoveAllTargets();
-
-				// The binding's setter accepts null and publishes no info, which is the state of a process that never published any.
-				MPNowPlayingInfoCenter.DefaultCenter.NowPlaying = null!;
-			});
-		}
-	}
-
-	/// <summary>Call it first in every test: it throws once a handler exists.</summary>
-	protected void SetupApple(Action<MauiAppBuilder>? configureBuilder = null) =>
-		SetupBuilder(builder =>
-		{
-			builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<MediaElement, AppleMediaElementHandler>());
-			builder.Services.AddSingleton<ILoggerFactory>(Logs);
-			configureBuilder?.Invoke(builder);
-		});
-
-	protected static MediaElement CreateMediaElement() => new() { WidthRequest = 200, HeightRequest = 100 };
-
-	protected static string BundlePath(string name, string extension) =>
-		NSBundle.MainBundle.PathForResource(name, extension, "avplayer") ?? throw new FileNotFoundException($"{name}.{extension} is not in the app bundle.");
-
-	protected static string BundleFileUrl(string name, string extension) => NSUrl.FromFilename(BundlePath(name, extension)).AbsoluteString!;
-
-	/// <summary>
-	/// MauiMediaElement needs a parent page. The handlers are disconnected even when the test fails, because that releases the AVPlayer.
-	/// </summary>
-	internal async Task HostAsync(MediaElement mediaElement, Func<AppleMediaElementHandler, Task> action)
-	{
-		var page = new ContentPage { Content = new VerticalStackLayout { mediaElement } };
-		try
-		{
-			await AttachAndRun(page, async _ =>
-			{
-				await page.OnLoadedAsync();
-				await action((AppleMediaElementHandler)mediaElement.Handler!);
-			});
-		}
-		finally
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				mediaElement.Handler?.DisconnectHandler();
-				page.Handler?.DisconnectHandler();
-				mediaElement.Dispose();
-			});
-		}
-	}
 
 	internal static async Task LoadAsync(MediaElement mediaElement, AppleMediaElementHandler handler, MediaSource source)
 	{
@@ -120,13 +59,6 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 		}
 
 		await WaitUntilReadyAsync(handler);
-	}
-
-	static string DescribeNativePlayer(AppleMediaElementHandler handler)
-	{
-		var player = handler.Manager?.NativePlayer;
-		var item = handler.Manager?.NativePlayerItem;
-		return $"Player status: {player?.Status}, error: {player?.Error?.LocalizedDescription}; item status: {item?.Status}, error: {item?.Error?.LocalizedDescription}; the player's current item is the manager's item: {ReferenceEquals(player?.CurrentItem, item)}.";
 	}
 
 	/// <summary>
@@ -161,37 +93,6 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 		return waiter.Task;
 	}
 
-	static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MediaElement, System.Collections.Concurrent.ConcurrentBag<EventWaiter>> eventWaiters = new();
-
-	sealed class EventWaiter
-	{
-		readonly TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		readonly MediaElement mediaElement;
-
-		public EventWaiter(MediaElement mediaElement, bool openedOnly)
-		{
-			this.mediaElement = mediaElement;
-			mediaElement.MediaOpened += OnOpened;
-			if (!openedOnly)
-			{
-				mediaElement.MediaFailed += OnFailed;
-			}
-		}
-
-		public Task Task => settled.Task;
-
-		void OnOpened(object? sender, EventArgs e) => Complete();
-
-		void OnFailed(object? sender, MediaFailedEventArgs e) => Complete();
-
-		void Complete()
-		{
-			mediaElement.MediaOpened -= OnOpened;
-			mediaElement.MediaFailed -= OnFailed;
-			settled.TrySetResult();
-		}
-	}
-
 	internal static async Task WaitAsync(Task task, string message, int timeout = 5000)
 	{
 		try
@@ -222,6 +123,56 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 			interval: 20,
 			message: "The media did not become ready to play.");
 
+	internal static Metadata GetMetadata(MediaManager manager) =>
+		(Metadata)typeof(MediaManager).GetField("metaData", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager)!;
+
+	internal static StreamAssetResourceLoader? GetStreamResourceLoader(MediaManager manager) =>
+		(StreamAssetResourceLoader?)typeof(MediaManager).GetField("streamResourceLoader", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager);
+
+	/// <summary>
+	/// Loads the artwork of a media element as Now Playing and the poster do; <see langword="null"/> when there is none to show. Call it on the
+	/// main thread.
+	/// </summary>
+	internal static UIImage? LoadArtworkImage(IMediaElement mediaElement)
+	{
+		using var player = new AVPlayer();
+		using var metadata = new Metadata(player, player.Play);
+
+		return metadata.ResolveArtwork(mediaElement) is ResolvedArtwork artwork ? metadata.LoadImage(artwork) : null;
+	}
+
+	/// <summary>
+	/// MauiMediaElement needs a parent page. The handlers are disconnected even when the test fails, because that releases the AVPlayer.
+	/// </summary>
+	internal async Task HostAsync(MediaElement mediaElement, Func<AppleMediaElementHandler, Task> action)
+	{
+		var page = new ContentPage { Content = new VerticalStackLayout { mediaElement } };
+		try
+		{
+			await AttachAndRun(page, async _ =>
+			{
+				await page.OnLoadedAsync();
+				await action((AppleMediaElementHandler)mediaElement.Handler!);
+			});
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				mediaElement.Handler?.DisconnectHandler();
+				page.Handler?.DisconnectHandler();
+				mediaElement.Dispose();
+			});
+		}
+	}
+
+	protected static MediaElement CreateMediaElement() => new() { WidthRequest = 200, HeightRequest = 100 };
+
+	protected static string BundlePath(string name, string extension) =>
+		NSBundle.MainBundle.PathForResource(name, extension, "avplayer") ?? throw new FileNotFoundException($"{name}.{extension} is not in the app bundle.");
+
+	protected static string BundleFileUrl(string name, string extension) => NSUrl.FromFilename(BundlePath(name, extension)).AbsoluteString!;
+
 	protected static Task WaitUntilAsync(Func<bool> condition, string message, int timeout = 5000) =>
 		AssertionExtensions.AssertEventually(condition, timeout: timeout, interval: 20, message: message);
 
@@ -235,24 +186,44 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 
 	protected static ResourceMediaSource ResourceSource(string path) => (ResourceMediaSource)MediaSource.FromResource(path);
 
-	internal static Metadata GetMetadata(MediaManager manager) =>
-		(Metadata)typeof(MediaManager).GetField("metaData", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager)!;
-
-	internal static StreamAssetResourceLoader? GetStreamResourceLoader(MediaManager manager) =>
-		(StreamAssetResourceLoader?)typeof(MediaManager).GetField("streamResourceLoader", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager);
-
 	protected static double Seconds(CMTime time) => time.Seconds;
 
-	/// <summary>
-	/// Loads the artwork of a media element as Now Playing and the poster do; <see langword="null"/> when there is none to show. Call it on the
-	/// main thread.
-	/// </summary>
-	internal static UIImage? LoadArtworkImage(IMediaElement mediaElement)
+	// Every MediaManager that updates its source creates a Metadata, which registers six targets on the process-wide MPRemoteCommandCenter
+	// (disposing the manager removes them, but a Metadata that a test creates itself keeps them) and publishes its Now Playing info on the
+	// process-wide MPNowPlayingInfoCenter. Both are reset, so that no test leaves targets behind (they keep its Metadata and AVPlayer
+	// reachable and would answer a media key pressed during a later test) or the Now Playing info of its media.
+	protected override async ValueTask DisposeAsyncCore()
 	{
-		using var player = new AVPlayer();
-		using var metadata = new Metadata(player, player.Play);
+		try
+		{
+			await base.DisposeAsyncCore();
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				AppleRemoteCommands.RemoveAllTargets();
 
-		return metadata.ResolveArtwork(mediaElement) is ResolvedArtwork artwork ? metadata.LoadImage(artwork) : null;
+				// The binding's setter accepts null and publishes no info, which is the state of a process that never published any.
+				MPNowPlayingInfoCenter.DefaultCenter.NowPlaying = null!;
+			});
+		}
+	}
+
+	/// <summary>Call it first in every test: it throws once a handler exists.</summary>
+	protected void SetupApple(Action<MauiAppBuilder>? configureBuilder = null) =>
+		SetupBuilder(builder =>
+		{
+			builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<MediaElement, AppleMediaElementHandler>());
+			builder.Services.AddSingleton<ILoggerFactory>(Logs);
+			configureBuilder?.Invoke(builder);
+		});
+
+	static string DescribeNativePlayer(AppleMediaElementHandler handler)
+	{
+		var player = handler.Manager?.NativePlayer;
+		var item = handler.Manager?.NativePlayerItem;
+		return $"Player status: {player?.Status}, error: {player?.Error?.LocalizedDescription}; item status: {item?.Status}, error: {item?.Error?.LocalizedDescription}; the player's current item is the manager's item: {ReferenceEquals(player?.CurrentItem, item)}.";
 	}
 
 	protected sealed class MediaElementEvents
@@ -275,5 +246,34 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 		public int Ended { get; private set; }
 
 		public int SeekCompleted { get; private set; }
+	}
+
+	sealed class EventWaiter
+	{
+		readonly TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		readonly MediaElement mediaElement;
+
+		public EventWaiter(MediaElement mediaElement, bool openedOnly)
+		{
+			this.mediaElement = mediaElement;
+			mediaElement.MediaOpened += OnOpened;
+			if (!openedOnly)
+			{
+				mediaElement.MediaFailed += OnFailed;
+			}
+		}
+
+		public Task Task => settled.Task;
+
+		void OnOpened(object? sender, EventArgs e) => Complete();
+
+		void OnFailed(object? sender, MediaFailedEventArgs e) => Complete();
+
+		void Complete()
+		{
+			mediaElement.MediaOpened -= OnOpened;
+			mediaElement.MediaFailed -= OnFailed;
+			settled.TrySetResult();
+		}
 	}
 }

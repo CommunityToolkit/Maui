@@ -18,13 +18,6 @@ public class DiagnosticDescriptorConsistencyTests
 
 	public static TheoryData<string> DescriptorIds { get; } = [.. descriptors.Select(static descriptor => descriptor.Id)];
 
-	[Fact]
-	public void EveryDescriptorFieldIsDiscovered()
-	{
-		Assert.NotEmpty(descriptors);
-		Assert.Equal(descriptors.Length, descriptors.Select(static descriptor => descriptor.Id).Distinct(StringComparer.Ordinal).Count());
-	}
-
 	// Written out per ID on purpose: a computed expectation would repeat a mistake in the code that builds the link.
 	public static TheoryData<string, string> ExpectedHelpLinks { get; } = new()
 	{
@@ -69,6 +62,13 @@ public class DiagnosticDescriptorConsistencyTests
 		{ "MCTSG043", "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#mctsg043" },
 		{ "MCTSG044", "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#mctsg044" },
 	};
+
+	[Fact]
+	public void EveryDescriptorFieldIsDiscovered()
+	{
+		Assert.NotEmpty(descriptors);
+		Assert.Equal(descriptors.Length, descriptors.Select(static descriptor => descriptor.Id).Distinct(StringComparer.Ordinal).Count());
+	}
 
 	[Fact]
 	public void HelpLinkTable_ListsEveryDescriptorExactlyOnce()

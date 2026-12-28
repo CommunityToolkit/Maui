@@ -55,29 +55,6 @@ static class CodeFixTestHelper
 		}
 	}
 
-	// The generated code repeats the developer's mistake as compiler errors in generated files, which the harness cannot place in the source markup, so the fixed state is proven clean by a separate build.
-	static void AssertFixedSourcesBuildCleanly(string cultureName, string fixedSource, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments, LanguageVersion languageVersion) =>
-		AssertSourcesBuildCleanly(cultureName, [new("Test0.cs", fixedSource), .. (otherDocuments ?? []).Select(static document => new UserSourceFile(document.Path, document.FixedSource))], languageVersion);
-
-	internal static void AssertSourcesBuildCleanly(string cultureName, IReadOnlyList<UserSourceFile> files, LanguageVersion languageVersion = LanguageVersion.Preview)
-	{
-		var result = GeneratedCodeCompilation.Run(files, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
-
-		Assert.Empty(result.Findings.Select(static finding => finding.Text));
-		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
-		AssertNoNullableWarnings(result);
-	}
-
-	// The harness checks this for the fixed state only when compiler diagnostics are on, which the generated code's own errors turn off.
-	static void AssertNoNullableWarnings(GeneratedCodeResult result)
-	{
-		var nullableWarnings = result.AllDiagnostics
-			.Where(static diagnostic => BindablePropertyCodeFixTest<CallbackCodeFixProvider>.NullableWarningsAsErrors.ContainsKey(diagnostic.Id))
-			.Select(static diagnostic => diagnostic.Text)
-			.ToList();
-		Assert.Empty(nullableWarnings);
-	}
-
 	public static async Task VerifyNoFixAsync<TCodeFix>(string cultureName, string source, LanguageVersion languageVersion = LanguageVersion.Preview, string? equivalenceKey = null, bool hasGeneratedCodeErrors = false, IReadOnlyList<(string Path, string Source)>? otherDocuments = null)
 		where TCodeFix : CodeFixProvider, new()
 	{
@@ -100,5 +77,28 @@ static class CodeFixTestHelper
 		}
 
 		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
+	}
+
+	internal static void AssertSourcesBuildCleanly(string cultureName, IReadOnlyList<UserSourceFile> files, LanguageVersion languageVersion = LanguageVersion.Preview)
+	{
+		var result = GeneratedCodeCompilation.Run(files, cultureName, TestContext.Current.CancellationToken, languageVersion: languageVersion);
+
+		Assert.Empty(result.Findings.Select(static finding => finding.Text));
+		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
+		AssertNoNullableWarnings(result);
+	}
+
+	// The generated code repeats the developer's mistake as compiler errors in generated files, which the harness cannot place in the source markup, so the fixed state is proven clean by a separate build.
+	static void AssertFixedSourcesBuildCleanly(string cultureName, string fixedSource, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments, LanguageVersion languageVersion) =>
+		AssertSourcesBuildCleanly(cultureName, [new("Test0.cs", fixedSource), .. (otherDocuments ?? []).Select(static document => new UserSourceFile(document.Path, document.FixedSource))], languageVersion);
+
+	// The harness checks this for the fixed state only when compiler diagnostics are on, which the generated code's own errors turn off.
+	static void AssertNoNullableWarnings(GeneratedCodeResult result)
+	{
+		var nullableWarnings = result.AllDiagnostics
+			.Where(static diagnostic => BindablePropertyCodeFixTest<CallbackCodeFixProvider>.NullableWarningsAsErrors.ContainsKey(diagnostic.Id))
+			.Select(static diagnostic => diagnostic.Text)
+			.ToList();
+		Assert.Empty(nullableWarnings);
 	}
 }

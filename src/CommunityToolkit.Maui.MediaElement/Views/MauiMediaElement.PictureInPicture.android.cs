@@ -152,6 +152,40 @@ public partial class MauiMediaElement
 		}
 	}
 
+	internal void RefreshPictureInPicture()
+	{
+		if (isPictureInPictureDisposed)
+		{
+			return;
+		}
+
+		var element = mediaElement;
+		var isPictureInPictureAvailable = element is not null
+			&& element.ShouldAllowPictureInPicture
+			&& element.MediaWidth > 0
+			&& element.MediaHeight > 0
+			&& IsAttachedToWindow
+			&& TryGetPictureInPictureCoordinator(out var coordinator)
+			&& coordinator.IsPictureInPictureAvailable()
+			&& coordinator.IsAllowedByUser();
+
+		pictureInPictureButton?.Visibility = isPictureInPictureAvailable ? ViewStates.Visible : ViewStates.Gone;
+
+		var canStartFromFullScreen = isPictureInPictureAvailable
+			&& screenState is MediaElementScreenState.FullScreen
+			&& IsLayoutInTheWindowOfThisView();
+		var isPlaying = element?.CurrentState is MediaElementState.Playing
+			|| (element?.CurrentState is MediaElementState.Buffering && playerView.Player?.PlayWhenReady is true);
+
+		// Without a source rect hint, Android covers the start of the automatic picture-in-picture with a card, from Android 14 with the app's icon
+		var sourceRectHint = canStartFromFullScreen && isPlaying ? GetSourceRectHint() : null;
+		pictureInPictureCoordinator?.UpdateAutoEnter(this, canStartFromFullScreen, isPlaying, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0, sourceRectHint);
+		pictureInPictureCoordinator?.UpdatePictureInPictureAspectRatio(this, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
+	}
+
+	// PlayerView.HideController fades the controls out, which takes longer than Android 12L needs to shrink the window: they would show in it
+	internal void HideControlsImmediately() => playerView.FindViewById<PlayerControlView>(Resource.Id.exo_controller)?.HideImmediately();
+
 	void AddPictureInPictureButton()
 	{
 		if (Context is null
@@ -221,37 +255,6 @@ public partial class MauiMediaElement
 				playerView.Post(RefreshPictureInPicture);
 			}
 		}
-	}
-
-	internal void RefreshPictureInPicture()
-	{
-		if (isPictureInPictureDisposed)
-		{
-			return;
-		}
-
-		var element = mediaElement;
-		var isPictureInPictureAvailable = element is not null
-			&& element.ShouldAllowPictureInPicture
-			&& element.MediaWidth > 0
-			&& element.MediaHeight > 0
-			&& IsAttachedToWindow
-			&& TryGetPictureInPictureCoordinator(out var coordinator)
-			&& coordinator.IsPictureInPictureAvailable()
-			&& coordinator.IsAllowedByUser();
-
-		pictureInPictureButton?.Visibility = isPictureInPictureAvailable ? ViewStates.Visible : ViewStates.Gone;
-
-		var canStartFromFullScreen = isPictureInPictureAvailable
-			&& screenState is MediaElementScreenState.FullScreen
-			&& IsLayoutInTheWindowOfThisView();
-		var isPlaying = element?.CurrentState is MediaElementState.Playing
-			|| (element?.CurrentState is MediaElementState.Buffering && playerView.Player?.PlayWhenReady is true);
-
-		// Without a source rect hint, Android covers the start of the automatic picture-in-picture with a card, from Android 14 with the app's icon
-		var sourceRectHint = canStartFromFullScreen && isPlaying ? GetSourceRectHint() : null;
-		pictureInPictureCoordinator?.UpdateAutoEnter(this, canStartFromFullScreen, isPlaying, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0, sourceRectHint);
-		pictureInPictureCoordinator?.UpdatePictureInPictureAspectRatio(this, element?.MediaWidth ?? 0, element?.MediaHeight ?? 0);
 	}
 
 	// Full screen covers the activity's window. From a modal page or a Popup, which have a window in front of it, the picture-in-picture window
@@ -398,9 +401,6 @@ public partial class MauiMediaElement
 
 		videoFrame?.LayoutChange -= OnVideoFrameLayoutChange;
 	}
-
-	// PlayerView.HideController fades the controls out, which takes longer than Android 12L needs to shrink the window: they would show in it
-	internal void HideControlsImmediately() => playerView.FindViewById<PlayerControlView>(Resource.Id.exo_controller)?.HideImmediately();
 
 	void HideControlsForPictureInPicture()
 	{

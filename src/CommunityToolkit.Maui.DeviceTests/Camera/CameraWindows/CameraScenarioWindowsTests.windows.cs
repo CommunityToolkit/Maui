@@ -10,6 +10,13 @@ public class CameraScenarioWindowsTests : CameraHandlerTestBase
 {
 	static readonly TimeSpan timeout = TimeSpan.FromSeconds(10);
 
+	enum ThrowingStep
+	{
+		AttachToMediaCapture,
+		OnAttached,
+		OnDetached
+	}
+
 	[Fact]
 	public async Task PlatformScenarioAttachesToTheMediaCaptureBeforeOnAttached()
 	{
@@ -127,13 +134,6 @@ public class CameraScenarioWindowsTests : CameraHandlerTestBase
 
 			await test(scope, mediaFoundation, errors);
 		});
-	}
-
-	enum ThrowingStep
-	{
-		AttachToMediaCapture,
-		OnAttached,
-		OnDetached
 	}
 
 	sealed class RecordedAttachment(List<string> calls) : IDisposable

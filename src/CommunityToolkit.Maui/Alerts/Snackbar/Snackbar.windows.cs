@@ -73,72 +73,6 @@ public partial class Snackbar
 		isDisposed = true;
 	}
 
-	/// <summary>
-	/// Dismiss Snackbar
-	/// </summary>
-	async Task DismissPlatform(CancellationToken token)
-	{
-		token.ThrowIfCancellationRequested();
-
-		await showAndDismissSemaphore.WaitAsync(token);
-		try
-		{
-			token.ThrowIfCancellationRequested();
-			await RemovePlatformSnackbarAsync();
-		}
-		finally
-		{
-			showAndDismissSemaphore.Release();
-		}
-	}
-
-	/// <summary>
-	/// Show Snackbar
-	/// </summary>
-	async Task ShowPlatform(CancellationToken token)
-	{
-		token.ThrowIfCancellationRequested();
-
-		await showAndDismissSemaphore.WaitAsync(token);
-		try
-		{
-			token.ThrowIfCancellationRequested();
-			await RemovePlatformSnackbarAsync();
-			token.ThrowIfCancellationRequested();
-
-			var id = Guid.NewGuid().ToString();
-			var platformSnackbar = new AppNotificationBuilder()
-				.AddText(Text)
-				.AddButton(new AppNotificationButton(ActionButtonText)
-					.AddArgument(snackbarIdentifierArgumentKey, id))
-				.BuildNotification();
-			var now = DateTimeOffset.Now;
-			platformSnackbar.Expiration = Duration <= TimeSpan.Zero ? now : Duration >= latestExpiration - now ? latestExpiration : now.Add(Duration);
-
-			AppNotificationManager.Default.Show(platformSnackbar);
-
-			var dismissAfterDurationTokenSource = new CancellationTokenSource();
-			var dismissAfterDurationToken = dismissAfterDurationTokenSource.Token;
-			SetPlatformSnackbar(platformSnackbar, id, Action, () =>
-			{
-				dismissAfterDurationTokenSource.Cancel();
-				dismissAfterDurationTokenSource.Dispose();
-				OnDismissed();
-			});
-
-			await AppNotificationListing.WaitUntilListedAsync(platformSnackbar);
-
-			OnShown();
-
-			// A press of the button may already have dismissed the snackbar, which cancelled the token
-			_ = DismissAfterDurationAsync(platformSnackbar, id, Duration, dismissAfterDurationToken);
-		}
-		finally
-		{
-			showAndDismissSemaphore.Release();
-		}
-	}
-
 	// Windows removes a notification once it expires without telling the app, so the toolkit dismisses the snackbar itself at the end of its
 	// Duration, as the other platforms do.
 	static async Task DismissAfterDurationAsync(AppNotification platformSnackbar, string id, TimeSpan duration, CancellationToken token)
@@ -256,5 +190,71 @@ public partial class Snackbar
 		onPlatformSnackbarDismissed = null;
 
 		return onDismissed;
+	}
+
+	/// <summary>
+	/// Dismiss Snackbar
+	/// </summary>
+	async Task DismissPlatform(CancellationToken token)
+	{
+		token.ThrowIfCancellationRequested();
+
+		await showAndDismissSemaphore.WaitAsync(token);
+		try
+		{
+			token.ThrowIfCancellationRequested();
+			await RemovePlatformSnackbarAsync();
+		}
+		finally
+		{
+			showAndDismissSemaphore.Release();
+		}
+	}
+
+	/// <summary>
+	/// Show Snackbar
+	/// </summary>
+	async Task ShowPlatform(CancellationToken token)
+	{
+		token.ThrowIfCancellationRequested();
+
+		await showAndDismissSemaphore.WaitAsync(token);
+		try
+		{
+			token.ThrowIfCancellationRequested();
+			await RemovePlatformSnackbarAsync();
+			token.ThrowIfCancellationRequested();
+
+			var id = Guid.NewGuid().ToString();
+			var platformSnackbar = new AppNotificationBuilder()
+				.AddText(Text)
+				.AddButton(new AppNotificationButton(ActionButtonText)
+					.AddArgument(snackbarIdentifierArgumentKey, id))
+				.BuildNotification();
+			var now = DateTimeOffset.Now;
+			platformSnackbar.Expiration = Duration <= TimeSpan.Zero ? now : Duration >= latestExpiration - now ? latestExpiration : now.Add(Duration);
+
+			AppNotificationManager.Default.Show(platformSnackbar);
+
+			var dismissAfterDurationTokenSource = new CancellationTokenSource();
+			var dismissAfterDurationToken = dismissAfterDurationTokenSource.Token;
+			SetPlatformSnackbar(platformSnackbar, id, Action, () =>
+			{
+				dismissAfterDurationTokenSource.Cancel();
+				dismissAfterDurationTokenSource.Dispose();
+				OnDismissed();
+			});
+
+			await AppNotificationListing.WaitUntilListedAsync(platformSnackbar);
+
+			OnShown();
+
+			// A press of the button may already have dismissed the snackbar, which cancelled the token
+			_ = DismissAfterDurationAsync(platformSnackbar, id, Duration, dismissAfterDurationToken);
+		}
+		finally
+		{
+			showAndDismissSemaphore.Release();
+		}
 	}
 }

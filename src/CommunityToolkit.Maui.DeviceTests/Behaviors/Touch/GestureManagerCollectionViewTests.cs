@@ -18,6 +18,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public partial class GestureManagerCollectionViewTests : TouchBehaviorTestBase
 {
+	// A HeaderTemplate without a Header, which the platforms show as well
+	const string headerTemplateWithoutHeader = nameof(headerTemplateWithoutHeader);
+
 	sealed record Item(string Name);
 
 	sealed record PageModel(string Title);
@@ -28,9 +31,6 @@ public partial class GestureManagerCollectionViewTests : TouchBehaviorTestBase
 	{
 		public string Name { get; } = name;
 	}
-
-	// A HeaderTemplate without a Header, which the platforms show as well
-	const string headerTemplateWithoutHeader = nameof(headerTemplateWithoutHeader);
 
 	static readonly bool selectsThroughTheToolkit =
 #if ANDROID || WINDOWS

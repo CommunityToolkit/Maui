@@ -15,8 +15,6 @@ public partial class WrapperControlTests : CommunityToolkitHandlerTestBase
 {
 	static readonly WSize spyDesiredSize = new(80, 20);
 
-	static void RegisterProbe(MauiAppBuilder builder) => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<ProbeView, ProbeViewHandler>());
-
 	[Fact]
 	public async Task ConstructorThrowsForANullView()
 	{
@@ -328,12 +326,7 @@ public partial class WrapperControlTests : CommunityToolkitHandlerTestBase
 		await AssertionExtensions.WaitForGC(wrapperReference, viewReference, platformViewReference);
 	}
 
-	(WrapperControl Wrapper, ProbeView View, SpyPanel Spy) CreateWrapper(LayoutOptions horizontalOptions)
-	{
-		var view = new ProbeView { HorizontalOptions = horizontalOptions };
-		var wrapper = new WrapperControl(view, MauiContext);
-		return (wrapper, view, Assert.IsType<SpyPanel>(Assert.Single(wrapper.Children)));
-	}
+	static void RegisterProbe(MauiAppBuilder builder) => builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<ProbeView, ProbeViewHandler>());
 
 	// UpdateLayout comes between the two calls because the panel is in no window: WinUI lays it out with the layout manager of the app's main
 	// visual tree, whose root also holds every window of the app, and an Arrange does nothing while that tree waits for a measure, e.g. after
@@ -345,6 +338,13 @@ public partial class WrapperControlTests : CommunityToolkitHandlerTestBase
 		wrapper.Measure(new WSize(width, height));
 		wrapper.UpdateLayout();
 		wrapper.Arrange(new WRect(0, 0, width, height));
+	}
+
+	(WrapperControl Wrapper, ProbeView View, SpyPanel Spy) CreateWrapper(LayoutOptions horizontalOptions)
+	{
+		var view = new ProbeView { HorizontalOptions = horizontalOptions };
+		var wrapper = new WrapperControl(view, MauiContext);
+		return (wrapper, view, Assert.IsType<SpyPanel>(Assert.Single(wrapper.Children)));
 	}
 
 	sealed partial class SpyWrapperControl(View view, IMauiContext mauiContext) : WrapperControl(view, mauiContext)

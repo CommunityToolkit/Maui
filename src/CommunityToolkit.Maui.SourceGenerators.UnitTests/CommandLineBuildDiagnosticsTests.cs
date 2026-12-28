@@ -38,6 +38,14 @@ public class CommandLineBuildDiagnosticsTests
 		{ "init-only protected with an initializer", "MCTSG005", "[BindableProperty] protected partial int Count { get; init; } = 5;" },
 	};
 
+	public static TheoryData<string, string, string> SkippedAttachedAccessors => new()
+	{
+		{ "getter with the wrong type", "MCTSG031", "public static partial string GetRating(BindableObject bindable);" },
+		{ "setter with the wrong type", "MCTSG031", "public static partial void SetRating(BindableObject bindable, string value);" },
+		{ "getter and setter with the wrong type", "MCTSG031", "public static partial string GetRating(BindableObject bindable);\n\tpublic static partial void SetRating(BindableObject bindable, string value);" },
+		{ "extension getter with the wrong type", "MCTSG031", "public static partial string GetRating(this BindableObject bindable);" },
+	};
+
 	[Theory]
 	[CultureMemberData(nameof(SkippedProperties))]
 	public void SkippedPartialProperty_ShowsItsDiagnosticOnTheCommandLineWithoutCS9248(string cultureName, string description, string expectedId, string propertyDeclaration)
@@ -93,14 +101,6 @@ public class CommandLineBuildDiagnosticsTests
 		Assert.Contains(result.AllDiagnostics, static diagnostic => diagnostic.Id is "MCTSG005");
 		Assert.DoesNotContain(result.Findings, static finding => finding.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath && finding.Severity is DiagnosticSeverity.Error);
 	}
-
-	public static TheoryData<string, string, string> SkippedAttachedAccessors => new()
-	{
-		{ "getter with the wrong type", "MCTSG031", "public static partial string GetRating(BindableObject bindable);" },
-		{ "setter with the wrong type", "MCTSG031", "public static partial void SetRating(BindableObject bindable, string value);" },
-		{ "getter and setter with the wrong type", "MCTSG031", "public static partial string GetRating(BindableObject bindable);\n\tpublic static partial void SetRating(BindableObject bindable, string value);" },
-		{ "extension getter with the wrong type", "MCTSG031", "public static partial string GetRating(this BindableObject bindable);" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(SkippedAttachedAccessors))]

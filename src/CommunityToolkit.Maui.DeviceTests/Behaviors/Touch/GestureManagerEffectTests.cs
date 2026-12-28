@@ -9,15 +9,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class GestureManagerEffectTests : TouchBehaviorTestBase
 {
-	enum EffectState
-	{
-		Default,
-		Hovered,
-		Pressed
-	}
-
-	sealed record EffectCase(string Name, double Neutral, double DefaultValue, double HoveredValue, double PressedValue, Action<TouchBehavior, EffectState, double?> Set, Func<IPlatformViewHandler, double> ReadNative, double OwnValue, Action<VisualElement, double> SetOnElement, double Tolerance = 0.02);
-
 	// Android stores a translation in whole pixels (MAUI rounds it), so a value in device independent units is only exact to a pixel.
 	const double translationTolerance = 0.5;
 
@@ -88,8 +79,12 @@ public class GestureManagerEffectTests : TouchBehaviorTestBase
 		}, GetNativeRotationY, 17, static (element, value) => element.RotationY = value, 0.1),
 	};
 
-	static Task AssertEffectAsync(EffectCase effect, IPlatformViewHandler handler, double expected, string step) =>
-		AssertNativeValueAsync(() => effect.ReadNative(handler), expected, $"{effect.Name} {step}", effect.Tolerance);
+	enum EffectState
+	{
+		Default,
+		Hovered,
+		Pressed
+	}
 
 	[Theory]
 	[InlineData("Opacity")]
@@ -333,4 +328,9 @@ public class GestureManagerEffectTests : TouchBehaviorTestBase
 			behavior.CurrentTouchState = TouchState.Default;
 		});
 	}
+
+	static Task AssertEffectAsync(EffectCase effect, IPlatformViewHandler handler, double expected, string step) =>
+		AssertNativeValueAsync(() => effect.ReadNative(handler), expected, $"{effect.Name} {step}", effect.Tolerance);
+
+	sealed record EffectCase(string Name, double Neutral, double DefaultValue, double HoveredValue, double PressedValue, Action<TouchBehavior, EffectState, double?> Set, Func<IPlatformViewHandler, double> ReadNative, double OwnValue, Action<VisualElement, double> SetOnElement, double Tolerance = 0.02);
 }

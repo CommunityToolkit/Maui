@@ -111,28 +111,6 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 	/// </summary>
 	public bool IsPictureInPictureStartUnreported => !OperatingSystem.IsAndroidVersionAtLeast(29) && !isPictureInPictureStartReported && IsInPictureInPictureMode;
 
-	protected static async Task<TActivity> StartInOwnTaskAsync<TActivity>(AppCompatActivity runnerActivity, int timeout)
-		where TActivity : PictureInPictureTestActivity
-	{
-		var launchId = Guid.NewGuid().ToString("N");
-		var resumedSource = new TaskCompletionSource<PictureInPictureTestActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
-		launches.Add(launchId, resumedSource);
-
-		// Started from the runner's activity, the new task returns to the runner's when it ends. MultipleTask: with NewTask alone, Android hands the
-		// start to an activity that a start that timed out left behind.
-		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(TActivity)).AddFlags(ActivityFlags.NewTask | ActivityFlags.MultipleTask).PutExtra(launchIdExtra, launchId));
-		try
-		{
-			var hostActivity = (TActivity)await resumedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
-			hostActivity.runnerActivity = runnerActivity;
-			return hostActivity;
-		}
-		finally
-		{
-			launches.Remove(launchId);
-		}
-	}
-
 	/// <summary>Finishes the activity, brings the runner's activity back to the front, waits until this one is destroyed, and makes the runner's activity the current one again.</summary>
 	public async Task FinishAndWaitAsync(int timeout)
 	{
@@ -177,24 +155,6 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		}
 	}
 
-	// The small window of a finished activity fades out after OnDestroy. A start before it's gone makes Android 9 and 10 throw, and breaks their window
-	// manager until the device restarts: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r47/services/core/java/com/android/server/wm/RootActivityContainer.java#996
-	static Task WaitUntilAndroidRemovedTheSmallWindowAsync(int timeout)
-	{
-		if (!OperatingSystem.IsAndroidVersionAtLeast(28) || OperatingSystem.IsAndroidVersionAtLeast(30))
-		{
-			return Task.CompletedTask;
-		}
-
-		// The visual runner has no shell that could tell when the window is gone
-		return MauiTestInstrumentation.Current is null
-			? Task.Delay(1000)
-			: Task.Run(() => AssertHelpers.AssertEventually(
-				() => !AndroidRuntimePermissions.RunShellCommand("dumpsys window displays").Contains("pinnedStack=", StringComparison.Ordinal),
-				timeout,
-				message: "Android never removed the small window."));
-	}
-
 	public override void SetPictureInPictureParams(PictureInPictureParams @params)
 	{
 		base.SetPictureInPictureParams(@params);
@@ -220,6 +180,28 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		// Before the base class, which tells the listeners of the library
 		HandlePictureInPictureModeChange?.Invoke(isInPictureInPictureMode);
 		base.OnPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+	}
+
+	protected static async Task<TActivity> StartInOwnTaskAsync<TActivity>(AppCompatActivity runnerActivity, int timeout)
+		where TActivity : PictureInPictureTestActivity
+	{
+		var launchId = Guid.NewGuid().ToString("N");
+		var resumedSource = new TaskCompletionSource<PictureInPictureTestActivity>(TaskCreationOptions.RunContinuationsAsynchronously);
+		launches.Add(launchId, resumedSource);
+
+		// Started from the runner's activity, the new task returns to the runner's when it ends. MultipleTask: with NewTask alone, Android hands the
+		// start to an activity that a start that timed out left behind.
+		runnerActivity.StartActivity(new Intent(runnerActivity, typeof(TActivity)).AddFlags(ActivityFlags.NewTask | ActivityFlags.MultipleTask).PutExtra(launchIdExtra, launchId));
+		try
+		{
+			var hostActivity = (TActivity)await resumedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(timeout));
+			hostActivity.runnerActivity = runnerActivity;
+			return hostActivity;
+		}
+		finally
+		{
+			launches.Remove(launchId);
+		}
 	}
 
 	protected override void OnCreate(Bundle? savedInstanceState)
@@ -270,12 +252,23 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 		destroyedSource.TrySetResult();
 	}
 
-	// Not always the activity that started this one: when Android's System UI crashes, its restart recreates the runner's activity (seen on
-	// API 33), and the old one, destroyed for good, never comes back to the front
-	AppCompatActivity GetRunnerActivity() =>
-		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity currentRunnerActivity
-			? currentRunnerActivity
-			: runnerActivity ?? throw new InvalidOperationException("The runner has no activity.");
+	// The small window of a finished activity fades out after OnDestroy. A start before it's gone makes Android 9 and 10 throw, and breaks their window
+	// manager until the device restarts: https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-10.0.0_r47/services/core/java/com/android/server/wm/RootActivityContainer.java#996
+	static Task WaitUntilAndroidRemovedTheSmallWindowAsync(int timeout)
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(28) || OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			return Task.CompletedTask;
+		}
+
+		// The visual runner has no shell that could tell when the window is gone
+		return MauiTestInstrumentation.Current is null
+			? Task.Delay(1000)
+			: Task.Run(() => AssertHelpers.AssertEventually(
+				() => !AndroidRuntimePermissions.RunShellCommand("dumpsys window displays").Contains("pinnedStack=", StringComparison.Ordinal),
+				timeout,
+				message: "Android never removed the small window."));
+	}
 
 	static ActivityManager.AppTask GetTask(Activity activity)
 	{
@@ -285,4 +278,11 @@ public abstract class PictureInPictureTestActivity : AppCompatActivity
 
 	static int? GetTaskId(ActivityManager.AppTask task) =>
 		OperatingSystem.IsAndroidVersionAtLeast(29) ? task.TaskInfo?.TaskId : task.TaskInfo?.Id;
+
+	// Not always the activity that started this one: when Android's System UI crashes, its restart recreates the runner's activity (seen on
+	// API 33), and the old one, destroyed for good, never comes back to the front
+	AppCompatActivity GetRunnerActivity() =>
+		MauiTestInstrumentation.Current is MauiTestInstrumentation instrumentation && instrumentation.CurrentExecutionContext is AppCompatActivity currentRunnerActivity
+			? currentRunnerActivity
+			: runnerActivity ?? throw new InvalidOperationException("The runner has no activity.");
 }

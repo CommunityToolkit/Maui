@@ -28,48 +28,6 @@ public class QualifiedReceiverFieldInitializerTests
 		{ "static readonly field of a generic framework type", "ImmutableArray<string>.Empty", "System.Collections.Immutable.ImmutableArray<string>", "global::System.Collections.Immutable.ImmutableArray<string>.Empty" },
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(QualifiedReceivers))]
-	public void QualifiedOrGenericReceiver_KeepsTheSharedDefaultValue(string cultureName, string _, string initializer, string propertyType, string expectedDefaultValue)
-	{
-		var source = CreateSource(initializer, propertyType);
-
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-
-		AssertNoCrashOrError(result);
-		var createCall = FindCreateCall(result.GetSource("TestNamespace.Host.g.cs"));
-		var arguments = createCall.ArgumentList.Arguments;
-		Assert.Equal(expectedDefaultValue, arguments[GeneratedCreateCallLookup.DefaultValueArgumentIndex].Expression.ToString());
-		Assert.True(arguments[GeneratedCreateCallLookup.DefaultValueCreatorArgumentIndex].Expression.IsKind(SyntaxKind.NullLiteralExpression), createCall.ToString());
-	}
-
-	[Theory]
-	[CultureMemberData(nameof(ExternAliasRows))]
-	public void ExternAliasReceiver_StaysOnTheCreatorPathAndCompiles(string cultureName, string source)
-	{
-		var libraryCompilation = CSharpCompilation.Create(
-			"Lib",
-			[CSharpSyntaxTree.ParseText(externAliasLibrarySource, cancellationToken: TestContext.Current.CancellationToken)],
-			GeneratorCultureTests.GetReferences(),
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-		IReadOnlyList<MetadataReference> references = [libraryCompilation.ToMetadataReference(aliases: ["Ext"])];
-
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, references);
-
-		AssertNoCrashOrError(result);
-		AssertStaysOnCreatorPath(result);
-	}
-
-	[Theory]
-	[CultureMemberData(nameof(FileLocalRows))]
-	public void FileLocalTypeArgument_StaysOnTheCreatorPathAndCompiles(string cultureName, string source)
-	{
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-
-		AssertNoCrashOrError(result);
-		AssertStaysOnCreatorPath(result);
-	}
-
 	public static TheoryData<string> ExternAliasRows => new()
 	{
 		{
@@ -117,6 +75,48 @@ public class QualifiedReceiverFieldInitializerTests
 			"""
 		},
 	};
+
+	[Theory]
+	[CultureMemberData(nameof(QualifiedReceivers))]
+	public void QualifiedOrGenericReceiver_KeepsTheSharedDefaultValue(string cultureName, string _, string initializer, string propertyType, string expectedDefaultValue)
+	{
+		var source = CreateSource(initializer, propertyType);
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		AssertNoCrashOrError(result);
+		var createCall = FindCreateCall(result.GetSource("TestNamespace.Host.g.cs"));
+		var arguments = createCall.ArgumentList.Arguments;
+		Assert.Equal(expectedDefaultValue, arguments[GeneratedCreateCallLookup.DefaultValueArgumentIndex].Expression.ToString());
+		Assert.True(arguments[GeneratedCreateCallLookup.DefaultValueCreatorArgumentIndex].Expression.IsKind(SyntaxKind.NullLiteralExpression), createCall.ToString());
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(ExternAliasRows))]
+	public void ExternAliasReceiver_StaysOnTheCreatorPathAndCompiles(string cultureName, string source)
+	{
+		var libraryCompilation = CSharpCompilation.Create(
+			"Lib",
+			[CSharpSyntaxTree.ParseText(externAliasLibrarySource, cancellationToken: TestContext.Current.CancellationToken)],
+			GeneratorCultureTests.GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		IReadOnlyList<MetadataReference> references = [libraryCompilation.ToMetadataReference(aliases: ["Ext"])];
+
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken, references);
+
+		AssertNoCrashOrError(result);
+		AssertStaysOnCreatorPath(result);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(FileLocalRows))]
+	public void FileLocalTypeArgument_StaysOnTheCreatorPathAndCompiles(string cultureName, string source)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		AssertNoCrashOrError(result);
+		AssertStaysOnCreatorPath(result);
+	}
 
 	static string CreateSource(string initializer, string propertyType) =>
 		$$"""

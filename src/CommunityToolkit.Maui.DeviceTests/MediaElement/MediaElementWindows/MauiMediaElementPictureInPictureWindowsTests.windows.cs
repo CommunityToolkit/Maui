@@ -33,28 +33,6 @@ public partial class MauiMediaElementWindowsTests
 		FromFullScreenToThePage
 	}
 
-	static MediaElement CreateMediaElementWithVideo(bool shouldAllowPictureInPicture = true)
-	{
-		var mediaElement = new MediaElement { ShouldAllowPictureInPicture = shouldAllowPictureInPicture };
-		((IMediaElement)mediaElement).MediaWidth = 1280;
-		((IMediaElement)mediaElement).MediaHeight = 720;
-		return mediaElement;
-	}
-
-	static void AssertTheElementIsInThePictureInPicturePopup(FullScreenContext context)
-	{
-		Assert.Empty(context.View.Children);
-		Assert.False(context.Popup.IsOpen);
-		Assert.True(context.PictureInPicturePopup.IsOpen);
-		Assert.True(context.PictureInPicturePopup.ShouldConstrainToRootBounds);
-		Assert.Same(context.Element, context.PictureInPicturePopup.Child);
-	}
-
-	Task WaitForTheElementToFitTheWindowAsync(FullScreenContext context) =>
-		AssertionExtensions.AssertEventually(() =>
-			Math.Abs(context.Element.Width - context.Element.XamlRoot.Size.Width) < 1 && Math.Abs(context.Element.Height - context.Element.XamlRoot.Size.Height) < 1,
-			5000, 50, "The element was never sized to the picture-in-picture window.");
-
 	[Fact]
 	public async Task PictureInPictureClickShowsTheElementInACompactOverlayWindowAndASecondClickRestoresIt()
 	{
@@ -802,6 +780,23 @@ public partial class MauiMediaElementWindowsTests
 		});
 	}
 
+	static MediaElement CreateMediaElementWithVideo(bool shouldAllowPictureInPicture = true)
+	{
+		var mediaElement = new MediaElement { ShouldAllowPictureInPicture = shouldAllowPictureInPicture };
+		((IMediaElement)mediaElement).MediaWidth = 1280;
+		((IMediaElement)mediaElement).MediaHeight = 720;
+		return mediaElement;
+	}
+
+	static void AssertTheElementIsInThePictureInPicturePopup(FullScreenContext context)
+	{
+		Assert.Empty(context.View.Children);
+		Assert.False(context.Popup.IsOpen);
+		Assert.True(context.PictureInPicturePopup.IsOpen);
+		Assert.True(context.PictureInPicturePopup.ShouldConstrainToRootBounds);
+		Assert.Same(context.Element, context.PictureInPicturePopup.Child);
+	}
+
 	static Task WaitForTheWindowToCoverItsDisplayAsync(AppWindow appWindow)
 	{
 		var displayBounds = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).OuterBounds;
@@ -867,4 +862,9 @@ public partial class MauiMediaElementWindowsTests
 	[DllImport("user32.dll", EntryPoint = "PostMessageW")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	static extern bool PostMessage(nint windowHandle, uint message, nint wParam, nint lParam);
+
+	Task WaitForTheElementToFitTheWindowAsync(FullScreenContext context) =>
+		AssertionExtensions.AssertEventually(() =>
+			Math.Abs(context.Element.Width - context.Element.XamlRoot.Size.Width) < 1 && Math.Abs(context.Element.Height - context.Element.XamlRoot.Size.Height) < 1,
+			5000, 50, "The element was never sized to the picture-in-picture window.");
 }

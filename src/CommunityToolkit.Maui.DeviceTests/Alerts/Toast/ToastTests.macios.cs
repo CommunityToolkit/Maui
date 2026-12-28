@@ -12,20 +12,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class ToastTests
 {
-	static async Task ShowAndWaitForDisplayAsync(IToast toast)
-	{
-		await toast.Show();
-		Assert.NotEmpty(GetToastAlertViews());
-	}
-
-	static Task<bool> IsDisplayedAsync() => Task.FromResult(GetToastAlertViews().Count > 0);
-
-	static Task<IReadOnlyList<string>> GetDisplayedTextsAsync() =>
-		Task.FromResult<IReadOnlyList<string>>([.. GetToastAlertViews().Select(alertView => alertView.GetLabel().Text ?? string.Empty)]);
-
-	// Disposing a toast that is displayed only disposes the managed wrapper of its label here: nothing has to be taken off screen first.
-	static Task TakeTheToastOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
-
 	[Fact]
 	public async Task ShowAddsOneAlertViewWithAMessageLabelAndNoActionButton()
 	{
@@ -315,6 +301,20 @@ public partial class ToastTests
 			Assert.Equal(new[] { "Second" }, await GetDisplayedTextsAsync());
 		});
 	}
+
+	static async Task ShowAndWaitForDisplayAsync(IToast toast)
+	{
+		await toast.Show();
+		Assert.NotEmpty(GetToastAlertViews());
+	}
+
+	static Task<bool> IsDisplayedAsync() => Task.FromResult(GetToastAlertViews().Count > 0);
+
+	static Task<IReadOnlyList<string>> GetDisplayedTextsAsync() =>
+		Task.FromResult<IReadOnlyList<string>>([.. GetToastAlertViews().Select(alertView => alertView.GetLabel().Text ?? string.Empty)]);
+
+	// Disposing a toast that is displayed only disposes the managed wrapper of its label here: nothing has to be taken off screen first.
+	static Task TakeTheToastOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
 
 	// A Toast is the AlertView without an action button; a Snackbar has one.
 	static List<AlertView> GetToastAlertViews() => [.. AlertsApple.GetAlertViews().Where(alertView => alertView.GetActionButton() is null)];

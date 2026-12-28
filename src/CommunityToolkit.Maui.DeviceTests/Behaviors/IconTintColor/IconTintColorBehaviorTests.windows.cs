@@ -33,99 +33,9 @@ public partial class IconTintColorBehaviorTests
 	// Not verified on a device: the WinUI element is only reachable through COM wrappers, so the toolkit-owned managed objects are what the leak tests require.
 	static bool CanAssertPlatformViewIsCollected => false;
 
-	static WImage? GetNativeImage(PlatformView platformView) => platformView switch
-	{
-		WImage image => image,
-		WButton button => button.Content switch
-		{
-			WImage buttonImage => buttonImage,
-			Microsoft.UI.Xaml.Controls.Panel panel => panel.Children.OfType<WImage>().FirstOrDefault(),
-			_ => null
-		},
-		_ => null
-	};
-
-	static SpriteVisual? GetTintVisual(PlatformView platformView) =>
-		GetNativeImage(platformView) is WImage image ? ElementCompositionPreview.GetElementChildVisual(image) as SpriteVisual : null;
-
-	// A new image source gives a new WinUI image source.
-	static object? GetNativeImageIdentity(PlatformView platformView) => GetNativeImage(platformView)?.Source;
-
-	static bool HasNativeImage(PlatformView platformView) => GetNativeImage(platformView)?.Source is not null;
-
-	// While tinted, the behavior replaces Image.Source with a blank WriteableBitmap and hides the image behind the tint visual.
-	static bool IsNativeTinted(PlatformView platformView, Color color) =>
-		GetTintVisual(platformView)?.Brush is CompositionMaskBrush { Source: CompositionColorBrush colorBrush }
-		&& colorBrush.Color == color.ToWindowsColor()
-		&& GetNativeImage(platformView)?.Source is WriteableBitmap;
-
-	static bool IsNativeUntinted(PlatformView platformView) =>
-		GetTintVisual(platformView) is null
-		&& GetNativeImage(platformView)?.Source is not WriteableBitmap;
-
-	static void ResetNativeTint(PlatformView platformView)
-	{
-		var image = GetNativeImage(platformView) ?? throw new InvalidOperationException($"{platformView.GetType()} has no image to reset.");
-		ElementCompositionPreview.SetElementChildVisual(image, null);
-	}
-
-	static string DescribeNativeTint(PlatformView platformView)
-	{
-		var image = GetNativeImage(platformView);
-		var visual = GetTintVisual(platformView);
-		var tint = visual?.Brush is CompositionMaskBrush { Source: CompositionColorBrush colorBrush } ? colorBrush.Color.ToString() : "none";
-
-		return $"{platformView.GetType().Name}: image source {image?.Source?.GetType().Name ?? "none"}, tint visual {(visual is null ? "none" : "present")}, tint color {tint}";
-	}
-
-	static CompositionColorBrush? GetTintColorBrush(PlatformView platformView) =>
-		GetTintVisual(platformView)?.Brush is CompositionMaskBrush { Source: CompositionColorBrush colorBrush } ? colorBrush : null;
-
-	// The tint shows the icon only once the mask brush has loaded the image of the icon: an empty mask shows nothing at all.
-	static bool HasLoadedMask(PlatformView platformView) =>
-		GetTintVisual(platformView)?.Brush is CompositionMaskBrush { Mask: CompositionSurfaceBrush { Surface: LoadedImageSurface surface } }
-		&& surface.NaturalSize is { Width: > 0, Height: > 0 };
-
 	// The bytes of behavior_disc.png (Resources/Images). A MauiImage is not a file of the app package on Windows (MRT gives it scale
 	// qualifiers), and these tests load the image from a stream, as MAUI does for a StreamImageSource or a rooted file path.
 	static byte[] DiscPngBytes => Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAtUlEQVR42u3byxWAMAgEwPTftFqCnwQhzD4tYOekgYwhIhKU43ruvO0KbwUyq3Q5jNXFU0NEl0+D8FfxFBBZyv+CkK18KELW8iEI2csvRahSfglCtfLTEVoDVC0/BaF6+c8IrQF2Kf8aAUBngN3KP0YAAKAxwK7lbyMAAAAAAAAAAAD4GvQvAACAUyFnggD6ApgMATAcNR4HYEXGkpQ1OYuSVmUtS1uXd2HClRmXpkJBhohIUE4OPj3OYEXn9wAAAABJRU5ErkJggg==");
-
-	// What MAUI's StreamImageSourceService (and FileImageSourceService for a rooted path) gives the WinUI Image: a BitmapImage loaded from a
-	// stream, which has no UriSource.
-	static async Task<BitmapImage> LoadDiscFromAStreamAsync()
-	{
-		var bitmap = new BitmapImage();
-		using var stream = new MemoryStream(DiscPngBytes);
-
-		await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
-
-		Assert.Null(bitmap.UriSource);
-		return bitmap;
-	}
-
-	static Task WaitForLoadedAndMeasuredAsync(WImage image) =>
-		AssertEventually(() => image.IsLoaded && image.ActualWidth > 0 && image.ActualHeight > 0, timeout: 3000, message: $"The WinUI Image was never loaded and measured: IsLoaded {image.IsLoaded}, size {image.ActualWidth}x{image.ActualHeight}.");
-
-	// The handlers that were subscribed before (the behavior's) have run when this method returns.
-	static async Task SetSourceAndWaitUntilItOpensAsync(WImage image, WImageSource source)
-	{
-		var imageOpened = new TaskCompletionSource();
-
-		void OnImageOpened(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => imageOpened.TrySetResult();
-
-		image.ImageOpened += OnImageOpened;
-
-		try
-		{
-			image.Source = source;
-
-			await imageOpened.Task.WaitAsync(TimeSpan.FromSeconds(3));
-		}
-		finally
-		{
-			image.ImageOpened -= OnImageOpened;
-		}
-	}
 
 	[Fact]
 	public async Task TintIsNotAppliedAgainWhenAnUnrelatedImagePropertyChanges()
@@ -515,28 +425,6 @@ public partial class IconTintColorBehaviorTests
 		});
 	}
 
-	Task AssertStreamLoadedImageIsTintedAsync(Image image) => InvokeOnMainThreadAsync(async () =>
-	{
-		var probe = new IconTintColorBehaviorProbe { TintColor = Colors.Blue };
-		var source = await LoadDiscFromAStreamAsync();
-		var wImage = new WImage { Width = 40, Height = 40, Source = source };
-
-		await wImage.AttachAndRun(async () =>
-		{
-			await WaitForLoadedAndMeasuredAsync(wImage);
-
-			var exception = Record.Exception(() => probe.AttachTo(image, wImage));
-
-			Assert.Null(exception);
-			await AssertEventually(() => IsNativeTinted(wImage, Colors.Blue) && HasLoadedMask(wImage), timeout: 3000, message: $"The image was not tinted with a mask of the icon: {DescribeNativeTint(wImage)}, mask loaded {HasLoadedMask(wImage)}");
-
-			probe.DetachFrom(image, wImage);
-
-			Assert.True(IsNativeUntinted(wImage), DescribeNativeTint(wImage));
-			Assert.Same(source, wImage.Source);
-		}, MauiContext);
-	});
-
 	// The private handlers have guards that MAUI never reaches: the behavior is the sender of its own PropertyChanged event and the view
 	// raises PropertyChanged with a name, and both unsubscribe when the behavior detaches. They are called directly to reach the guards.
 	[Fact]
@@ -635,6 +523,96 @@ public partial class IconTintColorBehaviorTests
 		});
 	}
 
+	static WImage? GetNativeImage(PlatformView platformView) => platformView switch
+	{
+		WImage image => image,
+		WButton button => button.Content switch
+		{
+			WImage buttonImage => buttonImage,
+			Microsoft.UI.Xaml.Controls.Panel panel => panel.Children.OfType<WImage>().FirstOrDefault(),
+			_ => null
+		},
+		_ => null
+	};
+
+	static SpriteVisual? GetTintVisual(PlatformView platformView) =>
+		GetNativeImage(platformView) is WImage image ? ElementCompositionPreview.GetElementChildVisual(image) as SpriteVisual : null;
+
+	// A new image source gives a new WinUI image source.
+	static object? GetNativeImageIdentity(PlatformView platformView) => GetNativeImage(platformView)?.Source;
+
+	static bool HasNativeImage(PlatformView platformView) => GetNativeImage(platformView)?.Source is not null;
+
+	// While tinted, the behavior replaces Image.Source with a blank WriteableBitmap and hides the image behind the tint visual.
+	static bool IsNativeTinted(PlatformView platformView, Color color) =>
+		GetTintVisual(platformView)?.Brush is CompositionMaskBrush { Source: CompositionColorBrush colorBrush }
+		&& colorBrush.Color == color.ToWindowsColor()
+		&& GetNativeImage(platformView)?.Source is WriteableBitmap;
+
+	static bool IsNativeUntinted(PlatformView platformView) =>
+		GetTintVisual(platformView) is null
+		&& GetNativeImage(platformView)?.Source is not WriteableBitmap;
+
+	static void ResetNativeTint(PlatformView platformView)
+	{
+		var image = GetNativeImage(platformView) ?? throw new InvalidOperationException($"{platformView.GetType()} has no image to reset.");
+		ElementCompositionPreview.SetElementChildVisual(image, null);
+	}
+
+	static string DescribeNativeTint(PlatformView platformView)
+	{
+		var image = GetNativeImage(platformView);
+		var visual = GetTintVisual(platformView);
+		var tint = visual?.Brush is CompositionMaskBrush { Source: CompositionColorBrush colorBrush } ? colorBrush.Color.ToString() : "none";
+
+		return $"{platformView.GetType().Name}: image source {image?.Source?.GetType().Name ?? "none"}, tint visual {(visual is null ? "none" : "present")}, tint color {tint}";
+	}
+
+	static CompositionColorBrush? GetTintColorBrush(PlatformView platformView) =>
+		GetTintVisual(platformView)?.Brush is CompositionMaskBrush { Source: CompositionColorBrush colorBrush } ? colorBrush : null;
+
+	// The tint shows the icon only once the mask brush has loaded the image of the icon: an empty mask shows nothing at all.
+	static bool HasLoadedMask(PlatformView platformView) =>
+		GetTintVisual(platformView)?.Brush is CompositionMaskBrush { Mask: CompositionSurfaceBrush { Surface: LoadedImageSurface surface } }
+		&& surface.NaturalSize is { Width: > 0, Height: > 0 };
+
+	// What MAUI's StreamImageSourceService (and FileImageSourceService for a rooted path) gives the WinUI Image: a BitmapImage loaded from a
+	// stream, which has no UriSource.
+	static async Task<BitmapImage> LoadDiscFromAStreamAsync()
+	{
+		var bitmap = new BitmapImage();
+		using var stream = new MemoryStream(DiscPngBytes);
+
+		await bitmap.SetSourceAsync(stream.AsRandomAccessStream());
+
+		Assert.Null(bitmap.UriSource);
+		return bitmap;
+	}
+
+	static Task WaitForLoadedAndMeasuredAsync(WImage image) =>
+		AssertEventually(() => image.IsLoaded && image.ActualWidth > 0 && image.ActualHeight > 0, timeout: 3000, message: $"The WinUI Image was never loaded and measured: IsLoaded {image.IsLoaded}, size {image.ActualWidth}x{image.ActualHeight}.");
+
+	// The handlers that were subscribed before (the behavior's) have run when this method returns.
+	static async Task SetSourceAndWaitUntilItOpensAsync(WImage image, WImageSource source)
+	{
+		var imageOpened = new TaskCompletionSource();
+
+		void OnImageOpened(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => imageOpened.TrySetResult();
+
+		image.ImageOpened += OnImageOpened;
+
+		try
+		{
+			image.Source = source;
+
+			await imageOpened.Task.WaitAsync(TimeSpan.FromSeconds(3));
+		}
+		finally
+		{
+			image.ImageOpened -= OnImageOpened;
+		}
+	}
+
 	static object? InvokePrivate(IconTintColorBehavior behavior, string methodName, params object?[] arguments)
 	{
 		var method = typeof(IconTintColorBehavior).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
@@ -642,4 +620,26 @@ public partial class IconTintColorBehaviorTests
 
 		return method.Invoke(behavior, arguments);
 	}
+
+	Task AssertStreamLoadedImageIsTintedAsync(Image image) => InvokeOnMainThreadAsync(async () =>
+	{
+		var probe = new IconTintColorBehaviorProbe { TintColor = Colors.Blue };
+		var source = await LoadDiscFromAStreamAsync();
+		var wImage = new WImage { Width = 40, Height = 40, Source = source };
+
+		await wImage.AttachAndRun(async () =>
+		{
+			await WaitForLoadedAndMeasuredAsync(wImage);
+
+			var exception = Record.Exception(() => probe.AttachTo(image, wImage));
+
+			Assert.Null(exception);
+			await AssertEventually(() => IsNativeTinted(wImage, Colors.Blue) && HasLoadedMask(wImage), timeout: 3000, message: $"The image was not tinted with a mask of the icon: {DescribeNativeTint(wImage)}, mask loaded {HasLoadedMask(wImage)}");
+
+			probe.DetachFrom(image, wImage);
+
+			Assert.True(IsNativeUntinted(wImage), DescribeNativeTint(wImage));
+			Assert.Same(source, wImage.Source);
+		}, MauiContext);
+	});
 }

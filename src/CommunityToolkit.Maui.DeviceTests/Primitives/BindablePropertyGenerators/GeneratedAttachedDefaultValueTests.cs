@@ -1,5 +1,11 @@
 namespace CommunityToolkit.Maui.DeviceTests;
 
+public enum AttachedDefaultSign
+{
+	Neg = -1,
+	Pos = 1
+}
+
 // A default such as (byte)1 used to be boxed as an int by the generated code. Reading the defaults at run time covers the packaged
 // generator's output in the trimmed app and under NativeAOT.
 [Category(TestCategory.BindablePropertyGenerators)]
@@ -27,12 +33,6 @@ public sealed class GeneratedAttachedDefaultValueTests : CommunityToolkitHandler
 		Assert.IsType<byte>(AttachedDefaultsHost.ScalarByteProperty.DefaultValue);
 		Assert.Equal((byte)1, AttachedDefaultsHost.GetScalarByte(host));
 	}
-}
-
-public enum AttachedDefaultSign
-{
-	Neg = -1,
-	Pos = 1
 }
 
 [AttachedBindableProperty<object[]>("Boxed", DefaultValue = new object[] { (byte)1, (short)2, 3.0, (sbyte)-5, 'c', 4.5f, 7L, 8u, AttachedDefaultSign.Pos })]

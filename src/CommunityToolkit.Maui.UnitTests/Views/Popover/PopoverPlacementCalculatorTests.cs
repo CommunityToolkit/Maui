@@ -12,6 +12,37 @@ public class PopoverPlacementCalculatorTests
 
 	static readonly PopoverPlacement[] placements = Enum.GetValues<PopoverPlacement>();
 
+	public static TheoryData<double, double, double, double, PopoverPlacement, bool, double, double> GetAnyGeometryCases()
+	{
+		var cases = new TheoryData<double, double, double, double, PopoverPlacement, bool, double, double>();
+		double[] anchorXs = [-100, 0, 150, 380, 500];
+		double[] anchorYs = [-100, 0, 230, 480, 650];
+		Size[] contentSizes = [new Size(30, 30), new Size(200, 100), new Size(450, 900)];
+		(double Length, double MinimumOffset)[] arrows = [(0, 0), (10, 20)];
+
+		foreach (var anchorX in anchorXs)
+		{
+			foreach (var anchorY in anchorYs)
+			{
+				foreach (var contentSize in contentSizes)
+				{
+					foreach (var placement in placements)
+					{
+						foreach (var isRightToLeft in new[] { false, true })
+						{
+							foreach (var (length, minimumOffset) in arrows)
+							{
+								cases.Add(anchorX, anchorY, contentSize.Width, contentSize.Height, placement, isRightToLeft, length, minimumOffset);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return cases;
+	}
+
 	[Fact]
 	public void CalculateUsableBoundsAboveTheKeyboard_GuideWithoutAFrame_KeepsTheUsableBounds()
 	{
@@ -585,37 +616,6 @@ public class PopoverPlacementCalculatorTests
 		}
 	}
 
-	public static TheoryData<double, double, double, double, PopoverPlacement, bool, double, double> GetAnyGeometryCases()
-	{
-		var cases = new TheoryData<double, double, double, double, PopoverPlacement, bool, double, double>();
-		double[] anchorXs = [-100, 0, 150, 380, 500];
-		double[] anchorYs = [-100, 0, 230, 480, 650];
-		Size[] contentSizes = [new Size(30, 30), new Size(200, 100), new Size(450, 900)];
-		(double Length, double MinimumOffset)[] arrows = [(0, 0), (10, 20)];
-
-		foreach (var anchorX in anchorXs)
-		{
-			foreach (var anchorY in anchorYs)
-			{
-				foreach (var contentSize in contentSizes)
-				{
-					foreach (var placement in placements)
-					{
-						foreach (var isRightToLeft in new[] { false, true })
-						{
-							foreach (var (length, minimumOffset) in arrows)
-							{
-								cases.Add(anchorX, anchorY, contentSize.Width, contentSize.Height, placement, isRightToLeft, length, minimumOffset);
-							}
-						}
-					}
-				}
-			}
-		}
-
-		return cases;
-	}
-
 	[Fact]
 	public void CalculateLayoutOnSide_SideBesideTheAnchor_UsesTheHeightMeasuredAtTheNarrowedWidth()
 	{
@@ -803,20 +803,6 @@ public class PopoverPlacementCalculatorTests
 		Assert.Equal([367d], measuredWidths);
 	}
 
-	// Text of 20 units a line, limited to the space it is measured in as .NET MAUI does
-	static Size MeasureWrappingText(double textLength, double padding, double width, double height)
-	{
-		var lines = Math.Ceiling(textLength / Math.Max(1, width - (2 * padding)));
-		return new Size(Math.Min(width, lines > 1 ? width : textLength + (2 * padding)), Math.Min(height, (lines * 20) + (2 * padding)));
-	}
-
-	// Android measures in whole pixels
-	static Size MeasureWrappingTextInWholePixels(double width, double height)
-	{
-		var size = MeasureWrappingText(4200, 16, width, height);
-		return new Size(Math.Ceiling(size.Width), size.Height);
-	}
-
 	[Theory]
 	[InlineData(300, 337, 200, 100, 370, 280, "Bottom", 100)]
 	[InlineData(300, 163, 200, 100, 370, 280, "Top", 100)]
@@ -877,8 +863,6 @@ public class PopoverPlacementCalculatorTests
 		// Assert
 		Assert.False(isPlacedBesideAnchor);
 	}
-
-	static Func<double, Size> MeasureContentThatNeverWraps(Size contentSize) => width => new Size(Math.Min(width, contentSize.Width), contentSize.Height);
 
 	[Fact]
 	public void CalculateLayout_AnchorThatFillsTheUsableBounds_CentersABodyWithoutAnArrowOverTheAnchor()
@@ -1028,6 +1012,22 @@ public class PopoverPlacementCalculatorTests
 		Assert.Equal(PopoverSide.Bottom, layout.Side);
 		Assert.Equal(30, layout.Bounds.Height, tolerance);
 	}
+
+	// Text of 20 units a line, limited to the space it is measured in as .NET MAUI does
+	static Size MeasureWrappingText(double textLength, double padding, double width, double height)
+	{
+		var lines = Math.Ceiling(textLength / Math.Max(1, width - (2 * padding)));
+		return new Size(Math.Min(width, lines > 1 ? width : textLength + (2 * padding)), Math.Min(height, (lines * 20) + (2 * padding)));
+	}
+
+	// Android measures in whole pixels
+	static Size MeasureWrappingTextInWholePixels(double width, double height)
+	{
+		var size = MeasureWrappingText(4200, 16, width, height);
+		return new Size(Math.Ceiling(size.Width), size.Height);
+	}
+
+	static Func<double, Size> MeasureContentThatNeverWraps(Size contentSize) => width => new Size(Math.Min(width, contentSize.Width), contentSize.Height);
 
 	static void AssertStaysInside(PopoverLayout layout, Rect usableBounds)
 	{

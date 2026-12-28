@@ -12,14 +12,40 @@ public class AttachedDiagnosticPropertiesTests
 {
 	const string hostHeader = "using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n";
 
-	static string CreateAttachedHost(string attributes, string declaration = "public partial class Host : View") =>
-		$"{hostHeader}{attributes}\n{declaration}\n{{\n}}\n";
+	const string hiddenEnum = "\ninternal enum Hidden\n{\n\tA\n}\n";
+
+	const string fileLocalSecret = "\nfile class Secret\n{\n}\n";
 
 	public static TheoryData<string, string> InvalidAccessibilityArgumentRows => new()
 	{
 		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", BindablePropertyAccessibility = AccessModifier.None)]"), "BindablePropertyAccessibility" },
 		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", GetterAccessibility = (AccessModifier)99)]"), "GetterAccessibility" },
 		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Count\", SetterAccessibility = (AccessModifier)42)]"), "SetterAccessibility" },
+	};
+
+	public static TheoryData<string, string, string, int> LessAccessibleTypeRows => new()
+	{
+		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + hiddenEnum, "GetterAccessibility,SetterAccessibility", "Internal", 0 },
+		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\", SetterAccessibility = AccessModifier.Internal)]") + hiddenEnum, "GetterAccessibility", "Internal", 0 },
+		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\", GetterAccessibility = AccessModifier.Internal)]") + hiddenEnum, "SetterAccessibility", "Internal", 0 },
+		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]", "public static partial class Host") + hiddenEnum, "GetterAccessibility,SetterAccessibility", "Internal", 0 },
+		{ CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Hidden>>(\"Values\")]") + hiddenEnum, "GetterAccessibility,SetterAccessibility", "Internal", 0 },
+		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + "\ninternal class Hidden\n{\n}\n", "GetterAccessibility,SetterAccessibility", "Internal", 0 },
+		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + "\ninternal partial class Hidden\n{\n}\n\ninternal partial class Hidden\n{\n}\n", "GetterAccessibility,SetterAccessibility", "Internal", -1 },
+	};
+
+	public static TheoryData<string, string, string?> FileLocalPropertyTypeRows => new()
+	{
+		{ "public host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]") + fileLocalSecret, "Public" },
+		{ "public static host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "public static partial class Effects") + fileLocalSecret, "Public" },
+		{ "type argument of the property type", CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Secret>>(\"Values\")]", "public static partial class Effects") + fileLocalSecret, "Public" },
+		{ "array element of the property type", CreateAttachedHost("[AttachedBindableProperty<Secret[]>(\"Values\")]") + fileLocalSecret, "Public" },
+		{ "only the setter is public", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal)]") + fileLocalSecret, "Public" },
+		{ "internal accessors", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]") + fileLocalSecret, null },
+		{ "no generated accessors", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None)]") + fileLocalSecret, null },
+		{ "internal host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "internal partial class Host : View") + fileLocalSecret, null },
+		{ "public host nested in an internal type", $"{hostHeader}internal partial class Outer\n{{\n\t[AttachedBindableProperty<Secret>(\"Value\")]\n\tpublic partial class Host : View\n\t{{\n\t}}\n}}\n" + fileLocalSecret, null },
+		{ "file-local type only in DefaultValue", CreateAttachedHost("[AttachedBindableProperty<object>(\"Value\", DefaultValue = Mode.On)]") + "\nfile enum Mode\n{\n\tOff,\n\tOn\n}\n", null },
 	};
 
 	[Theory]
@@ -32,19 +58,6 @@ public class AttachedDiagnosticPropertiesTests
 		Assert.NotNull(diagnostic.Properties);
 		Assert.Equal(expectedArgumentName, diagnostic.Properties[DiagnosticPropertyNames.ArgumentName]);
 	}
-
-	const string hiddenEnum = "\ninternal enum Hidden\n{\n\tA\n}\n";
-
-	public static TheoryData<string, string, string, int> LessAccessibleTypeRows => new()
-	{
-		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + hiddenEnum, "GetterAccessibility,SetterAccessibility", "Internal", 0 },
-		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\", SetterAccessibility = AccessModifier.Internal)]") + hiddenEnum, "GetterAccessibility", "Internal", 0 },
-		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\", GetterAccessibility = AccessModifier.Internal)]") + hiddenEnum, "SetterAccessibility", "Internal", 0 },
-		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]", "public static partial class Host") + hiddenEnum, "GetterAccessibility,SetterAccessibility", "Internal", 0 },
-		{ CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Hidden>>(\"Values\")]") + hiddenEnum, "GetterAccessibility,SetterAccessibility", "Internal", 0 },
-		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + "\ninternal class Hidden\n{\n}\n", "GetterAccessibility,SetterAccessibility", "Internal", 0 },
-		{ CreateAttachedHost("[AttachedBindableProperty<Hidden>(\"Value\")]") + "\ninternal partial class Hidden\n{\n}\n\ninternal partial class Hidden\n{\n}\n", "GetterAccessibility,SetterAccessibility", "Internal", -1 },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(LessAccessibleTypeRows))]
@@ -126,22 +139,6 @@ public class AttachedDiagnosticPropertiesTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id is "AD0001");
 	}
 
-	const string fileLocalSecret = "\nfile class Secret\n{\n}\n";
-
-	public static TheoryData<string, string, string?> FileLocalPropertyTypeRows => new()
-	{
-		{ "public host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]") + fileLocalSecret, "Public" },
-		{ "public static host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "public static partial class Effects") + fileLocalSecret, "Public" },
-		{ "type argument of the property type", CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<Secret>>(\"Values\")]", "public static partial class Effects") + fileLocalSecret, "Public" },
-		{ "array element of the property type", CreateAttachedHost("[AttachedBindableProperty<Secret[]>(\"Values\")]") + fileLocalSecret, "Public" },
-		{ "only the setter is public", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal)]") + fileLocalSecret, "Public" },
-		{ "internal accessors", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.Internal, SetterAccessibility = AccessModifier.Internal)]") + fileLocalSecret, null },
-		{ "no generated accessors", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\", GetterAccessibility = AccessModifier.None, SetterAccessibility = AccessModifier.None)]") + fileLocalSecret, null },
-		{ "internal host", CreateAttachedHost("[AttachedBindableProperty<Secret>(\"Value\")]", "internal partial class Host : View") + fileLocalSecret, null },
-		{ "public host nested in an internal type", $"{hostHeader}internal partial class Outer\n{{\n\t[AttachedBindableProperty<Secret>(\"Value\")]\n\tpublic partial class Host : View\n\t{{\n\t}}\n}}\n" + fileLocalSecret, null },
-		{ "file-local type only in DefaultValue", CreateAttachedHost("[AttachedBindableProperty<object>(\"Value\", DefaultValue = Mode.On)]") + "\nfile enum Mode\n{\n\tOff,\n\tOn\n}\n", null },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(FileLocalPropertyTypeRows))]
 	public void FileLocalTypeInAttachedProperty_AsksForAPublicTypeOnlyWhenAGeneratedAccessorIsWiderThanInternal(string cultureName, string name, string source, string? expectedSuggestedAccessModifier)
@@ -154,4 +151,7 @@ public class AttachedDiagnosticPropertiesTests
 		Assert.NotNull(diagnostic.Properties);
 		Assert.Equal(expectedSuggestedAccessModifier, diagnostic.Properties.GetValueOrDefault(DiagnosticPropertyNames.SuggestedAccessModifier));
 	}
+
+	static string CreateAttachedHost(string attributes, string declaration = "public partial class Host : View") =>
+		$"{hostHeader}{attributes}\n{declaration}\n{{\n}}\n";
 }

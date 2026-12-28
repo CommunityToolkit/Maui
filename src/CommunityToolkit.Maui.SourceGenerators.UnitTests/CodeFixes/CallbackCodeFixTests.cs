@@ -17,23 +17,15 @@ public class CallbackCodeFixTests
 	const string observableCollectionType = "System.Collections.ObjectModel.ObservableCollection<string>";
 	const string changedTitle = "Change 'OnTextChanged' to the signature of BindingPropertyChangedDelegate";
 
-	static string CreateRegularHost(string argument, string members = "", string propertyType = "string", string declaration = "public partial class Host : View", string followingTypes = "") =>
-		$"{HostHeader}{declaration}\n{{\n\t[BindableProperty({argument})]\n\tpublic partial {propertyType} Text {{ get; set; }}\n{members}}}\n{followingTypes}";
+	const string changedName = "PropertyChangedMethodName";
+	const string instanceChangedSignature = $"void OnTextChanged({changedParameters})";
+	const string colorProperty = "\tpublic Color Color { get; set; } = Colors.Red;\n";
+	const string captionProperty = "\tpublic string Caption { get; set; } = \"\";\n";
 
-	static string CreateHostWithMauiUsings(string argument, string members) =>
-		$"{HostHeader.Replace("namespace Shared;", "using Microsoft.Maui;\nusing Microsoft.Maui.Graphics;\n\nnamespace Shared;", StringComparison.Ordinal)}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n{members}}}\n";
-
-	static string CreateAttachedHost(string argument, string members = "", string followingTypes = "", string declaration = "public static partial class Host") =>
-		$"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {argument})]\n{declaration}\n{{\n{members}}}\n{followingTypes}";
-
-	// The generators write the developer's mistake into their output, such as a call to a callback that is not static, so the source has compiler errors that no markup can reach.
-	static Task VerifyCallbackFixAsync(string cultureName, string source, string fixedSource, string equivalenceKey, string? expectedTitle, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments = null) =>
-		VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, equivalenceKey, expectedTitle, otherDocuments: otherDocuments, hasGeneratedCodeErrors: true);
-
-	static Task VerifyCallbackNoFixAsync(string cultureName, string source, string? equivalenceKey = null) =>
-		VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, equivalenceKey: equivalenceKey, hasGeneratedCodeErrors: true);
-
-	static string MarkDiagnostic(string id, string argument) => $"{{|{id}:{argument}|}}";
+	public interface IContainingScope
+	{
+		static abstract FixAllScope Scope { get; }
+	}
 
 	public static TheoryData<string, string, string, string> GenerateMethodRows => new()
 	{
@@ -111,11 +103,6 @@ public class CallbackCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(GenerateMethodRows))]
-	public Task GenerateMethod_AddsAStaticMethodAndCallsItWithNameof(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", title);
-
 	public static TheoryData<string, string> GenerateMethodNoFixRows => new()
 	{
 		{ "dotted name", CreateRegularHost(MarkDiagnostic("MCTSG010", "CoerceValueMethodName = \"Missing.Coerce\""), followingTypes: "\npublic static class Missing\n{\n}\n") },
@@ -125,199 +112,6 @@ public class CallbackCodeFixTests
 		{ "constant, not a literal", CreateRegularHost(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = Names.Missing"), followingTypes: "\npublic static class Names\n{\n\tpublic const string Missing = \"Missing\";\n}\n") },
 		{ "type without braces", $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnCountChanged\"")})]\npublic static partial class Host;\n" },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(GenerateMethodNoFixRows))]
-	public Task GenerateMethod_OffersNoFix(string cultureName, string _, string source) =>
-		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG010:GenerateMethod");
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task GenerateMethod_FixAll_AddsEveryMethod(string cultureName)
-	{
-		var source = CreateRegularHost($"{MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnTextChangd\"")}, {MarkDiagnostic("MCTSG010", "PropertyChangingMethodName = \"OnTextChanging\"")}");
-		var fixedSource = CreateRegularHost(
-			"PropertyChangedMethodName = nameof(OnTextChangd), PropertyChangingMethodName = nameof(OnTextChanging)",
-			$"\n\tprivate static void OnTextChangd({changedParameters})\n\t{{\n\t}}\n\n\tprivate static void OnTextChanging({changedParameters})\n\t{{\n\t}}\n");
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", expectedTitle: null);
-	}
-
-	static string CreateHostWithTwoProperties(string firstArgument, string secondArgument, string members = "") =>
-		$"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({firstArgument})]\n\tpublic partial double FirstSize {{ get; set; }}\n\n\t[BindableProperty({secondArgument})]\n\tpublic partial double SecondSize {{ get; set; }}\n{members}}}\n";
-
-	static string CreatePartialHostPart(string declaration, string argument, string propertyName, string members = "") =>
-		$"{HostHeader}{declaration}\n{{\n\t[BindableProperty({argument})]\n\tpublic partial double {propertyName} {{ get; set; }}\n{members}}}\n";
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task GenerateMethod_FixAll_AddsOneMethodForPropertiesThatNameTheSameMethod(string cultureName)
-	{
-		var source = CreateHostWithTwoProperties(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""));
-		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
-		var fixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = \"OnSizeChanged\"", method);
-		var batchFixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = nameof(OnSizeChanged)", method);
-
-		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile("Test0.cs", batchFixedSource)]);
-		return VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", expectedTitle: null, batchFixedSource: batchFixedSource, hasGeneratedCodeErrors: true);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task GenerateMethod_FixAllInProject_AddsOneMethodToAPartialTypeSplitOverTwoDocuments(string cultureName)
-	{
-		const string firstPath = "/0/Test0.cs";
-		const string secondPath = "/0/Test1.cs";
-		const string declaration = "public partial class Host : View";
-		const string otherDeclaration = "public partial class Host";
-		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
-		var firstSource = CreatePartialHostPart(declaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "FirstSize");
-		var secondSource = CreatePartialHostPart(otherDeclaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "SecondSize");
-		var firstFixedSource = CreatePartialHostPart(declaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "FirstSize", method);
-		var secondUnfixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = \"OnSizeChanged\"", "SecondSize");
-		var secondBatchFixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "SecondSize");
-
-		var test = new BindablePropertyCodeFixTest<CallbackCodeFixProvider>(cultureName)
-		{
-			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
-			CompilerDiagnostics = CompilerDiagnostics.None,
-			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInDocumentCheck,
-		};
-		test.TestState.Sources.Add((firstPath, firstSource));
-		test.TestState.Sources.Add((secondPath, secondSource));
-		test.FixedState.Sources.Add((firstPath, firstFixedSource));
-		test.FixedState.Sources.Add((secondPath, secondUnfixedSource));
-		test.BatchFixedState.Sources.Add((firstPath, firstFixedSource));
-		test.BatchFixedState.Sources.Add((secondPath, secondBatchFixedSource));
-		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
-
-		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile(firstPath, firstFixedSource), new UserSourceFile(secondPath, secondBatchFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task GenerateMethod_FixAllInContainingMember_AddsTheMethodWithTheFixedProperty(string cultureName)
-	{
-		var source = CreateHostWithTwoProperties(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""));
-		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
-		var fixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = \"OnSizeChanged\"", method);
-		var containingMemberFixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = \"OnSizeChanged\"", "PropertyChangedMethodName = nameof(OnSizeChanged)", method);
-
-		var test = new BindablePropertyCodeFixTest<ContainingScopeCodeFixProvider<ContainingMemberScope>>(cultureName)
-		{
-			TestCode = source,
-			FixedCode = fixedSource,
-			BatchFixedCode = containingMemberFixedSource,
-			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
-			CompilerDiagnostics = CompilerDiagnostics.None,
-			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck,
-		};
-		test.FixedState.MarkupHandling = MarkupMode.Allow;
-		test.BatchFixedState.MarkupHandling = MarkupMode.Allow;
-		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
-		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile("Test0.cs", containingMemberFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public async Task GenerateMethod_FixAllInContainingType_AddsOneMethodToAPartialTypeSplitOverTwoDocuments(string cultureName)
-	{
-		const string firstPath = "/0/Test0.cs";
-		const string secondPath = "/0/Test1.cs";
-		const string declaration = "public partial class Host : View";
-		const string otherDeclaration = "public partial class Host";
-		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
-		var firstSource = CreatePartialHostPart(declaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "FirstSize");
-		var secondSource = CreatePartialHostPart(otherDeclaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "SecondSize");
-		var firstFixedSource = CreatePartialHostPart(declaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "FirstSize", method);
-		var secondUnfixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = \"OnSizeChanged\"", "SecondSize");
-		var secondBatchFixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "SecondSize");
-
-		var test = new BindablePropertyCodeFixTest<ContainingScopeCodeFixProvider<ContainingTypeScope>>(cultureName)
-		{
-			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
-			CompilerDiagnostics = CompilerDiagnostics.None,
-			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck,
-		};
-		test.TestState.Sources.Add((firstPath, firstSource));
-		test.TestState.Sources.Add((secondPath, secondSource));
-		test.FixedState.Sources.Add((firstPath, firstFixedSource));
-		test.FixedState.Sources.Add((secondPath, secondUnfixedSource));
-		test.BatchFixedState.Sources.Add((firstPath, firstFixedSource));
-		test.BatchFixedState.Sources.Add((secondPath, secondBatchFixedSource));
-		test.FixedState.MarkupHandling = MarkupMode.Allow;
-		test.BatchFixedState.MarkupHandling = MarkupMode.Allow;
-		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
-
-		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile(firstPath, firstFixedSource), new UserSourceFile(secondPath, secondBatchFixedSource)]);
-	}
-
-	public interface IContainingScope
-	{
-		static abstract FixAllScope Scope { get; }
-	}
-
-	public sealed class ContainingMemberScope : IContainingScope
-	{
-		public static FixAllScope Scope => FixAllScope.ContainingMember;
-	}
-
-	public sealed class ContainingTypeScope : IContainingScope
-	{
-		public static FixAllScope Scope => FixAllScope.ContainingType;
-	}
-
-	// The test harness only runs the document, project and solution scopes, so this provider asks the real one to fix a containing member or type.
-	public sealed class ContainingScopeCodeFixProvider<TScope> : CodeFixProvider where TScope : IContainingScope
-	{
-		readonly CallbackCodeFixProvider inner = new();
-
-		public override ImmutableArray<string> FixableDiagnosticIds => inner.FixableDiagnosticIds;
-
-		public override Task RegisterCodeFixesAsync(CodeFixContext context) => inner.RegisterCodeFixesAsync(context);
-
-		public override FixAllProvider GetFixAllProvider() => new ContainingScopeFixAllProvider(inner, TScope.Scope);
-	}
-
-	sealed class ContainingScopeFixAllProvider(CallbackCodeFixProvider inner, FixAllScope scope) : FixAllProvider
-	{
-		public override async Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
-		{
-			var document = fixAllContext.Document ?? throw new InvalidOperationException("The harness fixes one document at a time.");
-			var documentDiagnostics = await fixAllContext.GetDocumentDiagnosticsAsync(document).ConfigureAwait(false);
-			var lastDiagnostic = documentDiagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).Last();
-			var scopeContext = new FixAllContext(document, lastDiagnostic.Location.SourceSpan, inner, scope, fixAllContext.CodeActionEquivalenceKey, fixAllContext.DiagnosticIds, new ForwardingDiagnosticProvider(fixAllContext), fixAllContext.CancellationToken);
-			return await inner.GetFixAllProvider()!.GetFixAsync(scopeContext).ConfigureAwait(false);
-		}
-	}
-
-	sealed class ForwardingDiagnosticProvider(FixAllContext original) : FixAllContext.DiagnosticProvider
-	{
-		static async Task<IEnumerable<Diagnostic>> ToEnumerableAsync(Task<ImmutableArray<Diagnostic>> diagnosticsTask) => await diagnosticsTask.ConfigureAwait(false);
-
-		public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) => ToEnumerableAsync(original.GetAllDiagnosticsAsync(project));
-
-		public override Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken) => ToEnumerableAsync(original.GetDocumentDiagnosticsAsync(document));
-
-		public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken) => ToEnumerableAsync(original.GetProjectDiagnosticsAsync(project));
-	}
-
-	static string CreateMarkedArgument(string id, string name, string value) => MarkDiagnostic(id, $"{name} = {value}");
-
-	const string changedName = "PropertyChangedMethodName";
-	const string instanceChangedSignature = $"void OnTextChanged({changedParameters})";
-	const string colorProperty = "\tpublic Color Color { get; set; } = Colors.Red;\n";
-	const string captionProperty = "\tpublic string Caption { get; set; } = \"\";\n";
 
 	public static TheoryData<string, string, string, string> MakeStaticRows => new()
 	{
@@ -394,11 +188,6 @@ public class CallbackCodeFixTests
 			"Make 'OnTextChanged' static"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(MakeStaticRows))]
-	public Task MakeStatic_AddsTheStaticModifier(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStatic", title);
 
 	public static TheoryData<string, string, string, string> MakeStaticAndUseBindableRows => new()
 	{
@@ -512,49 +301,6 @@ public class CallbackCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(MakeStaticAndUseBindableRows))]
-	public Task MakeStaticAndUseBindable_ReadsTheInstanceFromTheBindableParameter(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStaticAndUseBindable", title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task MakeStatic_EditsTheDocumentThatDeclaresTheCallback(string cultureName)
-	{
-		var source = CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), declaration: "public partial class Host : BaseView");
-		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged)", declaration: "public partial class Host : BaseView");
-		var baseSource = $"{HostHeader}public class BaseView : View\n{{\n\tprotected {instanceChangedSignature} {{ }}\n}}\n";
-		var baseFixedSource = $"{HostHeader}public class BaseView : View\n{{\n\tprotected static {instanceChangedSignature} {{ }}\n}}\n";
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStatic", "Make 'OnTextChanged' static", otherDocuments: [("Base.cs", baseSource, baseFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task MakeStatic_FixAll_FixesEveryCallback(string cultureName)
-	{
-		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)")}, {CreateMarkedArgument("MCTSG011", "PropertyChangingMethodName", "nameof(OnTextChanging)")}", $"\n\t{instanceChangedSignature} {{ }}\n\n\tvoid OnTextChanging({changedParameters}) {{ }}\n");
-		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged), PropertyChangingMethodName = nameof(OnTextChanging)", $"\n\tstatic {instanceChangedSignature} {{ }}\n\n\tstatic void OnTextChanging({changedParameters}) {{ }}\n");
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStatic", expectedTitle: null);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task MakeStaticAndUseBindable_FixAll_FixesEveryCallback(string cultureName)
-	{
-		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)")}, {CreateMarkedArgument("MCTSG011", "PropertyChangingMethodName", "nameof(OnTextChanging)")}", $"\n{captionProperty}\n\t{instanceChangedSignature} => Caption = (string)newValue;\n\n\tvoid OnTextChanging({changedParameters}) => Caption = (string)oldValue;\n");
-		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged), PropertyChangingMethodName = nameof(OnTextChanging)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Caption = (string)newValue;\n\t}}\n\n\tstatic void OnTextChanging({changedParameters})\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Caption = (string)oldValue;\n\t}}\n");
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStaticAndUseBindable", expectedTitle: null);
-	}
-
 	public static TheoryData<string, string> MakeStaticNoFixRows => new()
 	{
 		{ "base is used", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tbase.OnBindingContextChanged();\n\t}}\n") },
@@ -569,21 +315,11 @@ public class CallbackCodeFixTests
 		{ "#if around the expression of an expression body that uses the instance", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} =>\n#if ANDROID\n\t\tCaption = \"android\";\n#else\n\t\tCaption = (string)newValue;\n#endif\n") },
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(MakeStaticNoFixRows))]
-	public Task MakeStatic_OffersNoFix(string cultureName, string _, string source) =>
-		VerifyCallbackNoFixAsync(cultureName, source);
-
 	public static TheoryData<string, string> MakeStaticAndUseBindableNoFixRows => new()
 	{
 		{ "block body that uses no instance", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n\t{instanceChangedSignature}\n\t{{\n\t\tSystem.Console.WriteLine(newValue);\n\t}}\n") },
 		{ "instance member used only inside nameof", CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), $"\n{captionProperty}\n\t{instanceChangedSignature} => System.Console.WriteLine(nameof(Caption));\n") },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(MakeStaticAndUseBindableNoFixRows))]
-	public Task MakeStaticAndUseBindable_OffersNoFixWhenTheBodyUsesNoInstance(string cultureName, string _, string source) =>
-		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG011:MakeStaticAndUseBindable");
 
 	public static TheoryData<string, string, string, string> UseDelegateSignatureRows => new()
 	{
@@ -931,23 +667,6 @@ public class CallbackCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(UseDelegateSignatureRows))]
-	public Task UseDelegateSignature_ChangesTheSignatureAndReadsEachValueIntoATypedLocal(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG012:UseDelegateSignature", title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task UseDelegateSignature_FixAll_FixesEveryCallback(string cultureName)
-	{
-		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)")}, {CreateMarkedArgument("MCTSG012", "PropertyChangingMethodName", "nameof(OnTextChanging)")}", "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tstatic void OnTextChanging(object oldValue, object newValue) { }\n");
-		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged), PropertyChangingMethodName = nameof(OnTextChanging)", $"\n\tstatic void OnTextChanged({changedParameters}) {{ }}\n\n\tstatic void OnTextChanging({changedParameters}) {{ }}\n");
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG012:UseDelegateSignature", expectedTitle: null);
-	}
-
 	public static TheoryData<string, string> UseDelegateSignatureNoFixRows => new()
 	{
 		{ "void instead of bool", CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), $"\n\tstatic void IsValid({valueParameters}) {{ }}\n") },
@@ -980,11 +699,6 @@ public class CallbackCodeFixTests
 		{ "#if around the expression of an expression body", CreateRegularHost(CreateMarkedArgument("MCTSG012", "ValidateValueMethodName", "nameof(IsValid)"), "\n\tstatic bool IsValid(BindableObject bindable, string value) =>\n#if ANDROID\n\t\tvalue.Length > 1;\n#else\n\t\tvalue.Length > 0;\n#endif\n") },
 		{ "attribute that names a renamed parameter with a string", CreateRegularHost(CreateMarkedArgument("MCTSG012", "CoerceValueMethodName", "nameof(Coerce)"), "\n\t[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"value\")]\n\tstatic string? Coerce(BindableObject bindable, string? value) => value;\n") },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(UseDelegateSignatureNoFixRows))]
-	public Task UseDelegateSignature_OffersNoFix(string cultureName, string _, string source) =>
-		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG012:UseDelegateSignature");
 
 	public static TheoryData<string, string, string, string> AddImplementationRows => new()
 	{
@@ -1026,80 +740,10 @@ public class CallbackCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(AddImplementationRows))]
-	public Task AddImplementation_ImplementsThePartialMethod(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddImplementation_FixAll_ImplementsEveryMethod(string cultureName)
-	{
-		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG025", changedName, "nameof(OnChanged)")}, {CreateMarkedArgument("MCTSG025", "PropertyChangingMethodName", "nameof(OnChanging)")}", $"\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanging({changedParameters});\n");
-		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnChanged), PropertyChangingMethodName = nameof(OnChanging)", $"\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\tstatic partial void OnChanging({changedParameters});\n\n\tstatic partial void OnChanging({changedParameters})\n\t{{\n\t}}\n");
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", expectedTitle: null);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddImplementation_QualifiedNameofNamingAPartialMethodOfTheOuterType_ImplementsItInTheOuterType(string cultureName)
-	{
-		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
-		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({changedName} = nameof(Outer.OnChanged))]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddImplementation_QualifiedNameofNamingAPartialMethodOfTheHost_ImplementsItInTheHost(string cultureName)
-	{
-		var source = $"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Host.OnChanged)")})]\n\tpublic partial string Text {{ get; set; }}\n\n\tstatic partial void OnChanged({changedParameters});\n}}\n";
-		var fixedSource = $"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({changedName} = nameof(Host.OnChanged))]\n\tpublic partial string Text {{ get; set; }}\n\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n}}\n";
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddImplementation_QualifiedNameofOfAnAttachedPropertyNamingAPartialMethodOfTheOuterType_ImplementsItInTheOuterType(string cultureName)
-	{
-		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\t[AttachedBindableProperty<int>(\"Count\", {CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\tpublic static partial class Host\n\t{{\n\t}}\n}}\n";
-		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\t[AttachedBindableProperty<int>(\"Count\", {changedName} = nameof(Outer.OnChanged))]\n\tpublic static partial class Host\n\t{{\n\t}}\n}}\n";
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddImplementation_QualifiedNameofOfAnAttachedPropertyNamingAPartialMethodOfTheHost_ImplementsItInTheHost(string cultureName)
-	{
-		var source = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {CreateMarkedArgument("MCTSG025", changedName, "nameof(Host.OnChanged)")})]\npublic static partial class Host\n{{\n\tstatic partial void OnChanged({changedParameters});\n}}\n";
-		var fixedSource = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {changedName} = nameof(Host.OnChanged))]\npublic static partial class Host\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n}}\n";
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
-	}
-
 	public static TheoryData<string, string> AddImplementationNoFixRows => new()
 	{
 		{ "conditional method", CreateRegularHost(CreateMarkedArgument("MCTSG025", changedName, "nameof(OnChanged)"), $"\n\t[System.Diagnostics.Conditional(\"DEBUG\")]\n\tstatic void OnChanged({changedParameters}) {{ }}\n") },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(AddImplementationNoFixRows))]
-	public Task AddImplementation_OffersNoFix(string cultureName, string _, string source) =>
-		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG025:AddImplementation");
 
 	public static TheoryData<string, string, string, string> MakeInternalRows => new()
 	{
@@ -1171,27 +815,6 @@ public class CallbackCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(MakeInternalRows))]
-	public Task MakeInternal_MakesTheCallbackInternal(string cultureName, string _, string source, string fixedSource, string title) =>
-		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG039:MakeInternal", title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task MakeInternal_FixAll_FixesEveryCallbackInEveryDocument(string cultureName)
-	{
-		var source = CreateRegularHost(CreateMarkedArgument("MCTSG039", changedName, "\"Helpers.OnChanged\""));
-		var fixedSource = CreateRegularHost($"{changedName} = \"Helpers.OnChanged\"");
-		var helpersSource = $"{HostHeader}public static class Helpers\n{{\n\tstatic void OnChanged({changedParameters}) {{ }}\n}}\n";
-		var helpersFixedSource = $"{HostHeader}public static class Helpers\n{{\n\tinternal static void OnChanged({changedParameters}) {{ }}\n}}\n";
-		var otherSource = CreateAttachedHost(CreateMarkedArgument("MCTSG039", "CoerceValueMethodName", "\"Others.Coerce\""), declaration: "public static partial class Other").Replace("\"Count\"", "\"Level\"", StringComparison.Ordinal) + $"\npublic static class Others\n{{\n\tstatic object Coerce({valueParameters}) => value;\n}}\n";
-		var otherFixedSource = CreateAttachedHost("CoerceValueMethodName = \"Others.Coerce\"", declaration: "public static partial class Other").Replace("\"Count\"", "\"Level\"", StringComparison.Ordinal) + $"\npublic static class Others\n{{\n\tinternal static object Coerce({valueParameters}) => value;\n}}\n";
-
-		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG039:MakeInternal", expectedTitle: null, otherDocuments: [("Helpers.cs", helpersSource, helpersFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
-	}
-
 	public static TheoryData<string, string> MakeInternalNoFixRows => new()
 	{
 		{ "callback of a type from another assembly", CreateRegularHost(CreateMarkedArgument("MCTSG039", "ValidateValueMethodName", "\"System.Delegate.CombineImpl\"")) },
@@ -1199,17 +822,6 @@ public class CallbackCodeFixTests
 		{ "delegate field that shares its declaration with another field", CreateRegularHost(CreateMarkedArgument("MCTSG039", changedName, "\"first\""), declaration: "public partial class Host : BaseView", followingTypes: "\npublic class BaseView : View\n{\n\tprivate static readonly BindableProperty.BindingPropertyChangedDelegate first = (bindable, oldValue, newValue) => { }, second = (bindable, oldValue, newValue) => { };\n}\n") },
 		{ "signature does not convert", CreateRegularHost(CreateMarkedArgument("MCTSG039", changedName, "\"Helpers.OnChanged\""), followingTypes: "\npublic static class Helpers\n{\n\tstatic void OnChanged(string text) { }\n}\n") },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(MakeInternalNoFixRows))]
-	public Task MakeInternal_OffersNoFix(string cultureName, string _, string source) =>
-		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG039:MakeInternal");
-
-	static string CreateIdeRegularHost(string argument, string callback) =>
-		$"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n\n{callback}}}\n";
-
-	static string CreateIdeAttachedHost(string callback) =>
-		$"{HostHeader}[AttachedBindableProperty<int>(\"Count\", PropertyChangedMethodName = \"OnCountChanged\")]\npublic static partial class Host\n{{\n{callback}}}\n";
 
 	public static TheoryData<string, string, string, string> IdeUseDelegateSignatureRows => new()
 	{
@@ -1238,25 +850,6 @@ public class CallbackCodeFixTests
 			"Change 'OnCountChanged' to the signature of BindingPropertyChangedDelegate"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(IdeUseDelegateSignatureRows))]
-	public async Task UseDelegateSignature_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string expectedTitle)
-	{
-		Assert.NotEmpty(name);
-		await IdeCodeFixTestHelper.VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, "MCTSG012", "MCTSG012:UseDelegateSignature", expectedTitle: expectedTitle);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task UseDelegateSignature_InAnIdeCompilationWithGeneratorOutput_WhenUserCodeCallsTheCallback_OffersNoFix(string cultureName)
-	{
-		var source = CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tvoid Call() => OnTextChanged(this, \"a\", \"b\");\n");
-
-		return IdeCodeFixTestHelper.VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, "MCTSG012", "MCTSG012:UseDelegateSignature");
-	}
 
 	public static TheoryData<string, string, string, string, string, string> IdeInstanceCallbackRows => new()
 	{
@@ -1287,6 +880,336 @@ public class CallbackCodeFixTests
 	};
 
 	[Theory]
+	[CultureMemberData(nameof(GenerateMethodRows))]
+	public Task GenerateMethod_AddsAStaticMethodAndCallsItWithNameof(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", title);
+
+	[Theory]
+	[CultureMemberData(nameof(GenerateMethodNoFixRows))]
+	public Task GenerateMethod_OffersNoFix(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG010:GenerateMethod");
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task GenerateMethod_FixAll_AddsEveryMethod(string cultureName)
+	{
+		var source = CreateRegularHost($"{MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnTextChangd\"")}, {MarkDiagnostic("MCTSG010", "PropertyChangingMethodName = \"OnTextChanging\"")}");
+		var fixedSource = CreateRegularHost(
+			"PropertyChangedMethodName = nameof(OnTextChangd), PropertyChangingMethodName = nameof(OnTextChanging)",
+			$"\n\tprivate static void OnTextChangd({changedParameters})\n\t{{\n\t}}\n\n\tprivate static void OnTextChanging({changedParameters})\n\t{{\n\t}}\n");
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task GenerateMethod_FixAll_AddsOneMethodForPropertiesThatNameTheSameMethod(string cultureName)
+	{
+		var source = CreateHostWithTwoProperties(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""));
+		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
+		var fixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = \"OnSizeChanged\"", method);
+		var batchFixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = nameof(OnSizeChanged)", method);
+
+		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile("Test0.cs", batchFixedSource)]);
+		return VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, "MCTSG010:GenerateMethod", expectedTitle: null, batchFixedSource: batchFixedSource, hasGeneratedCodeErrors: true);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task GenerateMethod_FixAllInProject_AddsOneMethodToAPartialTypeSplitOverTwoDocuments(string cultureName)
+	{
+		const string firstPath = "/0/Test0.cs";
+		const string secondPath = "/0/Test1.cs";
+		const string declaration = "public partial class Host : View";
+		const string otherDeclaration = "public partial class Host";
+		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
+		var firstSource = CreatePartialHostPart(declaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "FirstSize");
+		var secondSource = CreatePartialHostPart(otherDeclaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "SecondSize");
+		var firstFixedSource = CreatePartialHostPart(declaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "FirstSize", method);
+		var secondUnfixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = \"OnSizeChanged\"", "SecondSize");
+		var secondBatchFixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "SecondSize");
+
+		var test = new BindablePropertyCodeFixTest<CallbackCodeFixProvider>(cultureName)
+		{
+			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
+			CompilerDiagnostics = CompilerDiagnostics.None,
+			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInDocumentCheck,
+		};
+		test.TestState.Sources.Add((firstPath, firstSource));
+		test.TestState.Sources.Add((secondPath, secondSource));
+		test.FixedState.Sources.Add((firstPath, firstFixedSource));
+		test.FixedState.Sources.Add((secondPath, secondUnfixedSource));
+		test.BatchFixedState.Sources.Add((firstPath, firstFixedSource));
+		test.BatchFixedState.Sources.Add((secondPath, secondBatchFixedSource));
+		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
+
+		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile(firstPath, firstFixedSource), new UserSourceFile(secondPath, secondBatchFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task GenerateMethod_FixAllInContainingMember_AddsTheMethodWithTheFixedProperty(string cultureName)
+	{
+		var source = CreateHostWithTwoProperties(MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""));
+		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
+		var fixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = nameof(OnSizeChanged)", "PropertyChangedMethodName = \"OnSizeChanged\"", method);
+		var containingMemberFixedSource = CreateHostWithTwoProperties("PropertyChangedMethodName = \"OnSizeChanged\"", "PropertyChangedMethodName = nameof(OnSizeChanged)", method);
+
+		var test = new BindablePropertyCodeFixTest<ContainingScopeCodeFixProvider<ContainingMemberScope>>(cultureName)
+		{
+			TestCode = source,
+			FixedCode = fixedSource,
+			BatchFixedCode = containingMemberFixedSource,
+			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
+			CompilerDiagnostics = CompilerDiagnostics.None,
+			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck,
+		};
+		test.FixedState.MarkupHandling = MarkupMode.Allow;
+		test.BatchFixedState.MarkupHandling = MarkupMode.Allow;
+		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
+		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile("Test0.cs", containingMemberFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public async Task GenerateMethod_FixAllInContainingType_AddsOneMethodToAPartialTypeSplitOverTwoDocuments(string cultureName)
+	{
+		const string firstPath = "/0/Test0.cs";
+		const string secondPath = "/0/Test1.cs";
+		const string declaration = "public partial class Host : View";
+		const string otherDeclaration = "public partial class Host";
+		var method = $"\n\tprivate static void OnSizeChanged({changedParameters})\n\t{{\n\t}}\n";
+		var firstSource = CreatePartialHostPart(declaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "FirstSize");
+		var secondSource = CreatePartialHostPart(otherDeclaration, MarkDiagnostic("MCTSG010", "PropertyChangedMethodName = \"OnSizeChanged\""), "SecondSize");
+		var firstFixedSource = CreatePartialHostPart(declaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "FirstSize", method);
+		var secondUnfixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = \"OnSizeChanged\"", "SecondSize");
+		var secondBatchFixedSource = CreatePartialHostPart(otherDeclaration, "PropertyChangedMethodName = nameof(OnSizeChanged)", "SecondSize");
+
+		var test = new BindablePropertyCodeFixTest<ContainingScopeCodeFixProvider<ContainingTypeScope>>(cultureName)
+		{
+			CodeActionEquivalenceKey = "MCTSG010:GenerateMethod",
+			CompilerDiagnostics = CompilerDiagnostics.None,
+			CodeFixTestBehaviors = CodeFixTestBehaviors.SkipFixAllInProjectCheck | CodeFixTestBehaviors.SkipFixAllInSolutionCheck,
+		};
+		test.TestState.Sources.Add((firstPath, firstSource));
+		test.TestState.Sources.Add((secondPath, secondSource));
+		test.FixedState.Sources.Add((firstPath, firstFixedSource));
+		test.FixedState.Sources.Add((secondPath, secondUnfixedSource));
+		test.BatchFixedState.Sources.Add((firstPath, firstFixedSource));
+		test.BatchFixedState.Sources.Add((secondPath, secondBatchFixedSource));
+		test.FixedState.MarkupHandling = MarkupMode.Allow;
+		test.BatchFixedState.MarkupHandling = MarkupMode.Allow;
+		await test.RunInCultureAsync(TestContext.Current.CancellationToken);
+
+		AssertSourcesBuildCleanly(cultureName, [new UserSourceFile(firstPath, firstFixedSource), new UserSourceFile(secondPath, secondBatchFixedSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(MakeStaticRows))]
+	public Task MakeStatic_AddsTheStaticModifier(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStatic", title);
+
+	[Theory]
+	[CultureMemberData(nameof(MakeStaticAndUseBindableRows))]
+	public Task MakeStaticAndUseBindable_ReadsTheInstanceFromTheBindableParameter(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStaticAndUseBindable", title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task MakeStatic_EditsTheDocumentThatDeclaresTheCallback(string cultureName)
+	{
+		var source = CreateRegularHost(CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)"), declaration: "public partial class Host : BaseView");
+		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged)", declaration: "public partial class Host : BaseView");
+		var baseSource = $"{HostHeader}public class BaseView : View\n{{\n\tprotected {instanceChangedSignature} {{ }}\n}}\n";
+		var baseFixedSource = $"{HostHeader}public class BaseView : View\n{{\n\tprotected static {instanceChangedSignature} {{ }}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStatic", "Make 'OnTextChanged' static", otherDocuments: [("Base.cs", baseSource, baseFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task MakeStatic_FixAll_FixesEveryCallback(string cultureName)
+	{
+		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)")}, {CreateMarkedArgument("MCTSG011", "PropertyChangingMethodName", "nameof(OnTextChanging)")}", $"\n\t{instanceChangedSignature} {{ }}\n\n\tvoid OnTextChanging({changedParameters}) {{ }}\n");
+		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged), PropertyChangingMethodName = nameof(OnTextChanging)", $"\n\tstatic {instanceChangedSignature} {{ }}\n\n\tstatic void OnTextChanging({changedParameters}) {{ }}\n");
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStatic", expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task MakeStaticAndUseBindable_FixAll_FixesEveryCallback(string cultureName)
+	{
+		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG011", changedName, "nameof(OnTextChanged)")}, {CreateMarkedArgument("MCTSG011", "PropertyChangingMethodName", "nameof(OnTextChanging)")}", $"\n{captionProperty}\n\t{instanceChangedSignature} => Caption = (string)newValue;\n\n\tvoid OnTextChanging({changedParameters}) => Caption = (string)oldValue;\n");
+		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged), PropertyChangingMethodName = nameof(OnTextChanging)", $"\n{captionProperty}\n\tstatic {instanceChangedSignature}\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Caption = (string)newValue;\n\t}}\n\n\tstatic void OnTextChanging({changedParameters})\n\t{{\n\t\tvar host = (Host)bindable;\n\t\thost.Caption = (string)oldValue;\n\t}}\n");
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG011:MakeStaticAndUseBindable", expectedTitle: null);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(MakeStaticNoFixRows))]
+	public Task MakeStatic_OffersNoFix(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source);
+
+	[Theory]
+	[CultureMemberData(nameof(MakeStaticAndUseBindableNoFixRows))]
+	public Task MakeStaticAndUseBindable_OffersNoFixWhenTheBodyUsesNoInstance(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG011:MakeStaticAndUseBindable");
+
+	[Theory]
+	[CultureMemberData(nameof(UseDelegateSignatureRows))]
+	public Task UseDelegateSignature_ChangesTheSignatureAndReadsEachValueIntoATypedLocal(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG012:UseDelegateSignature", title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UseDelegateSignature_FixAll_FixesEveryCallback(string cultureName)
+	{
+		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG012", changedName, "nameof(OnTextChanged)")}, {CreateMarkedArgument("MCTSG012", "PropertyChangingMethodName", "nameof(OnTextChanging)")}", "\n\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tstatic void OnTextChanging(object oldValue, object newValue) { }\n");
+		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnTextChanged), PropertyChangingMethodName = nameof(OnTextChanging)", $"\n\tstatic void OnTextChanged({changedParameters}) {{ }}\n\n\tstatic void OnTextChanging({changedParameters}) {{ }}\n");
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG012:UseDelegateSignature", expectedTitle: null);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(UseDelegateSignatureNoFixRows))]
+	public Task UseDelegateSignature_OffersNoFix(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG012:UseDelegateSignature");
+
+	[Theory]
+	[CultureMemberData(nameof(AddImplementationRows))]
+	public Task AddImplementation_ImplementsThePartialMethod(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_FixAll_ImplementsEveryMethod(string cultureName)
+	{
+		var source = CreateRegularHost($"{CreateMarkedArgument("MCTSG025", changedName, "nameof(OnChanged)")}, {CreateMarkedArgument("MCTSG025", "PropertyChangingMethodName", "nameof(OnChanging)")}", $"\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanging({changedParameters});\n");
+		var fixedSource = CreateRegularHost($"{changedName} = nameof(OnChanged), PropertyChangingMethodName = nameof(OnChanging)", $"\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\tstatic partial void OnChanging({changedParameters});\n\n\tstatic partial void OnChanging({changedParameters})\n\t{{\n\t}}\n");
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofNamingAPartialMethodOfTheOuterType_ImplementsItInTheOuterType(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\tpublic partial class Host : View\n\t{{\n\t\t[BindableProperty({changedName} = nameof(Outer.OnChanged))]\n\t\tpublic partial string Text {{ get; set; }}\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofNamingAPartialMethodOfTheHost_ImplementsItInTheHost(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({CreateMarkedArgument("MCTSG025", changedName, "nameof(Host.OnChanged)")})]\n\tpublic partial string Text {{ get; set; }}\n\n\tstatic partial void OnChanged({changedParameters});\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({changedName} = nameof(Host.OnChanged))]\n\tpublic partial string Text {{ get; set; }}\n\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofOfAnAttachedPropertyNamingAPartialMethodOfTheOuterType_ImplementsItInTheOuterType(string cultureName)
+	{
+		var source = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\t[AttachedBindableProperty<int>(\"Count\", {CreateMarkedArgument("MCTSG025", changedName, "nameof(Outer.OnChanged)")})]\n\tpublic static partial class Host\n\t{{\n\t}}\n}}\n";
+		var fixedSource = $"{HostHeader}public partial class Outer\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n\n\t[AttachedBindableProperty<int>(\"Count\", {changedName} = nameof(Outer.OnChanged))]\n\tpublic static partial class Host\n\t{{\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddImplementation_QualifiedNameofOfAnAttachedPropertyNamingAPartialMethodOfTheHost_ImplementsItInTheHost(string cultureName)
+	{
+		var source = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {CreateMarkedArgument("MCTSG025", changedName, "nameof(Host.OnChanged)")})]\npublic static partial class Host\n{{\n\tstatic partial void OnChanged({changedParameters});\n}}\n";
+		var fixedSource = $"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {changedName} = nameof(Host.OnChanged))]\npublic static partial class Host\n{{\n\tstatic partial void OnChanged({changedParameters});\n\n\tstatic partial void OnChanged({changedParameters})\n\t{{\n\t}}\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG025:AddImplementation", "Implement 'OnChanged'");
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(AddImplementationNoFixRows))]
+	public Task AddImplementation_OffersNoFix(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG025:AddImplementation");
+
+	[Theory]
+	[CultureMemberData(nameof(MakeInternalRows))]
+	public Task MakeInternal_MakesTheCallbackInternal(string cultureName, string _, string source, string fixedSource, string title) =>
+		VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG039:MakeInternal", title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task MakeInternal_FixAll_FixesEveryCallbackInEveryDocument(string cultureName)
+	{
+		var source = CreateRegularHost(CreateMarkedArgument("MCTSG039", changedName, "\"Helpers.OnChanged\""));
+		var fixedSource = CreateRegularHost($"{changedName} = \"Helpers.OnChanged\"");
+		var helpersSource = $"{HostHeader}public static class Helpers\n{{\n\tstatic void OnChanged({changedParameters}) {{ }}\n}}\n";
+		var helpersFixedSource = $"{HostHeader}public static class Helpers\n{{\n\tinternal static void OnChanged({changedParameters}) {{ }}\n}}\n";
+		var otherSource = CreateAttachedHost(CreateMarkedArgument("MCTSG039", "CoerceValueMethodName", "\"Others.Coerce\""), declaration: "public static partial class Other").Replace("\"Count\"", "\"Level\"", StringComparison.Ordinal) + $"\npublic static class Others\n{{\n\tstatic object Coerce({valueParameters}) => value;\n}}\n";
+		var otherFixedSource = CreateAttachedHost("CoerceValueMethodName = \"Others.Coerce\"", declaration: "public static partial class Other").Replace("\"Count\"", "\"Level\"", StringComparison.Ordinal) + $"\npublic static class Others\n{{\n\tinternal static object Coerce({valueParameters}) => value;\n}}\n";
+
+		return VerifyCallbackFixAsync(cultureName, source, fixedSource, "MCTSG039:MakeInternal", expectedTitle: null, otherDocuments: [("Helpers.cs", helpersSource, helpersFixedSource), ("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(MakeInternalNoFixRows))]
+	public Task MakeInternal_OffersNoFix(string cultureName, string _, string source) =>
+		VerifyCallbackNoFixAsync(cultureName, source, equivalenceKey: "MCTSG039:MakeInternal");
+
+	[Theory]
+	[CultureMemberData(nameof(IdeUseDelegateSignatureRows))]
+	public async Task UseDelegateSignature_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string expectedTitle)
+	{
+		Assert.NotEmpty(name);
+		await IdeCodeFixTestHelper.VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, "MCTSG012", "MCTSG012:UseDelegateSignature", expectedTitle: expectedTitle);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task UseDelegateSignature_InAnIdeCompilationWithGeneratorOutput_WhenUserCodeCallsTheCallback_OffersNoFix(string cultureName)
+	{
+		var source = CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tstatic void OnTextChanged(BindableObject bindable, string oldValue, string newValue) { }\n\n\tvoid Call() => OnTextChanged(this, \"a\", \"b\");\n");
+
+		return IdeCodeFixTestHelper.VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, "MCTSG012", "MCTSG012:UseDelegateSignature");
+	}
+
+	[Theory]
 	[CultureMemberData(nameof(IdeInstanceCallbackRows))]
 	public Task InstanceCallbackFix_InAnIdeCompilationWithGeneratorOutput_OffersTheFix(string cultureName, string name, string source, string fixedSource, string diagnosticId, string equivalenceKey, string expectedTitle)
 	{
@@ -1303,5 +1226,82 @@ public class CallbackCodeFixTests
 		var source = CreateIdeRegularHost("PropertyChangedMethodName = nameof(OnTextChanged)", "\tvoid OnTextChanged(BindableObject bindable, object oldValue, object newValue) { }\n\n\tstatic void Call(Host host) => host.OnTextChanged(host, \"a\", \"b\");\n");
 
 		return IdeCodeFixTestHelper.VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, "MCTSG011", "MCTSG011:MakeStatic");
+	}
+
+	static string CreateRegularHost(string argument, string members = "", string propertyType = "string", string declaration = "public partial class Host : View", string followingTypes = "") =>
+		$"{HostHeader}{declaration}\n{{\n\t[BindableProperty({argument})]\n\tpublic partial {propertyType} Text {{ get; set; }}\n{members}}}\n{followingTypes}";
+
+	static string CreateHostWithMauiUsings(string argument, string members) =>
+		$"{HostHeader.Replace("namespace Shared;", "using Microsoft.Maui;\nusing Microsoft.Maui.Graphics;\n\nnamespace Shared;", StringComparison.Ordinal)}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n{members}}}\n";
+
+	static string CreateAttachedHost(string argument, string members = "", string followingTypes = "", string declaration = "public static partial class Host") =>
+		$"{HostHeader}[AttachedBindableProperty<int>(\"Count\", {argument})]\n{declaration}\n{{\n{members}}}\n{followingTypes}";
+
+	// The generators write the developer's mistake into their output, such as a call to a callback that is not static, so the source has compiler errors that no markup can reach.
+	static Task VerifyCallbackFixAsync(string cultureName, string source, string fixedSource, string equivalenceKey, string? expectedTitle, IReadOnlyList<(string Path, string Source, string FixedSource)>? otherDocuments = null) =>
+		VerifyFixAsync<CallbackCodeFixProvider>(cultureName, source, fixedSource, equivalenceKey, expectedTitle, otherDocuments: otherDocuments, hasGeneratedCodeErrors: true);
+
+	static Task VerifyCallbackNoFixAsync(string cultureName, string source, string? equivalenceKey = null) =>
+		VerifyNoFixAsync<CallbackCodeFixProvider>(cultureName, source, equivalenceKey: equivalenceKey, hasGeneratedCodeErrors: true);
+
+	static string MarkDiagnostic(string id, string argument) => $"{{|{id}:{argument}|}}";
+
+	static string CreateHostWithTwoProperties(string firstArgument, string secondArgument, string members = "") =>
+		$"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({firstArgument})]\n\tpublic partial double FirstSize {{ get; set; }}\n\n\t[BindableProperty({secondArgument})]\n\tpublic partial double SecondSize {{ get; set; }}\n{members}}}\n";
+
+	static string CreatePartialHostPart(string declaration, string argument, string propertyName, string members = "") =>
+		$"{HostHeader}{declaration}\n{{\n\t[BindableProperty({argument})]\n\tpublic partial double {propertyName} {{ get; set; }}\n{members}}}\n";
+
+	static string CreateMarkedArgument(string id, string name, string value) => MarkDiagnostic(id, $"{name} = {value}");
+
+	static string CreateIdeRegularHost(string argument, string callback) =>
+		$"{HostHeader}public partial class Host : View\n{{\n\t[BindableProperty({argument})]\n\tpublic partial string Text {{ get; set; }}\n\n{callback}}}\n";
+
+	static string CreateIdeAttachedHost(string callback) =>
+		$"{HostHeader}[AttachedBindableProperty<int>(\"Count\", PropertyChangedMethodName = \"OnCountChanged\")]\npublic static partial class Host\n{{\n{callback}}}\n";
+
+	public sealed class ContainingMemberScope : IContainingScope
+	{
+		public static FixAllScope Scope => FixAllScope.ContainingMember;
+	}
+
+	public sealed class ContainingTypeScope : IContainingScope
+	{
+		public static FixAllScope Scope => FixAllScope.ContainingType;
+	}
+
+	// The test harness only runs the document, project and solution scopes, so this provider asks the real one to fix a containing member or type.
+	public sealed class ContainingScopeCodeFixProvider<TScope> : CodeFixProvider where TScope : IContainingScope
+	{
+		readonly CallbackCodeFixProvider inner = new();
+
+		public override ImmutableArray<string> FixableDiagnosticIds => inner.FixableDiagnosticIds;
+
+		public override Task RegisterCodeFixesAsync(CodeFixContext context) => inner.RegisterCodeFixesAsync(context);
+
+		public override FixAllProvider GetFixAllProvider() => new ContainingScopeFixAllProvider(inner, TScope.Scope);
+	}
+
+	sealed class ContainingScopeFixAllProvider(CallbackCodeFixProvider inner, FixAllScope scope) : FixAllProvider
+	{
+		public override async Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
+		{
+			var document = fixAllContext.Document ?? throw new InvalidOperationException("The harness fixes one document at a time.");
+			var documentDiagnostics = await fixAllContext.GetDocumentDiagnosticsAsync(document).ConfigureAwait(false);
+			var lastDiagnostic = documentDiagnostics.OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).Last();
+			var scopeContext = new FixAllContext(document, lastDiagnostic.Location.SourceSpan, inner, scope, fixAllContext.CodeActionEquivalenceKey, fixAllContext.DiagnosticIds, new ForwardingDiagnosticProvider(fixAllContext), fixAllContext.CancellationToken);
+			return await inner.GetFixAllProvider()!.GetFixAsync(scopeContext).ConfigureAwait(false);
+		}
+	}
+
+	sealed class ForwardingDiagnosticProvider(FixAllContext original) : FixAllContext.DiagnosticProvider
+	{
+		public override Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken) => ToEnumerableAsync(original.GetAllDiagnosticsAsync(project));
+
+		public override Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken) => ToEnumerableAsync(original.GetDocumentDiagnosticsAsync(document));
+
+		public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken) => ToEnumerableAsync(original.GetProjectDiagnosticsAsync(project));
+
+		static async Task<IEnumerable<Diagnostic>> ToEnumerableAsync(Task<ImmutableArray<Diagnostic>> diagnosticsTask) => await diagnosticsTask.ConfigureAwait(false);
 	}
 }

@@ -75,6 +75,34 @@ sealed class AppleLoopbackHttpServer : IDisposable
 		cancellation.Dispose();
 	}
 
+	static async Task<string?> ReadHeadAsync(NetworkStream stream)
+	{
+		var buffer = new List<byte>();
+		var one = new byte[1];
+		while (await stream.ReadAsync(one) == 1)
+		{
+			buffer.Add(one[0]);
+			var count = buffer.Count;
+			if (count >= 4 && buffer[count - 4] == '\r' && buffer[count - 3] == '\n' && buffer[count - 2] == '\r' && buffer[count - 1] == '\n')
+			{
+				return Encoding.ASCII.GetString([.. buffer]);
+			}
+		}
+
+		return null;
+	}
+
+	static async Task WriteAsync(NetworkStream stream, string head, byte[] body)
+	{
+		await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
+		if (body.Length > 0)
+		{
+			await stream.WriteAsync(body);
+		}
+
+		await stream.FlushAsync();
+	}
+
 	async Task AcceptAsync()
 	{
 		while (!cancellation.IsCancellationRequested)
@@ -180,34 +208,6 @@ sealed class AppleLoopbackHttpServer : IDisposable
 				// The player closes connections it no longer needs.
 			}
 		}
-	}
-
-	static async Task<string?> ReadHeadAsync(NetworkStream stream)
-	{
-		var buffer = new List<byte>();
-		var one = new byte[1];
-		while (await stream.ReadAsync(one) == 1)
-		{
-			buffer.Add(one[0]);
-			var count = buffer.Count;
-			if (count >= 4 && buffer[count - 4] == '\r' && buffer[count - 3] == '\n' && buffer[count - 2] == '\r' && buffer[count - 1] == '\n')
-			{
-				return Encoding.ASCII.GetString([.. buffer]);
-			}
-		}
-
-		return null;
-	}
-
-	static async Task WriteAsync(NetworkStream stream, string head, byte[] body)
-	{
-		await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-		if (body.Length > 0)
-		{
-			await stream.WriteAsync(body);
-		}
-
-		await stream.FlushAsync();
 	}
 }
 

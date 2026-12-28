@@ -6,21 +6,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // lack, so the tests here cover only what holds on every machine.
 public abstract partial class SpeechImplementationTestsBase
 {
-	protected partial object[] GetNativeObjects(ISpeechToText speech) => [];
-
-	protected object? GetRecognizer(ISpeechToText speech) => SpeechInternals.GetField<object>(speech, IsOffline ? "offlineSpeechRecognizer" : "speechRecognizer");
-
-	// The offline implementation refuses to start before it asks System.Speech for a recognizer.
-	static bool IsBuiltInComInteropSwitchedOff() =>
-		AppContext.TryGetSwitch("System.Runtime.InteropServices.BuiltInComInterop.IsSupported", out var isSupported) && !isSupported;
-
-	protected static void AssertIsAPlatformFailure(Exception exception)
-	{
-		Assert.False(exception is OperationCanceledException, $"A failure of the platform is not a cancellation: {exception}");
-		Assert.False(exception is NullReferenceException or InvalidCastException or ObjectDisposedException or MissingMemberException, $"The start failed inside the toolkit, not in the platform: {exception}");
-		Assert.False(string.IsNullOrWhiteSpace(exception.Message), "The platform's description of the failure must reach the caller.");
-	}
-
 	// "fo-FO" (Faroese) has no speech recognizer on Windows, so creating the recognizer throws: System.Speech throws
 	// ArgumentException ("No recognizer of the required ID found", decompiled System.Speech 11.0.0), the WinRT recognizer an
 	// exception carrying the platform's HRESULT.
@@ -70,4 +55,19 @@ public abstract partial class SpeechImplementationTestsBase
 
 		await speech.DisposeAsync();
 	}
+
+	protected static void AssertIsAPlatformFailure(Exception exception)
+	{
+		Assert.False(exception is OperationCanceledException, $"A failure of the platform is not a cancellation: {exception}");
+		Assert.False(exception is NullReferenceException or InvalidCastException or ObjectDisposedException or MissingMemberException, $"The start failed inside the toolkit, not in the platform: {exception}");
+		Assert.False(string.IsNullOrWhiteSpace(exception.Message), "The platform's description of the failure must reach the caller.");
+	}
+
+	protected partial object[] GetNativeObjects(ISpeechToText speech) => [];
+
+	protected object? GetRecognizer(ISpeechToText speech) => SpeechInternals.GetField<object>(speech, IsOffline ? "offlineSpeechRecognizer" : "speechRecognizer");
+
+	// The offline implementation refuses to start before it asks System.Speech for a recognizer.
+	static bool IsBuiltInComInteropSwitchedOff() =>
+		AppContext.TryGetSwitch("System.Runtime.InteropServices.BuiltInComInterop.IsSupported", out var isSupported) && !isSupported;
 }

@@ -11,6 +11,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // .NET MAUI cannot do the first without a Window handler, and drops the popup only while it synchronizes its ModalStack with the platform, which needs that handler too.
 public abstract partial class PopupWindowHostTestBase
 {
+	// Android has no native state to compare: the popup is a .NET MAUI modal page there, which the scenarios already assert through the modal stack
+	protected static Task NoNativeStateToAssertAsync(bool isPresented) => Task.CompletedTask;
+
 	// With hostShell, the Shell has a handler, because the fragments of its renderer look up their container in the activity's view tree: its platform view is attached to the activity first.
 	protected Task RunInWindowAsync(Page root, ContentPage loadedPage, bool hostShell, Func<Window, Task> scenario) =>
 		InvokeOnMainThreadAsync(async () =>
@@ -46,9 +49,6 @@ public abstract partial class PopupWindowHostTestBase
 				Application.Current = previousApplication;
 			}
 		});
-
-	// Android has no native state to compare: the popup is a .NET MAUI modal page there, which the scenarios already assert through the modal stack
-	protected static Task NoNativeStateToAssertAsync(bool isPresented) => Task.CompletedTask;
 
 	sealed class TestApplication(Page mainPage) : Application
 	{

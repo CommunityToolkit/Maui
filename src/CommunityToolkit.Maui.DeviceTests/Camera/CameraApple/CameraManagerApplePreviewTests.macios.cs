@@ -540,12 +540,6 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 		});
 	}
 
-	// The error with which -[AVCaptureDeviceInput initWithDevice:error:] refuses a camera that the app may not use (the camera permission was
-	// denied or is restricted).
-	static NSError CreateNotAuthorizedError() =>
-		new(AVErrorKeys.ErrorDomain, (nint)(long)AVError.ApplicationIsNotAuthorizedToUseDevice,
-			NSDictionary.FromObjectAndKey(new NSString("Cannot use FaceTime HD Camera"), NSError.LocalizedDescriptionKey));
-
 	[Fact]
 	public async Task DisposeAfterAStartedPreviewReleasesTheInputTheCoordinatorAndThePhotoOutput()
 	{
@@ -573,6 +567,12 @@ public class CameraManagerApplePreviewTests : CameraHandlerTestBase
 			Assert.False(preview.Device.WasDisposed);
 		});
 	}
+
+	// The error with which -[AVCaptureDeviceInput initWithDevice:error:] refuses a camera that the app may not use (the camera permission was
+	// denied or is restricted).
+	static NSError CreateNotAuthorizedError() =>
+		new(AVErrorKeys.ErrorDomain, (nint)(long)AVError.ApplicationIsNotAuthorizedToUseDevice,
+			NSDictionary.FromObjectAndKey(new NSString("Cannot use FaceTime HD Camera"), NSError.LocalizedDescriptionKey));
 
 	async Task RunAsync(Func<PreviewHarness, Task> test, bool createPlatformView = true)
 	{

@@ -39,12 +39,6 @@ static class AndroidFileSpeechRecognition
 	// Android's own idle disconnect for a bound service (ServiceConnector's DEFAULT_DISCONNECT_TIMEOUT_MS)
 	static readonly TimeSpan idleReleaseDelay = TimeSpan.FromSeconds(15);
 
-	internal static void PostAfterIdleReleaseDelay(Action release)
-	{
-		using var mainLooperHandler = new Handler(Looper.MainLooper ?? throw new InvalidOperationException("Android has not prepared the main looper of the app."));
-		mainLooperHandler.PostDelayed(release, (long)idleReleaseDelay.TotalMilliseconds);
-	}
-
 	public static async Task<SpeechToTextResult> RecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, Action<SpeechRecognizer> keepRecognizer, Action releaseOlderSessions, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
@@ -72,6 +66,12 @@ static class AndroidFileSpeechRecognition
 		}
 
 		return await RecognizeCoreAsync(stream, options, shouldRecognizeOnDevice, reportPartialResult, keepRecognizer, releaseOlderSessions, cancellationToken).ConfigureAwait(false);
+	}
+
+	internal static void PostAfterIdleReleaseDelay(Action release)
+	{
+		using var mainLooperHandler = new Handler(Looper.MainLooper ?? throw new InvalidOperationException("Android has not prepared the main looper of the app."));
+		mainLooperHandler.PostDelayed(release, (long)idleReleaseDelay.TotalMilliseconds);
 	}
 
 	[SupportedOSPlatform("android33.0")]

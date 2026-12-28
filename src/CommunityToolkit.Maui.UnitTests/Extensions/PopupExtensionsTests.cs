@@ -3428,56 +3428,6 @@ public class PopupExtensionsTests : BaseViewTest
 
 	static bool ReturnsExceptionInsteadOfThrowing(ClosePopupMethod closePopupMethod) => closePopupMethod.ToString().StartsWith("Try", StringComparison.Ordinal);
 
-	async Task<PopupResultOrException> ClosePopupAsync(ClosePopupMethod closePopupMethod, Page page, string result, CancellationToken token)
-	{
-		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
-
-		try
-		{
-			switch (closePopupMethod)
-			{
-				case ClosePopupMethod.PageExtension:
-					return await page.ClosePopupAsync(token);
-				case ClosePopupMethod.PageExtensionWithResult:
-					return await page.ClosePopupAsync(result, token);
-				case ClosePopupMethod.NavigationExtension:
-					return await page.Navigation.ClosePopupAsync(token);
-				case ClosePopupMethod.NavigationExtensionWithResult:
-					return await page.Navigation.ClosePopupAsync(result, token);
-				case ClosePopupMethod.TryPageExtension:
-					return await page.TryClosePopupAsync(token);
-				case ClosePopupMethod.TryPageExtensionWithResult:
-					return await page.TryClosePopupAsync(result, token);
-				case ClosePopupMethod.TryNavigationExtension:
-					return await page.Navigation.TryClosePopupAsync(token);
-				case ClosePopupMethod.TryNavigationExtensionWithResult:
-					return await page.Navigation.TryClosePopupAsync(result, token);
-				case ClosePopupMethod.PopupServiceWithPage:
-					return await popupService.ClosePopupAsync(page, token);
-				case ClosePopupMethod.PopupServiceWithPageAndResult:
-					return await popupService.ClosePopupAsync(page, result, token);
-				case ClosePopupMethod.PopupServiceWithNavigation:
-					return await popupService.ClosePopupAsync(page.Navigation, token);
-				case ClosePopupMethod.PopupServiceWithNavigationAndResult:
-					return await popupService.ClosePopupAsync(page.Navigation, result, token);
-				case ClosePopupMethod.TryPopupServiceWithPage:
-					return await popupService.TryClosePopupAsync(page, token);
-				case ClosePopupMethod.TryPopupServiceWithPageAndResult:
-					return await popupService.TryClosePopupAsync(page, result, token);
-				case ClosePopupMethod.TryPopupServiceWithNavigation:
-					return await popupService.TryClosePopupAsync(page.Navigation, token);
-				case ClosePopupMethod.TryPopupServiceWithNavigationAndResult:
-					return await popupService.TryClosePopupAsync(page.Navigation, result, token);
-				default:
-					throw new NotSupportedException($"{closePopupMethod} is not supported");
-			}
-		}
-		catch (Exception exception) when (!ReturnsExceptionInsteadOfThrowing(closePopupMethod))
-		{
-			return exception;
-		}
-	}
-
 	static Page GetWindowPage()
 	{
 		return Application.Current?.Windows[0].Page ?? throw new InvalidOperationException("Page cannot be null");
@@ -3526,6 +3476,56 @@ public class PopupExtensionsTests : BaseViewTest
 		{
 			popup.Opened -= HandlePopupOpened;
 			popupOpenedTcs.SetResult();
+		}
+	}
+
+	async Task<PopupResultOrException> ClosePopupAsync(ClosePopupMethod closePopupMethod, Page page, string result, CancellationToken token)
+	{
+		var popupService = ServiceProvider.GetRequiredService<IPopupService>();
+
+		try
+		{
+			switch (closePopupMethod)
+			{
+				case ClosePopupMethod.PageExtension:
+					return await page.ClosePopupAsync(token);
+				case ClosePopupMethod.PageExtensionWithResult:
+					return await page.ClosePopupAsync(result, token);
+				case ClosePopupMethod.NavigationExtension:
+					return await page.Navigation.ClosePopupAsync(token);
+				case ClosePopupMethod.NavigationExtensionWithResult:
+					return await page.Navigation.ClosePopupAsync(result, token);
+				case ClosePopupMethod.TryPageExtension:
+					return await page.TryClosePopupAsync(token);
+				case ClosePopupMethod.TryPageExtensionWithResult:
+					return await page.TryClosePopupAsync(result, token);
+				case ClosePopupMethod.TryNavigationExtension:
+					return await page.Navigation.TryClosePopupAsync(token);
+				case ClosePopupMethod.TryNavigationExtensionWithResult:
+					return await page.Navigation.TryClosePopupAsync(result, token);
+				case ClosePopupMethod.PopupServiceWithPage:
+					return await popupService.ClosePopupAsync(page, token);
+				case ClosePopupMethod.PopupServiceWithPageAndResult:
+					return await popupService.ClosePopupAsync(page, result, token);
+				case ClosePopupMethod.PopupServiceWithNavigation:
+					return await popupService.ClosePopupAsync(page.Navigation, token);
+				case ClosePopupMethod.PopupServiceWithNavigationAndResult:
+					return await popupService.ClosePopupAsync(page.Navigation, result, token);
+				case ClosePopupMethod.TryPopupServiceWithPage:
+					return await popupService.TryClosePopupAsync(page, token);
+				case ClosePopupMethod.TryPopupServiceWithPageAndResult:
+					return await popupService.TryClosePopupAsync(page, result, token);
+				case ClosePopupMethod.TryPopupServiceWithNavigation:
+					return await popupService.TryClosePopupAsync(page.Navigation, token);
+				case ClosePopupMethod.TryPopupServiceWithNavigationAndResult:
+					return await popupService.TryClosePopupAsync(page.Navigation, result, token);
+				default:
+					throw new NotSupportedException($"{closePopupMethod} is not supported");
+			}
+		}
+		catch (Exception exception) when (!ReturnsExceptionInsteadOfThrowing(closePopupMethod))
+		{
+			return exception;
 		}
 	}
 

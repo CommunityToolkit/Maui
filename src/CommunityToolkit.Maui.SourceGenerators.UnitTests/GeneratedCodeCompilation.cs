@@ -16,13 +16,13 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 /// </summary>
 static partial class GeneratedCodeCompilation
 {
+	public const string DefaultSourceFilePath = "UserSource.cs";
+
 	public static readonly string[] CultureNames = ["", "tr-TR", "az-Latn-AZ"];
 
 	// Generated code names the user's members, which may be deprecated, hidden or `field`-named; these are the only warnings the generators knowingly cause.
 	static readonly string[] knownGeneratedCodeWarningIds = ["CS0108", "CS0109", "CS9258"];
 	static readonly string[] deprecationWarningIds = ["CS0612", "CS0618"];
-
-	public const string DefaultSourceFilePath = "UserSource.cs";
 
 	public static GeneratedCodeResult Run(string source, string cultureName, CancellationToken cancellationToken, IReadOnlyList<MetadataReference>? extraReferences = null, bool isStrict = false, LanguageVersion languageVersion = LanguageVersion.Preview, bool allowUnsafe = false, IReadOnlyList<IIncrementalGenerator>? extraGenerators = null, string? globalAnalyzerConfigText = null) =>
 		Run([new UserSourceFile(DefaultSourceFilePath, source)], cultureName, cancellationToken, extraReferences, isStrict, languageVersion, allowUnsafe, extraGenerators, globalAnalyzerConfigText);
@@ -110,6 +110,18 @@ static partial class GeneratedCodeCompilation
 	public static void AssertCompilesCleanly(string source, string cultureName, IReadOnlyList<MetadataReference> extraReferences, IReadOnlyList<string> additionalExpectedIds, params string[] expectedFileNameFragments) =>
 		AssertCompilesCleanly(source, cultureName, extraReferences, additionalExpectedIds, allowUnsafe: false, expectedFileNameFragments);
 
+	public static GeneratedCodeResult RunStrict(string source, string cultureName, IReadOnlyList<MetadataReference>? extraReferences = null) =>
+		Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences, isStrict: true);
+
+	public static HashSet<string> GetExpectedStrictIds(string source, IEnumerable<string> additionalExpectedIds)
+	{
+		var declaredIds = ObsoleteDiagnosticIdRegex().Matches(source).Concat(ExperimentalIdRegex().Matches(source))
+			.Select(static match => Regex.Unescape(match.Groups["id"].Value));
+
+		var deprecationIds = source.Contains("Obsolete", StringComparison.Ordinal) ? deprecationWarningIds : [];
+		return [.. knownGeneratedCodeWarningIds, .. deprecationIds, .. declaredIds, .. additionalExpectedIds];
+	}
+
 	static void AssertCompilesCleanly(string source, string cultureName, IReadOnlyList<MetadataReference> extraReferences, IReadOnlyList<string> additionalExpectedIds, bool allowUnsafe, params string[] expectedFileNameFragments)
 	{
 		var shipped = Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences, allowUnsafe: allowUnsafe);
@@ -122,18 +134,6 @@ static partial class GeneratedCodeCompilation
 		var unexpected = strict.Findings.Where(finding => !expectedIds.Contains(finding.Id)).Select(static finding => finding.Text).ToList();
 
 		Assert.True(unexpected.Count == 0, string.Join(Environment.NewLine, unexpected));
-	}
-
-	public static GeneratedCodeResult RunStrict(string source, string cultureName, IReadOnlyList<MetadataReference>? extraReferences = null) =>
-		Run(source, cultureName, TestContext.Current.CancellationToken, extraReferences, isStrict: true);
-
-	public static HashSet<string> GetExpectedStrictIds(string source, IEnumerable<string> additionalExpectedIds)
-	{
-		var declaredIds = ObsoleteDiagnosticIdRegex().Matches(source).Concat(ExperimentalIdRegex().Matches(source))
-			.Select(static match => Regex.Unescape(match.Groups["id"].Value));
-
-		var deprecationIds = source.Contains("Obsolete", StringComparison.Ordinal) ? deprecationWarningIds : [];
-		return [.. knownGeneratedCodeWarningIds, .. deprecationIds, .. declaredIds, .. additionalExpectedIds];
 	}
 
 	static void AssertContainsFiles(GeneratedCodeResult result, IEnumerable<string> expectedFileNameFragments)

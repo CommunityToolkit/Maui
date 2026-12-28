@@ -30,31 +30,6 @@ public class ConverterTargetTypeValidationTests : BaseViewTest
 		int Value { get; }
 	}
 
-	public readonly record struct ValueTypeWithoutConversions(int Value);
-
-	public sealed class ClassWithParameterlessConstructor;
-
-	public sealed class ClassWithoutParameterlessConstructor(int value)
-	{
-		public int Value { get; } = value;
-	}
-
-	sealed class FormattableValue(int value) : IInterfaceDeclaringToString
-	{
-		public override string ToString() => value.ToString(CultureInfo.InvariantCulture);
-	}
-
-	sealed class ValidationProbeConverter<TFrom, TTo> : BaseConverter<TFrom, TTo>
-	{
-		public override TTo DefaultConvertReturnValue { get; set; } = default!;
-
-		public override TFrom DefaultConvertBackReturnValue { get; set; } = default!;
-
-		public override TTo ConvertFrom(TFrom value, CultureInfo? culture) => default!;
-
-		public override TFrom ConvertBackTo(TTo value, CultureInfo? culture) => default!;
-	}
-
 	[Fact]
 	public void Convert_InterfaceOutputDeclaringToString_ToStringTarget_PassesValidation()
 	{
@@ -305,6 +280,15 @@ public class ConverterTargetTypeValidationTests : BaseViewTest
 			.MakeGenericMethod(outputType)
 			.Invoke(null, [targetType]) ?? throw new InvalidOperationException());
 
+	public readonly record struct ValueTypeWithoutConversions(int Value);
+
+	public sealed class ClassWithParameterlessConstructor;
+
+	public sealed class ClassWithoutParameterlessConstructor(int value)
+	{
+		public int Value { get; } = value;
+	}
+
 	static class MainBranchTargetTypeValidation
 	{
 		public static bool IsAccepted<TTarget>(Type targetType, bool shouldAllowNullableValueTypes) =>
@@ -351,5 +335,21 @@ public class ConverterTargetTypeValidationTests : BaseViewTest
 				return underlyingType == typeof(TTarget);
 			}
 		}
+	}
+
+	sealed class FormattableValue(int value) : IInterfaceDeclaringToString
+	{
+		public override string ToString() => value.ToString(CultureInfo.InvariantCulture);
+	}
+
+	sealed class ValidationProbeConverter<TFrom, TTo> : BaseConverter<TFrom, TTo>
+	{
+		public override TTo DefaultConvertReturnValue { get; set; } = default!;
+
+		public override TFrom DefaultConvertBackReturnValue { get; set; } = default!;
+
+		public override TTo ConvertFrom(TFrom value, CultureInfo? culture) => default!;
+
+		public override TFrom ConvertBackTo(TTo value, CultureInfo? culture) => default!;
 	}
 }

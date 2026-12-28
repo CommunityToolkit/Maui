@@ -375,36 +375,6 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(handler);
 	}
 
-	sealed class BlockedPhoto : MemoryStream
-	{
-		readonly TaskCompletionSource releaseSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		readonly TaskCompletionSource disposedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		public override bool CanSeek => false;
-		public CancellationToken CopyToken { get; private set; }
-		public Task DisposedTask => disposedSource.Task;
-		public void FinishCopy() => releaseSource.TrySetResult();
-		public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
-		{
-			CopyToken = cancellationToken;
-			return releaseSource.Task;
-		}
-		protected override void Dispose(bool disposing)
-		{
-			base.Dispose(disposing);
-			disposedSource.TrySetResult();
-		}
-	}
-
-	sealed class NonSeekablePhoto(byte[] bytes) : MemoryStream(bytes)
-	{
-		public override bool CanSeek => false;
-		public override long Position
-		{
-			get => throw new NotSupportedException();
-			set => throw new NotSupportedException();
-		}
-	}
-
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CaptureImage_UsesThePhotoEffectThatWasSetWhenTheCaptureStarted()
 	{
@@ -580,21 +550,6 @@ public class CameraViewTests : BaseViewTest
 		Assert.True(original.DisposedTask.IsCompleted);
 		GC.KeepAlive(failureHandler);
 	}
-
-	// The effect ends inside the token's cancel, like a callback-based encoder wrapped in a source. Its callback is registered after the capture's own,
-	// so it runs first. It then waits until the capture has ended, which proves that the view handled the canceled effect before the capture's own cancel ran.
-	static CameraPhotoEffect CreateEffectThatEndsInsideTheTokenCancel(TaskCompletionSource effectStartedSource, Func<bool> hasCaptureEnded) =>
-		new AsyncTestPhotoEffect(async (_, token) =>
-		{
-			var encodedPhotoSource = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
-			token.Register(() =>
-			{
-				encodedPhotoSource.TrySetCanceled(token);
-				SpinWait.SpinUntil(hasCaptureEnded, TimeSpan.FromSeconds(5));
-			});
-			effectStartedSource.TrySetResult();
-			return await encodedPhotoSource.Task;
-		});
 
 	[Fact(Timeout = (int)TestDuration.Short)]
 	public async Task CaptureImage_WhenACanceledCaptureWaitsForTheRunningPhotoEffect_DisposesItsPhotoAtOnceAndNeverRunsItsEffect()
@@ -818,13 +773,6 @@ public class CameraViewTests : BaseViewTest
 		GC.KeepAlive(recordingHandler);
 	}
 
-	internal sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
-	{
-		protected override object CreatePlatformView() => new();
-	}
-
-	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
-
 	[Fact]
 	public async Task StartVideoRecording_ShouldThrowException()
 	{
@@ -1003,17 +951,71 @@ public class CameraViewTests : BaseViewTest
 		return recorder.Exceptions;
 	}
 
-	Func<CancellationToken, ValueTask> DeliverPhoto(Stream photo) => _ =>
-	{
-		((ICameraView)cameraView).OnMediaCaptured(photo);
-		return ValueTask.CompletedTask;
-	};
+	// The effect ends inside the token's cancel, like a callback-based encoder wrapped in a source. Its callback is registered after the capture's own,
+	// so it runs first. It then waits until the capture has ended, which proves that the view handled the canceled effect before the capture's own cancel ran.
+	static CameraPhotoEffect CreateEffectThatEndsInsideTheTokenCancel(TaskCompletionSource effectStartedSource, Func<bool> hasCaptureEnded) =>
+		new AsyncTestPhotoEffect(async (_, token) =>
+		{
+			var encodedPhotoSource = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+			token.Register(() =>
+			{
+				encodedPhotoSource.TrySetCanceled(token);
+				SpinWait.SpinUntil(hasCaptureEnded, TimeSpan.FromSeconds(5));
+			});
+			effectStartedSource.TrySetResult();
+			return await encodedPhotoSource.Task;
+		});
+
+	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
 
 	static byte[] ReadAll(Stream stream)
 	{
 		using var buffer = new MemoryStream();
 		stream.CopyTo(buffer);
 		return buffer.ToArray();
+	}
+
+	Func<CancellationToken, ValueTask> DeliverPhoto(Stream photo) => _ =>
+	{
+		((ICameraView)cameraView).OnMediaCaptured(photo);
+		return ValueTask.CompletedTask;
+	};
+
+	internal sealed class MockCameraViewHandler() : ViewHandler<IView, object>(new PropertyMapper<IView>())
+	{
+		protected override object CreatePlatformView() => new();
+	}
+
+	internal sealed record PreviewAspectSource(Aspect PreviewAspect);
+
+	sealed class BlockedPhoto : MemoryStream
+	{
+		readonly TaskCompletionSource releaseSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		readonly TaskCompletionSource disposedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public override bool CanSeek => false;
+		public CancellationToken CopyToken { get; private set; }
+		public Task DisposedTask => disposedSource.Task;
+		public void FinishCopy() => releaseSource.TrySetResult();
+		public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+		{
+			CopyToken = cancellationToken;
+			return releaseSource.Task;
+		}
+		protected override void Dispose(bool disposing)
+		{
+			base.Dispose(disposing);
+			disposedSource.TrySetResult();
+		}
+	}
+
+	sealed class NonSeekablePhoto(byte[] bytes) : MemoryStream(bytes)
+	{
+		public override bool CanSeek => false;
+		public override long Position
+		{
+			get => throw new NotSupportedException();
+			set => throw new NotSupportedException();
+		}
 	}
 
 	sealed class DisposalSignalingPhoto : MemoryStream
@@ -1035,8 +1037,6 @@ public class CameraViewTests : BaseViewTest
 
 		internal override ValueTask TakePlatformPicture(CancellationToken token) => PictureDelivery?.Invoke(token) ?? ValueTask.CompletedTask;
 	}
-
-	internal sealed record PreviewAspectSource(Aspect PreviewAspect);
 
 	sealed class NoOpScenario : FrameAnalysisCameraScenario
 	{

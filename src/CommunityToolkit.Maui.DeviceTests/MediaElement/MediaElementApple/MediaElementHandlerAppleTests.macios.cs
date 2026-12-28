@@ -17,6 +17,12 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 {
+	static readonly System.Reflection.PropertyInfo mediaElementHandlerManager =
+		typeof(MediaElementHandler).GetProperty("MediaManager", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+	static readonly System.Reflection.PropertyInfo mediaManagerPlayerViewController =
+		typeof(MediaManager).GetProperty("PlayerViewController", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
 	[Fact]
 	public async Task HandlerCreatesAMauiMediaElementWithAMediaManager()
 	{
@@ -620,10 +626,6 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		}
 	}
 
-	// A separate method, so that no local of the test keeps the task alive.
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static WeakReference GetSeekRequestTask(MediaElement mediaElement) => new(((IAsynchronousMediaElementHandler)mediaElement).SeekCompletedTCS.Task);
-
 	[Fact]
 	public void PropertyMapperMapsTheMediaElementProperties()
 	{
@@ -675,12 +677,6 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 			});
 		}
 	}
-
-	static readonly System.Reflection.PropertyInfo mediaElementHandlerManager =
-		typeof(MediaElementHandler).GetProperty("MediaManager", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-
-	static readonly System.Reflection.PropertyInfo mediaManagerPlayerViewController =
-		typeof(MediaManager).GetProperty("PlayerViewController", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 
 	[Fact]
 	public async Task AndroidOnlyOptionsDoNotChangeTheAppleHandler()
@@ -755,6 +751,10 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 		await AssertionExtensions.WaitForGC(references);
 	}
+
+	// A separate method, so that no local of the test keeps the task alive.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static WeakReference GetSeekRequestTask(MediaElement mediaElement) => new(((IAsynchronousMediaElementHandler)mediaElement).SeekCompletedTCS.Task);
 
 	// Its own method, so that no local of the test keeps the popped page or its MediaElement alive while the garbage collector runs.
 	[MethodImpl(MethodImplOptions.NoInlining)]

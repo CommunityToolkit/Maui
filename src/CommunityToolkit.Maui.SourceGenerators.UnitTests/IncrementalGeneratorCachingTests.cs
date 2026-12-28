@@ -39,18 +39,6 @@ public class IncrementalGeneratorCachingTests
 		typeof(AttributeData)
 	];
 
-	static GeneratorCase CreateCase(string generatorName) => generatorName switch
-	{
-		nameof(BindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), BindablePropertyHostSource("HostOne", "Rank"), BindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		nameof(AttachedBindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedHostSource("HostOne", "Rank"), AttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		attachedConstructorCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedConstructorHostSource("HostOne", "Rank"), AttachedMergedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		declaredRegularCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), DeclaredBindablePropertyHostSource("HostOne", "Rank"), DeclaredBindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		declaredAttachedCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), DeclaredAttachedHostSource("HostOne", "Rank"), DeclaredAttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		inlineCallbackCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), InlineCallbackHostSource("HostOne", "Rank"), InlineCallbackHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		attachedInlineCallbackCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedInlineCallbackHostSource("HostOne", "Rank"), AttachedInlineCallbackHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
-		_ => throw new ArgumentOutOfRangeException(nameof(generatorName), generatorName, null)
-	};
-
 	[Theory]
 	[InlineData(nameof(BindablePropertyAttributeSourceGenerator))]
 	[InlineData(nameof(AttachedBindablePropertyAttributeSourceGenerator))]
@@ -219,6 +207,18 @@ public class IncrementalGeneratorCachingTests
 		Assert.Contains("CreateRankProperty() =>", sourceAfterEdit, StringComparison.Ordinal);
 		Assert.DoesNotContain("static HostOne()", sourceAfterEdit, StringComparison.Ordinal);
 	}
+
+	static GeneratorCase CreateCase(string generatorName) => generatorName switch
+	{
+		nameof(BindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), BindablePropertyHostSource("HostOne", "Rank"), BindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		nameof(AttachedBindablePropertyAttributeSourceGenerator) => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedHostSource("HostOne", "Rank"), AttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		attachedConstructorCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedConstructorHostSource("HostOne", "Rank"), AttachedMergedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		declaredRegularCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), DeclaredBindablePropertyHostSource("HostOne", "Rank"), DeclaredBindablePropertyHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		declaredAttachedCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), DeclaredAttachedHostSource("HostOne", "Rank"), DeclaredAttachedHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		inlineCallbackCaseName => new GeneratorCase(static () => new BindablePropertyAttributeSourceGenerator(), InlineCallbackHostSource("HostOne", "Rank"), InlineCallbackHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		attachedInlineCallbackCaseName => new GeneratorCase(static () => new AttachedBindablePropertyAttributeSourceGenerator(), AttachedInlineCallbackHostSource("HostOne", "Rank"), AttachedInlineCallbackHostSource("HostTwo", "Rank"), "Probe.HostOne.g.cs", "Probe.HostTwo.g.cs"),
+		_ => throw new ArgumentOutOfRangeException(nameof(generatorName), generatorName, null)
+	};
 
 	static void FindForbiddenReferences(object? value, string path, HashSet<object> visited, List<string> offenders)
 	{

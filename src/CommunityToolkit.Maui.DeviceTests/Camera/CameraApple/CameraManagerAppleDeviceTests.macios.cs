@@ -236,39 +236,6 @@ public class CameraManagerAppleDeviceTests : CameraHandlerTestBase
 		return cameras[0];
 	}
 
-	Task RunWithInitializedManagerAsync(Action<AppleCameraManagerScope, AVCaptureDevice> test) =>
-		RunWithInitializedManagerAsync((scope, device) =>
-		{
-			test(scope, device);
-			return Task.CompletedTask;
-		});
-
-	async Task RunWithInitializedManagerAsync(Func<AppleCameraManagerScope, AVCaptureDevice, Task> test)
-	{
-		var camera = await GetFirstCameraOrSkipAsync();
-		SetupBuilder();
-
-		await InvokeOnMainThreadAsync(async () =>
-		{
-			var device = camera.CaptureDevice ?? throw new InvalidOperationException("The camera has no capture device.");
-			var originalFormat = device.ActiveFormat;
-			var originalZoom = device.VideoZoomFactor;
-			using var scope = new AppleCameraManagerScope(MauiContext);
-			scope.View.SelectedCamera = camera;
-			scope.Access.CaptureDevice = device;
-			scope.Access.IsInitialized = true;
-
-			try
-			{
-				await test(scope, device);
-			}
-			finally
-			{
-				RestoreDevice(device, originalFormat, originalZoom);
-			}
-		});
-	}
-
 	static void SetActiveFormat(AVCaptureDevice device, AVCaptureDeviceFormat format)
 	{
 		device.LockForConfiguration(out NSError? error);
@@ -301,5 +268,38 @@ public class CameraManagerAppleDeviceTests : CameraHandlerTestBase
 	{
 		var (width, height) = GetDimensions(format);
 		return width * height;
+	}
+
+	Task RunWithInitializedManagerAsync(Action<AppleCameraManagerScope, AVCaptureDevice> test) =>
+		RunWithInitializedManagerAsync((scope, device) =>
+		{
+			test(scope, device);
+			return Task.CompletedTask;
+		});
+
+	async Task RunWithInitializedManagerAsync(Func<AppleCameraManagerScope, AVCaptureDevice, Task> test)
+	{
+		var camera = await GetFirstCameraOrSkipAsync();
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var device = camera.CaptureDevice ?? throw new InvalidOperationException("The camera has no capture device.");
+			var originalFormat = device.ActiveFormat;
+			var originalZoom = device.VideoZoomFactor;
+			using var scope = new AppleCameraManagerScope(MauiContext);
+			scope.View.SelectedCamera = camera;
+			scope.Access.CaptureDevice = device;
+			scope.Access.IsInitialized = true;
+
+			try
+			{
+				await test(scope, device);
+			}
+			finally
+			{
+				RestoreDevice(device, originalFormat, originalZoom);
+			}
+		});
 	}
 }

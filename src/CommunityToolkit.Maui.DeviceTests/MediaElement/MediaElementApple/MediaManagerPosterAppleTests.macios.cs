@@ -13,27 +13,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 {
-	static long OrderingKey((NSLayoutAttribute Attribute, NSLayoutRelation Relation) constraint) => ((long)constraint.Attribute * 1000) + (long)constraint.Relation;
-
-	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
-	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
-	{
-		await handler.Manager!.PosterUpdateTask;
-		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
-	}
-
-	// Before #3281 SetPoster() reads PlayerItem; since #3281 it is SetPoster(in AVPlayerItem).
-	static async Task SetPosterAsync(MediaManager manager, AVPlayerItem item)
-	{
-		var setPoster = typeof(MediaManager).GetMethod("SetPoster", BindingFlags.NonPublic | BindingFlags.Instance)!;
-		if (setPoster.Invoke(manager, setPoster.GetParameters().Length == 0 ? null : [item]) is Task task)
-		{
-			await task;
-		}
-	}
-
-	void AssertNothingWasLoggedAsAnError() => Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Error);
-
 	[Fact]
 	public async Task AudioWithArtworkShowsAPosterInTheContentOverlay()
 	{
@@ -426,4 +405,25 @@ public class MediaManagerPosterAppleTests : AppleMediaElementTestBase
 			File.Delete(path);
 		}
 	}
+
+	static long OrderingKey((NSLayoutAttribute Attribute, NSLayoutRelation Relation) constraint) => ((long)constraint.Attribute * 1000) + (long)constraint.Relation;
+
+	// The poster loads its image off the main thread: the overlay is read once the update of the poster has ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
+
+	// Before #3281 SetPoster() reads PlayerItem; since #3281 it is SetPoster(in AVPlayerItem).
+	static async Task SetPosterAsync(MediaManager manager, AVPlayerItem item)
+	{
+		var setPoster = typeof(MediaManager).GetMethod("SetPoster", BindingFlags.NonPublic | BindingFlags.Instance)!;
+		if (setPoster.Invoke(manager, setPoster.GetParameters().Length == 0 ? null : [item]) is Task task)
+		{
+			await task;
+		}
+	}
+
+	void AssertNothingWasLoggedAsAnError() => Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Error);
 }

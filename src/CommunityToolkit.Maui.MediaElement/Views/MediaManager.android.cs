@@ -31,18 +31,13 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	const int readyState = 3;
 	const int endedState = 4;
 
-	static int managersBoundToTheService;
-
 	const string mediaOpenedHandlerFailure = $"A {nameof(MediaElement.MediaOpened)} handler threw an exception";
 
 	const string serviceStartFailure = $"Android refused to start {nameof(MediaControlsService)}, the foreground service of the media notification, so the media plays without the notification";
 
 	const long positionUpdateIntervalMilliseconds = 200;
 
-	// Device tests swap in a context whose start or bind of the service fails, which the application context never does for the declared service
-	internal static Context? ServiceContextOverride { get; set; }
-
-	static Context ServiceContext => ServiceContextOverride ?? global::Android.App.Application.Context;
+	static int managersBoundToTheService;
 
 	readonly HttpClient client = new();
 	readonly SemaphoreSlim seekToSemaphoreSlim = new(1, 1);
@@ -71,10 +66,15 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	BoundServiceConnection? connection;
 	StreamDataSourceFactory? currentStreamDataSourceFactory;
 
+	// Device tests swap in a context whose start or bind of the service fails, which the application context never does for the declared service
+	internal static Context? ServiceContextOverride { get; set; }
+
 	/// <summary>
 	/// The platform native counterpart of <see cref="MediaElement"/>.
 	/// </summary>
 	protected PlayerView? PlayerView { get; set; }
+
+	static Context ServiceContext => ServiceContextOverride ?? global::Android.App.Application.Context;
 
 	/// <summary>
 	/// Occurs when ExoPlayer changes the playback parameters.

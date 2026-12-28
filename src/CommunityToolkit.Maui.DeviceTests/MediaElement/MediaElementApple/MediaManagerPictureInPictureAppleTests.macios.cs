@@ -13,8 +13,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 {
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
 	[Fact]
 	public async Task PictureInPictureFromTheInlinePlayerReportsPictureInPictureOnceItHasStartedAndDefaultOnceItHasStopped()
 	{
@@ -314,4 +312,6 @@ public class MediaManagerPictureInPictureAppleTests : AppleMediaElementTestBase
 			Assert.Empty(changes);
 		});
 	}
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

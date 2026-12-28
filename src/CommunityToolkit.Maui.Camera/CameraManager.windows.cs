@@ -12,12 +12,12 @@ namespace CommunityToolkit.Maui.Core;
 
 partial class CameraManager
 {
+	readonly SemaphoreSlim scenarioAttachmentSemaphore = new(1, 1);
 	MediaPlayerElement? mediaElement;
 	MediaCapture? mediaCapture;
 	MediaFrameSource? frameSource;
 	LowLagMediaRecording? mediaRecording;
 	Stream? videoCaptureStream;
-	readonly SemaphoreSlim scenarioAttachmentSemaphore = new(1, 1);
 	IDisposable? scenarioAttachment;
 	CameraScenario? attachedScenario;
 	CancellationTokenSource? scenarioAttachmentCancellation;
@@ -155,17 +155,6 @@ partial class CameraManager
 		}
 	}
 
-	void ReportUnsupportedPreviewEffect()
-	{
-		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
-		{
-			return;
-		}
-
-		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
-		failureReporter.ReportAttachFailure(new PlatformNotSupportedException("Preview effects aren't supported on Windows."));
-	}
-
 	public partial void UpdateZoom(float zoomLevel)
 	{
 		if (!isInitialized || mediaCapture is null || !mediaCapture.VideoDeviceController.ZoomControl.Supported)
@@ -181,13 +170,6 @@ partial class CameraManager
 		}
 
 		mediaCapture.VideoDeviceController.ZoomControl.Value = zoomLevel;
-	}
-
-	private partial void PlatformUpdatePreviewAspect()
-	{
-		mediaElement?.Stretch = IsPreviewCropped
-			? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
-			: Microsoft.UI.Xaml.Media.Stretch.Uniform;
 	}
 
 	public async partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token)
@@ -214,6 +196,52 @@ partial class CameraManager
 
 	private static partial void PlatformDisconnect()
 	{
+	}
+
+	static async Task WaitForTheEarlierOperationAsync(Task earlierOperation, CancellationToken token)
+	{
+		if (earlierOperation.IsCompleted)
+		{
+			// Nothing to wait for: the operation behaves as it did before the wait existed, also with a token that is cancelled already (a
+			// StopVideoRecording with a cancelled token still stops the recording)
+			return;
+		}
+
+		try
+		{
+			await earlierOperation.WaitAsync(token);
+		}
+		catch (Exception) when (!token.IsCancellationRequested)
+		{
+			// The earlier operation reports its own failure to its caller
+		}
+
+		token.ThrowIfCancellationRequested();
+	}
+
+	// Never faults: the failure of a stop goes to the caller of that stop, not to the start or stop that waits for it
+	static async Task WhenBothEndAsync(Task earlierStop, Task stop)
+	{
+		await WaitForTheEarlierOperationAsync(earlierStop, CancellationToken.None);
+		await WaitForTheEarlierOperationAsync(stop, CancellationToken.None);
+	}
+
+	void ReportUnsupportedPreviewEffect()
+	{
+		if (cameraView.PreviewEffect is not CameraPreviewEffect previewEffect)
+		{
+			return;
+		}
+
+		var failureReporter = new CameraPreviewEffectFailureReporter(previewEffect, cameraView.ReportPreviewEffectFailure);
+		failureReporter.ReportAttachFailure(new PlatformNotSupportedException("Preview effects aren't supported on Windows."));
+	}
+
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		mediaElement?.Stretch = IsPreviewCropped
+			? Microsoft.UI.Xaml.Media.Stretch.UniformToFill
+			: Microsoft.UI.Xaml.Media.Stretch.Uniform;
 	}
 
 	private async partial ValueTask PlatformTakePicture(CancellationToken token)
@@ -266,27 +294,6 @@ partial class CameraManager
 		var start = StartPreviewAsync(cameraView.OnErrorOccurred, token);
 		pendingPreviewStart = start;
 		await start;
-	}
-
-	static async Task WaitForTheEarlierOperationAsync(Task earlierOperation, CancellationToken token)
-	{
-		if (earlierOperation.IsCompleted)
-		{
-			// Nothing to wait for: the operation behaves as it did before the wait existed, also with a token that is cancelled already (a
-			// StopVideoRecording with a cancelled token still stops the recording)
-			return;
-		}
-
-		try
-		{
-			await earlierOperation.WaitAsync(token);
-		}
-		catch (Exception) when (!token.IsCancellationRequested)
-		{
-			// The earlier operation reports its own failure to its caller
-		}
-
-		token.ThrowIfCancellationRequested();
 	}
 
 	// The failures of the start go to reportFailure: the preview reports them through ErrorOccurred, while a recording that turns the camera on
@@ -934,13 +941,6 @@ partial class CameraManager
 		pendingVideoRecordingStop = WhenBothEndAsync(earlierStop, stop);
 
 		return stop;
-	}
-
-	// Never faults: the failure of a stop goes to the caller of that stop, not to the start or stop that waits for it
-	static async Task WhenBothEndAsync(Task earlierStop, Task stop)
-	{
-		await WaitForTheEarlierOperationAsync(earlierStop, CancellationToken.None);
-		await WaitForTheEarlierOperationAsync(stop, CancellationToken.None);
 	}
 
 	async Task<Stream> StopVideoRecordingAsync(Task earlierStop, Task earlierStart, CancellationToken token)

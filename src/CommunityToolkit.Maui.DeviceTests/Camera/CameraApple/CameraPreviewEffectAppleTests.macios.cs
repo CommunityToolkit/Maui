@@ -250,8 +250,6 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 		});
 	}
 
-	static int CountConfigurations(FakeCaptureSession session) => session.Calls.Count(static call => call is "begin");
-
 	[Fact]
 	public async Task RendererAppliesTheEffectToReceivedFramesOnTheMainThread()
 	{
@@ -410,43 +408,7 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 		GC.KeepAlive(effectHeldByTheTest);
 	}
 
-	// Not inlined, so that no local of the test keeps the view alive
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	WeakReference AttachAndReleaseAView(CameraPreviewEffect previewEffect)
-	{
-		using var scope = new AppleCameraManagerScope(MauiContext);
-		scope.Manager.CreatePlatformView();
-		var session = new FakeCaptureSession();
-		scope.Access.CaptureSession = session;
-		scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
-		scope.View.PreviewEffect = previewEffect;
-		AttachPreviewEffect(scope.Manager, session);
-		return new WeakReference(scope.View);
-	}
-
-	async Task RunWithFakeSessionAsync(Func<AppleCameraManagerScope, FakeCaptureSession, UIView, Task> test)
-	{
-		DeviceTestCapabilities.Require(DeviceTestCapabilities.Metal, MTLDevice.SystemDefault is not null, "Needs Metal.");
-		SetupBuilder();
-
-		await InvokeOnMainThreadAsync(async () =>
-		{
-			using var scope = new AppleCameraManagerScope(MauiContext);
-			var previewView = scope.Manager.CreatePlatformView();
-			previewView.Frame = new CGRect(0, 0, 320, 240);
-			var session = new FakeCaptureSession();
-			scope.Access.CaptureSession = session;
-			scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
-			await test(scope, session, previewView);
-		});
-	}
-
-	Task RunWithFakeSessionAsync(Action<AppleCameraManagerScope, FakeCaptureSession, UIView> test) =>
-		RunWithFakeSessionAsync((scope, session, previewView) =>
-		{
-			test(scope, session, previewView);
-			return Task.CompletedTask;
-		});
+	static int CountConfigurations(FakeCaptureSession session) => session.Calls.Count(static call => call is "begin");
 
 	static CVPixelBuffer CreateBgraPixelBuffer(int width, int height, bool redTopLeft = false)
 	{
@@ -582,6 +544,44 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "previewEffectRenderer")]
 	static extern ref PreviewEffectRenderer? GetPreviewEffectRenderer(CameraManager manager);
 
+	// Not inlined, so that no local of the test keeps the view alive
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	WeakReference AttachAndReleaseAView(CameraPreviewEffect previewEffect)
+	{
+		using var scope = new AppleCameraManagerScope(MauiContext);
+		scope.Manager.CreatePlatformView();
+		var session = new FakeCaptureSession();
+		scope.Access.CaptureSession = session;
+		scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
+		scope.View.PreviewEffect = previewEffect;
+		AttachPreviewEffect(scope.Manager, session);
+		return new WeakReference(scope.View);
+	}
+
+	async Task RunWithFakeSessionAsync(Func<AppleCameraManagerScope, FakeCaptureSession, UIView, Task> test)
+	{
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.Metal, MTLDevice.SystemDefault is not null, "Needs Metal.");
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			using var scope = new AppleCameraManagerScope(MauiContext);
+			var previewView = scope.Manager.CreatePlatformView();
+			previewView.Frame = new CGRect(0, 0, 320, 240);
+			var session = new FakeCaptureSession();
+			scope.Access.CaptureSession = session;
+			scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-preview-effect-camera");
+			await test(scope, session, previewView);
+		});
+	}
+
+	Task RunWithFakeSessionAsync(Action<AppleCameraManagerScope, FakeCaptureSession, UIView> test) =>
+		RunWithFakeSessionAsync((scope, session, previewView) =>
+		{
+			test(scope, session, previewView);
+			return Task.CompletedTask;
+		});
+
 	sealed class TestPreviewEffect : CameraPreviewEffect
 	{
 		int applyCount;
@@ -610,12 +610,12 @@ public class CameraPreviewEffectAppleTests : CameraHandlerTestBase
 			return frame;
 		}
 
-		int PreviewEffectInvalidatedSubscribers() => GetSubscriberCount(this);
-
 		[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "PreviewEffectInvalidated")]
 		static extern ref Action? GetInvalidatedDelegate(CameraPreviewEffect effect);
 
 		static int GetSubscriberCount(CameraPreviewEffect effect) => GetInvalidatedDelegate(effect)?.GetInvocationList().Length ?? 0;
+
+		int PreviewEffectInvalidatedSubscribers() => GetSubscriberCount(this);
 	}
 
 	sealed class CountingScenario : FrameAnalysisCameraScenario

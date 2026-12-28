@@ -9,6 +9,10 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class FolderPickerTests
 {
+	static readonly TimeSpan timeToFinishPresenting = TimeSpan.FromSeconds(3);
+
+	static string TemporaryRoot => NSFileManager.DefaultManager.GetTemporaryDirectory().Path!;
+
 	[Fact]
 	public async Task PickAsyncPresentsAPickerThatOpensASingleFolderStartingWhereTheSystemChooses()
 	{
@@ -388,14 +392,8 @@ public partial class FolderPickerTests
 		await FilesApplePicker.WaitUntilEveryClosedPickerIsReleasedAsync();
 	}
 
-	static readonly TimeSpan timeToFinishPresenting = TimeSpan.FromSeconds(3);
-
-	Task PrepareHostAsync() => Task.CompletedTask;
-
 	static async Task AssertNoPickerWasStartedAsync() =>
 		Assert.False(await FilesApplePicker.IsPickerPresentedAsync(), "A document picker is on screen.");
-
-	static string TemporaryRoot => NSFileManager.DefaultManager.GetTemporaryDirectory().Path!;
 
 	static async Task<(Task<FolderPickerResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartPickAsync(string? initialPath = null, CancellationToken token = default)
 	{
@@ -406,6 +404,8 @@ public partial class FolderPickerTests
 		var picker = await FilesApplePicker.WaitForPickerAsync();
 		return (operation, picker, await FilesApplePicker.GetDelegateAsync(picker));
 	}
+
+	Task PrepareHostAsync() => Task.CompletedTask;
 
 	string NewFolder(string name)
 	{
