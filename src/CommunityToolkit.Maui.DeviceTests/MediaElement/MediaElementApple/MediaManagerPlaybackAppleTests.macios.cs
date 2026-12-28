@@ -15,8 +15,6 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 {
 	static readonly TimeSpan nearTheEnd = TimeSpan.FromMilliseconds(1700);
 
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
 	[Fact]
 	public async Task PlayStartsNativePlayback()
 	{
@@ -79,6 +77,125 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 
 			Assert.Null(player.CurrentItem);
 			Assert.Equal(stateBefore, mediaElement.CurrentState);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceAfterPlayWithoutASourceWaitsForPlay(bool isPreviousSourceCleared)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var player = handler.Manager!.NativePlayer!;
+			if (isPreviousSourceCleared)
+			{
+				await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+				mediaElement.Source = null;
+			}
+
+			await handler.Manager.TakeSourceUpdates();
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			Assert.Equal(0f, player.Rate);
+
+			// Act
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+
+			// Assert
+			Assert.Equal(0f, player.Rate);
+			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
+
+			// Act
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Play() did not start the source.");
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SourceThatReplacesPlayingMediaStartsOnlyWithShouldAutoPlay(bool shouldAutoPlay)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAutoPlay = shouldAutoPlay;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+			mediaElement.Play();
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Precondition: the first source did not play.");
+
+			// Act
+			await LoadAsync(mediaElement, handler, ResourceSource(NtscVideoResource));
+
+			// Assert
+			Assert.Equal(shouldAutoPlay ? 1f : 0f, handler.Manager!.NativePlayer!.Rate);
+		});
+	}
+
+	[Fact]
+	public async Task SourceAfterPlayOfAFailedSourceWaitsForPlay()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await SetSourceAsync(mediaElement, handler, MediaSource.FromFile("/does/not/exist.mp4"));
+			Assert.Equal(MediaElementState.Failed, mediaElement.CurrentState);
+			mediaElement.Play();
+
+			// Act
+			await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+
+			// Assert
+			Assert.Equal(0f, handler.Manager!.NativePlayer!.Rate);
+			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PlayRightAfterTheSourceIsSetStartsIt(bool isReplacingPlayingMedia)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var manager = handler.Manager!;
+			var player = manager.NativePlayer!;
+			await manager.TakeSourceUpdates();
+			if (isReplacingPlayingMedia)
+			{
+				await LoadAsync(mediaElement, handler, ResourceSource(VideoResource));
+				mediaElement.Play();
+				await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "Precondition: the first source did not play.");
+			}
+
+			// Act
+			mediaElement.Source = ResourceSource(NtscVideoResource);
+			var newItem = player.CurrentItem!;
+			mediaElement.Play();
+
+			// Assert
+			await WaitUntilAsync(() => newItem.CurrentTime.Seconds > 0.2 && mediaElement.CurrentState is MediaElementState.Playing, "Play() did not start the source that was still loading.");
+			Assert.Equal(1f, player.Rate);
 		});
 	}
 
@@ -864,4 +981,6 @@ public class MediaManagerPlaybackAppleTests : AppleMediaElementTestBase
 			Assert.Equal(1, events.Ended);
 		});
 	}
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

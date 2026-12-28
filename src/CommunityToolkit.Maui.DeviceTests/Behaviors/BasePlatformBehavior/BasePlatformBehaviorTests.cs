@@ -240,6 +240,18 @@ public class BasePlatformBehaviorTests : StatusBarTestBase
 		await AssertionExtensions.WaitForGC(behaviorReference, labelReference, platformViewReference);
 	}
 
+	// ICommunityToolkitBehavior<TView>.View and .OnViewPropertyChanged(object, ...) are protected interface members (the behaviors, not their
+	// users, call them), so the tests reach them through reflection.
+	static object? ViewOfBehaviorInterface(ProbeBehavior behavior) =>
+		(typeof(ICommunityToolkitBehavior<Label>).GetProperty("View", BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("ICommunityToolkitBehavior<TView> no longer has a protected View property."))
+		.GetValue(behavior);
+
+	static void RaiseViewPropertyChanged(ProbeBehavior behavior, object sender, string propertyName) =>
+		(typeof(ICommunityToolkitBehavior<Label>).GetMethod("OnViewPropertyChanged", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(object), typeof(PropertyChangedEventArgs)])
+			?? throw new InvalidOperationException("ICommunityToolkitBehavior<TView> no longer has a protected OnViewPropertyChanged(object, PropertyChangedEventArgs)."))
+		.Invoke(behavior, [sender, new PropertyChangedEventArgs(propertyName)]);
+
 	// The label and the behavior live in this method only, so no caller local keeps them alive (the leak test pattern in the README).
 	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
 	async Task<(WeakReference Behavior, WeakReference Label, WeakReference PlatformView)> HostAndDetachNewBehaviorAsync()
@@ -269,18 +281,6 @@ public class BasePlatformBehaviorTests : StatusBarTestBase
 	// MAUI detaches the probe from the label's Unloaded event on the UI thread; the label's unloaded state flips before that handler ran.
 	Task WaitForDetachAsync(ProbeBehavior behavior, int detachedCount = 1) =>
 		AssertEventuallyOnMainThread(() => behavior.DetachedCount >= detachedCount && !behavior.IsAttached, $"The behavior was not detached {detachedCount} time(s) (DetachedCount = {behavior.DetachedCount}, IsAttached = {behavior.IsAttached}).");
-
-	// ICommunityToolkitBehavior<TView>.View and .OnViewPropertyChanged(object, ...) are protected interface members (the behaviors, not their
-	// users, call them), so the tests reach them through reflection.
-	static object? ViewOfBehaviorInterface(ProbeBehavior behavior) =>
-		(typeof(ICommunityToolkitBehavior<Label>).GetProperty("View", BindingFlags.Instance | BindingFlags.NonPublic)
-			?? throw new InvalidOperationException("ICommunityToolkitBehavior<TView> no longer has a protected View property."))
-		.GetValue(behavior);
-
-	static void RaiseViewPropertyChanged(ProbeBehavior behavior, object sender, string propertyName) =>
-		(typeof(ICommunityToolkitBehavior<Label>).GetMethod("OnViewPropertyChanged", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(object), typeof(PropertyChangedEventArgs)])
-			?? throw new InvalidOperationException("ICommunityToolkitBehavior<TView> no longer has a protected OnViewPropertyChanged(object, PropertyChangedEventArgs)."))
-		.Invoke(behavior, [sender, new PropertyChangedEventArgs(propertyName)]);
 
 	sealed class ProbeBehavior : BasePlatformBehavior<Label>
 	{

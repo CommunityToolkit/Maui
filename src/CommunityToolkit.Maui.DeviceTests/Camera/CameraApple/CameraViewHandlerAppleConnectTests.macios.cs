@@ -230,6 +230,39 @@ public class CameraViewHandlerAppleConnectTests : CameraHandlerTestBase
 		});
 	}
 
+	[Fact]
+	public async Task PreviewAspectScalesThePreviewInTheViewOfThePlatformViewFactoryOfTheApp()
+	{
+		SetupBuilder();
+		var provider = new AppleFakeCameraProvider { AvailableCameras = [] };
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			var view = new CameraView { PreviewAspect = Aspect.AspectFill };
+			var platformViewOfTheApp = new UIView();
+
+			// Act
+			var (handler, exception, _) = CreateHandlerWithThePlatformViewFactoryOfTheApp(view, provider, () => platformViewOfTheApp);
+
+			try
+			{
+				// Assert
+				Assert.Null(exception);
+				Assert.NotNull(handler);
+				var previewView = new CameraManagerAccessor(handler.CameraManager).PreviewView;
+				Assert.NotNull(previewView);
+				Assert.Same(platformViewOfTheApp, previewView.Superview);
+				var previewLayer = Assert.IsType<AVCaptureVideoPreviewLayer>(previewView.Layer, exactMatch: false);
+				Assert.Equal(AVLayerVideoGravity.ResizeAspectFill, previewLayer.VideoGravity);
+			}
+			finally
+			{
+				DisconnectAndRelease(view);
+			}
+		});
+	}
+
 	// The view of an app's factory stays the app's, which may keep or reuse it: the handler takes out and releases only the preview that it put in
 	[Fact]
 	public async Task DisconnectingAHandlerWhosePlatformViewCameFromThePlatformViewFactoryOfTheAppTakesThePreviewOutOfThatViewAndLeavesItToTheApp()
@@ -630,6 +663,29 @@ public class CameraViewHandlerAppleConnectTests : CameraHandlerTestBase
 		});
 	}
 
+	// The factory is static: it is set only while a handler creates its platform view, so that no other handler gets a view from it
+	static void WithThePlatformViewFactoryOfTheApp(Func<UIView> createPlatformView, Action action)
+	{
+		var previousFactory = CameraViewHandler.PlatformViewFactory;
+		CameraViewHandler.PlatformViewFactory = _ => createPlatformView();
+
+		try
+		{
+			action();
+		}
+		finally
+		{
+			CameraViewHandler.PlatformViewFactory = previousFactory;
+		}
+	}
+
+	static void DisconnectAndRelease(CameraView view)
+	{
+		view.Handler?.DisconnectHandler();
+		view.Handler = null;
+		view.Dispose();
+	}
+
 	// Disconnecting the handler at the end disposes the manager, whose session stop raises if a failed start left its configuration block open.
 	async Task ConnectAsync(ICameraProvider provider, Action<CameraView, CameraViewHandler, IReadOnlyList<Exception>, IReadOnlyList<Exception>> test, CameraInfo? selectedCamera = null)
 	{
@@ -675,28 +731,5 @@ public class CameraViewHandlerAppleConnectTests : CameraHandlerTestBase
 		}
 
 		return (handler, exception, context.Drain());
-	}
-
-	// The factory is static: it is set only while a handler creates its platform view, so that no other handler gets a view from it
-	static void WithThePlatformViewFactoryOfTheApp(Func<UIView> createPlatformView, Action action)
-	{
-		var previousFactory = CameraViewHandler.PlatformViewFactory;
-		CameraViewHandler.PlatformViewFactory = _ => createPlatformView();
-
-		try
-		{
-			action();
-		}
-		finally
-		{
-			CameraViewHandler.PlatformViewFactory = previousFactory;
-		}
-	}
-
-	static void DisconnectAndRelease(CameraView view)
-	{
-		view.Handler?.DisconnectHandler();
-		view.Handler = null;
-		view.Dispose();
 	}
 }

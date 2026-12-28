@@ -15,40 +15,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 {
-	static async Task<CameraInfo> GetCameraAsync(Func<CameraInfo, bool> predicate, string skipReason)
-	{
-		var camera = (await GetRealCamerasAsync()).FirstOrDefault(predicate);
-		Skip.If(camera is null, skipReason);
-		return camera;
-	}
-
-	static async Task<bool> IsNativeExtensionAvailableAsync(CameraInfo camera, int extensionMode)
-	{
-		var context = AppContext;
-		var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-		var nativeProvider = (await GetNativeCameraProviderAsync()).JavaCast<AndroidX.Camera.Core.ICameraProvider>();
-		var future = ExtensionsManager.GetInstanceAsync(context, nativeProvider) ?? throw new InvalidOperationException("CameraX has no extensions manager.");
-
-		future.AddListenerOnMainThread(context, () =>
-		{
-			try
-			{
-				var extensionsManager = (ExtensionsManager)future.Get()!;
-				completion.TrySetResult(extensionsManager.IsExtensionAvailable(camera.CameraSelector!, extensionMode));
-			}
-			catch (Exception ex)
-			{
-				completion.TrySetException(ex);
-			}
-		});
-
-		return await completion.Task.WaitAsync(CameraTimeout);
-	}
-
-	// A camera bound through an extension-enabled CameraSelector carries the vendor extension's SessionProcessor, a plain one has none.
-	static AndroidX.Camera.Core.Impl.ISessionProcessor? GetSessionProcessorOfTheBoundCamera(ManagerSession session) =>
-		(session.Native<ICamera>("camera") ?? throw new InvalidOperationException("The manager has no bound camera.")).ExtendedConfig!.GetSessionProcessor(null);
-
 	[Fact]
 	public async Task UpdateFlashModeBeforeConnectingDoesNotChangeTheFlashModeOfTheCameraThatConnectsLater()
 	{
@@ -178,6 +144,7 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 	[Fact]
 	public async Task UpdateZoomSetsTheNativeZoomRatio()
 	{
+		// Arrange
 		SetupBuilder();
 		var camera = await GetCameraAsync(camera => camera.MaximumZoomFactor > 1f, "No camera of this device can zoom in.");
 		var ratio = Math.Min(2f, camera.MaximumZoomFactor);
@@ -186,12 +153,26 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 		{
 			await WaitForNativeZoomAsync(camera.DeviceId, 1f);
 
-			session.Manager.UpdateZoom(ratio);
+			// Act
+			UpdateZoomOfViewAndManager(session, ratio);
+
+			// Assert
 			await WaitForNativeZoomAsync(camera.DeviceId, ratio);
 
-			session.Manager.UpdateZoom(1f);
+			// Act
+			UpdateZoomOfViewAndManager(session, 1f);
+
+			// Assert
 			await WaitForNativeZoomAsync(camera.DeviceId, 1f);
 		}, view: new CameraView { SelectedCamera = camera });
+
+		// After it binds the camera, the manager requests the ZoomFactor of the view a second time. That request can come after this one, and would undo
+		// a zoom that the view doesn't have.
+		static void UpdateZoomOfViewAndManager(ManagerSession session, float zoomFactor)
+		{
+			session.View.ZoomFactor = zoomFactor;
+			session.Manager.UpdateZoom(zoomFactor);
+		}
 	}
 
 	[Theory]
@@ -264,6 +245,28 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 				session.Native<AndroidX.Camera.Core.ResolutionSelector.ResolutionSelector>("resolutionSelector")!.AllowedResolutionMode);
 			await WaitUntilCameraIsStreamingAsync(session);
 		}, view: new CameraView { SelectedCamera = camera });
+	}
+
+	[Fact]
+	public async Task ThePreviewHasTheAspectRatioOfThePhoto()
+	{
+		// Arrange
+		SetupBuilder();
+		var camera = (await GetRealCamerasAsync())[0];
+		var photoSizes = camera.SupportedResolutions.Where(size => Math.Abs(size.Width / size.Height - 4d / 3) < 0.02).ToList();
+		Skip.If(photoSizes.Count is 0, "The camera has no 4:3 capture size.");
+		var largestPhotoSize = photoSizes.MaxBy(size => size.Width * size.Height);
+
+		await RunWithStreamingSessionAsync(session =>
+		{
+			// Act
+			var (captureWidth, captureHeight) = session.CaptureResolution;
+			var (previewWidth, previewHeight) = session.PreviewResolution;
+
+			// Assert
+			Assert.InRange((double)previewWidth / previewHeight - (double)captureWidth / captureHeight, -0.03, 0.03);
+			return Task.CompletedTask;
+		}, createView: () => new CameraView { SelectedCamera = camera, ImageCaptureResolution = largestPhotoSize });
 	}
 
 	[Fact]
@@ -523,12 +526,6 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 		});
 	}
 
-	// A TextureView viewfinder (the Compatible mode, which Android 8.x always uses) follows the screen, not the device
-	static int GetExpectedPreviewRotation(PreviewView previewView, int deviceRotation) =>
-		previewView.GetImplementationMode() == PreviewView.ImplementationMode.Compatible
-			? (int)(previewView.Display ?? throw new InvalidOperationException("The viewfinder is not on a screen.")).Rotation
-			: deviceRotation;
-
 	[Fact]
 	public async Task UnknownOrientationDoesNotChangeTheTargetRotation()
 	{
@@ -578,9 +575,6 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 	{
 		Assert.Equal(expectedRotation, InvokeGetSurfaceRotation(degrees));
 	}
-
-	static int InvokeGetSurfaceRotation(int degrees) =>
-		(int)typeof(CameraManager).GetMethod("GetSurfaceRotation", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [degrees])!;
 
 	[Fact]
 	public async Task OrientationChangesBeforeConnectingAndAfterDisposeDoNotThrow()
@@ -849,4 +843,47 @@ public class CameraManagerControlAndroidTests : CameraAndroidTestBase
 			await WaitForStreamingAsync(session);
 		});
 	}
+
+	static async Task<CameraInfo> GetCameraAsync(Func<CameraInfo, bool> predicate, string skipReason)
+	{
+		var camera = (await GetRealCamerasAsync()).FirstOrDefault(predicate);
+		Skip.If(camera is null, skipReason);
+		return camera;
+	}
+
+	static async Task<bool> IsNativeExtensionAvailableAsync(CameraInfo camera, int extensionMode)
+	{
+		var context = AppContext;
+		var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var nativeProvider = (await GetNativeCameraProviderAsync()).JavaCast<AndroidX.Camera.Core.ICameraProvider>();
+		var future = ExtensionsManager.GetInstanceAsync(context, nativeProvider) ?? throw new InvalidOperationException("CameraX has no extensions manager.");
+
+		future.AddListenerOnMainThread(context, () =>
+		{
+			try
+			{
+				var extensionsManager = (ExtensionsManager)future.Get()!;
+				completion.TrySetResult(extensionsManager.IsExtensionAvailable(camera.CameraSelector!, extensionMode));
+			}
+			catch (Exception ex)
+			{
+				completion.TrySetException(ex);
+			}
+		});
+
+		return await completion.Task.WaitAsync(CameraTimeout);
+	}
+
+	// A camera bound through an extension-enabled CameraSelector carries the vendor extension's SessionProcessor, a plain one has none.
+	static AndroidX.Camera.Core.Impl.ISessionProcessor? GetSessionProcessorOfTheBoundCamera(ManagerSession session) =>
+		(session.Native<ICamera>("camera") ?? throw new InvalidOperationException("The manager has no bound camera.")).ExtendedConfig!.GetSessionProcessor(null);
+
+	// A TextureView viewfinder (the Compatible mode, which Android 8.0 through 12 use by default) follows the screen, not the device
+	static int GetExpectedPreviewRotation(PreviewView previewView, int deviceRotation) =>
+		previewView.GetImplementationMode() == PreviewView.ImplementationMode.Compatible
+			? (int)(previewView.Display ?? throw new InvalidOperationException("The viewfinder is not on a screen.")).Rotation
+			: deviceRotation;
+
+	static int InvokeGetSurfaceRotation(int degrees) =>
+		(int)typeof(CameraManager).GetMethod("GetSurfaceRotation", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [degrees])!;
 }

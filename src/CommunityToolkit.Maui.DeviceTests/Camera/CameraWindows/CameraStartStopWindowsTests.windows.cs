@@ -1217,16 +1217,6 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		});
 	}
 
-	sealed partial class SoftwareBitmapScenario : PlatformCameraScenario
-	{
-		protected override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
-	}
-
-	sealed partial class FrameScenario : FrameAnalysisCameraScenario
-	{
-		public override void AnalyzeFrame(CameraFrame frame) { }
-	}
-
 	[Fact]
 	public async Task ReusingPreviewDuringAttachmentKeepsRecordingWaiting()
 	{
@@ -1288,6 +1278,28 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		});
 	}
 
+	internal static async Task<WindowsScriptedMediaFoundation.Request<bool>> OpenTheCameraOfTheLatestStartAsync(WindowsScriptedMediaFoundation mediaFoundation)
+	{
+		var resolutionChanges = mediaFoundation.ResolutionChanges.Count;
+
+		mediaFoundation.Initializations[^1].Answer.SetResult(true);
+
+		await AssertHelpers.AssertEventually(() => mediaFoundation.ResolutionChanges.Count > resolutionChanges, (int)timeout.TotalMilliseconds,
+			message: "The start did not apply the capture resolution once Media Foundation opened the camera.");
+
+		return mediaFoundation.ResolutionChanges[^1];
+	}
+
+	sealed partial class SoftwareBitmapScenario : PlatformCameraScenario
+	{
+		protected override MediaCaptureMemoryPreference MemoryPreference => MediaCaptureMemoryPreference.Cpu;
+	}
+
+	sealed partial class FrameScenario : FrameAnalysisCameraScenario
+	{
+		public override void AnalyzeFrame(CameraFrame frame) { }
+	}
+
 	sealed partial class RestartedScenario(CancellationToken deadlineToken) : PlatformCameraScenario
 	{
 		readonly TaskCompletionSource firstAttachmentStartedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1297,6 +1309,8 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public ScenarioRegistration FirstRegistration { get; } = new();
 		public ScenarioRegistration RestartedRegistration { get; } = new();
 		public Task FirstAttachmentStartedTask => firstAttachmentStartedSource.Task;
+
+		public void CompleteFirstAttachment() => firstAttachmentFinishedSource.TrySetResult();
 
 		protected override void OnAttached() => Calls.Add("attach");
 
@@ -1312,8 +1326,6 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		}
 
 		protected override void OnDetached() => Calls.Add("detach");
-
-		public void CompleteFirstAttachment() => firstAttachmentFinishedSource.TrySetResult();
 	}
 
 	sealed partial class WaitingScenario : PlatformCameraScenario
@@ -1327,6 +1339,8 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public int AttachCount { get; private set; }
 		public int DetachCount { get; private set; }
 
+		public void CompleteAttachment() => attachmentFinishedSource.TrySetResult();
+
 		protected override void OnAttached() => AttachCount++;
 
 		protected override async Task<IDisposable?> AttachToMediaCapture(PlatformCameraSession session, CancellationToken token)
@@ -1338,8 +1352,6 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		}
 
 		protected override void OnDetached() => DetachCount++;
-
-		public void CompleteAttachment() => attachmentFinishedSource.TrySetResult();
 	}
 
 	sealed partial class ScenarioRegistration : IDisposable
@@ -1347,18 +1359,6 @@ public partial class CameraStartStopWindowsTests : CameraHandlerTestBase
 		public int DisposeCount { get; private set; }
 
 		public void Dispose() => DisposeCount++;
-	}
-
-	internal static async Task<WindowsScriptedMediaFoundation.Request<bool>> OpenTheCameraOfTheLatestStartAsync(WindowsScriptedMediaFoundation mediaFoundation)
-	{
-		var resolutionChanges = mediaFoundation.ResolutionChanges.Count;
-
-		mediaFoundation.Initializations[^1].Answer.SetResult(true);
-
-		await AssertHelpers.AssertEventually(() => mediaFoundation.ResolutionChanges.Count > resolutionChanges, (int)timeout.TotalMilliseconds,
-			message: "The start did not apply the capture resolution once Media Foundation opened the camera.");
-
-		return mediaFoundation.ResolutionChanges[^1];
 	}
 
 	internal static CameraInfo CreateCamera(string deviceId, params ImageEncodingProperties[] photoResolutions)

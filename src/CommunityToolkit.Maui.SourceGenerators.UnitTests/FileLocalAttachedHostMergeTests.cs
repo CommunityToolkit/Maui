@@ -8,21 +8,6 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 /// </summary>
 public class FileLocalAttachedHostMergeTests
 {
-	static string CreateHostSource(string modifiers, string propertyName) =>
-		/* language=C#-test */
-		//lang=csharp
-		$$"""
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace A;
-
-		[AttachedBindableProperty<int>("{{propertyName}}")]
-		{{modifiers}} partial class H : View
-		{
-		}
-		""";
-
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
@@ -115,6 +100,21 @@ public class FileLocalAttachedHostMergeTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && !diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 		AssertGeneratedOnce(result.GetSource("A.H.g.cs"), "TagProperty");
 	}
+
+	static string CreateHostSource(string modifiers, string propertyName) =>
+		/* language=C#-test */
+		//lang=csharp
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace A;
+
+		[AttachedBindableProperty<int>("{{propertyName}}")]
+		{{modifiers}} partial class H : View
+		{
+		}
+		""";
 
 	static void AssertOnlyTheDuplicateNameIsReported(GeneratedCodeResult result)
 	{

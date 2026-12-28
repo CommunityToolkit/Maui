@@ -8,17 +8,7 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // ends while an alert is still visible) would leak into the next test: every test ends with CleanUpAlertsAsync (per platform).
 public abstract partial class AlertsTestBase : CommunityToolkitHandlerTestBase
 {
-	protected override async ValueTask DisposeAsyncCore()
-	{
-		try
-		{
-			await base.DisposeAsyncCore();
-		}
-		finally
-		{
-			await InvokeOnMainThreadAsync(CleanUpAlertsAsync);
-		}
-	}
+	const DynamicallyAccessedMemberTypes staticAlertProperties = DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties;
 
 	// Snackbar.PlatformSnackbar and Toast.PlatformToast are private statics: the tests read native state from the object, or from the views
 	// it created.
@@ -33,7 +23,17 @@ public abstract partial class AlertsTestBase : CommunityToolkitHandlerTestBase
 		SetStaticProperty(typeof(Toast), "PlatformToast", null);
 	}
 
-	const DynamicallyAccessedMemberTypes staticAlertProperties = DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties;
+	protected override async ValueTask DisposeAsyncCore()
+	{
+		try
+		{
+			await base.DisposeAsyncCore();
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(CleanUpAlertsAsync);
+		}
+	}
 
 	static object? GetStaticProperty([DynamicallyAccessedMembers(staticAlertProperties)] Type type, string name)
 	{

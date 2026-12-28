@@ -16,37 +16,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public class CameraProviderAndroidTests : CameraAndroidTestBase
 {
-	static CameraCharacteristics GetCamera2Characteristics(string cameraId)
-	{
-		var cameraManager = (AndroidCameraManager)AppContext.GetSystemService(Context.CameraService)!;
-		return cameraManager.GetCameraCharacteristics(cameraId)!;
-	}
-
-	static int GetCamera2LensFacing(string cameraId) =>
-		((Java.Lang.Integer)GetCamera2Characteristics(cameraId).Get(CameraCharacteristics.LensFacing)!).IntValue();
-
-	static List<Size> GetCamera2JpegSizesInCameraProviderOrder(string cameraId)
-	{
-		var map = (StreamConfigurationMap)GetCamera2Characteristics(cameraId).Get(CameraCharacteristics.ScalerStreamConfigurationMap)!;
-		var sizes = new List<Size>();
-
-		sizes.AddRange((map.GetHighResolutionOutputSizes((int)ImageFormatType.Jpeg) ?? []).Select(size => new Size(size.Width, size.Height)));
-
-		sizes.AddRange((map.GetOutputSizes((int)ImageFormatType.Jpeg) ?? []).Select(size => new Size(size.Width, size.Height)));
-		return sizes;
-	}
-
-	static async Task<IReadOnlyList<CameraInfo>> RefreshAsync(CameraProvider provider)
-	{
-		await provider.RefreshAvailableCameras(CancellationToken.None).WaitAsync(CameraTimeout);
-		return provider.AvailableCameras ?? throw new InvalidOperationException("RefreshAvailableCameras left AvailableCameras null.");
-	}
-
-	static void SetAvailableCameras(CameraProvider provider, IReadOnlyList<CameraInfo>? cameras) =>
-		typeof(CameraProvider).GetProperty(nameof(CameraProvider.AvailableCameras))!.GetSetMethod(true)!.Invoke(provider, [cameras]);
-
-	static CameraInfo CreateInfo(string id) => new("Camera " + id, id, CameraPosition.Rear, false, 1, 1, [], null!);
-
 	[Fact]
 	public void AvailableCamerasIsNullUntilTheyAreRefreshed()
 	{
@@ -335,12 +304,6 @@ public class CameraProviderAndroidTests : CameraAndroidTestBase
 		Assert.Same(first, second);
 	}
 
-	static List<Size>? GetCamera2HighResolutionSizes(string cameraId)
-	{
-		var map = (StreamConfigurationMap)GetCamera2Characteristics(cameraId).Get(CameraCharacteristics.ScalerStreamConfigurationMap)!;
-		return map.GetHighResolutionOutputSizes((int)ImageFormatType.Jpeg)?.Select(size => new Size(size.Width, size.Height)).ToList();
-	}
-
 	[Fact]
 	public async Task RefreshListsTheHighResolutionSizesBeforeTheNormalSizesOfACameraThatSupportsThem()
 	{
@@ -397,17 +360,6 @@ public class CameraProviderAndroidTests : CameraAndroidTestBase
 		var provider = await RefreshAndDisposeAsync();
 
 		await AssertCollectedAsync(("CameraProvider", provider));
-	}
-
-	// The provider only lives in this method, so that no local of the test keeps it alive.
-	static async Task<WeakReference> RefreshAndDisposeAsync()
-	{
-		var provider = new CameraProvider();
-		provider.AvailableCamerasChanged += (_, _) => { };
-		await RefreshAsync(provider);
-		var reference = new WeakReference(provider);
-		provider.Dispose();
-		return reference;
 	}
 
 	[Fact]
@@ -479,6 +431,54 @@ public class CameraProviderAndroidTests : CameraAndroidTestBase
 		Assert.IsType<CameraUnavailableException>(initializationException.Cause);
 		Assert.Null(provider.AvailableCameras);
 		Assert.Equal(0, raised);
+	}
+
+	static CameraCharacteristics GetCamera2Characteristics(string cameraId)
+	{
+		var cameraManager = (AndroidCameraManager)AppContext.GetSystemService(Context.CameraService)!;
+		return cameraManager.GetCameraCharacteristics(cameraId)!;
+	}
+
+	static int GetCamera2LensFacing(string cameraId) =>
+		((Java.Lang.Integer)GetCamera2Characteristics(cameraId).Get(CameraCharacteristics.LensFacing)!).IntValue();
+
+	static List<Size> GetCamera2JpegSizesInCameraProviderOrder(string cameraId)
+	{
+		var map = (StreamConfigurationMap)GetCamera2Characteristics(cameraId).Get(CameraCharacteristics.ScalerStreamConfigurationMap)!;
+		var sizes = new List<Size>();
+
+		sizes.AddRange((map.GetHighResolutionOutputSizes((int)ImageFormatType.Jpeg) ?? []).Select(size => new Size(size.Width, size.Height)));
+
+		sizes.AddRange((map.GetOutputSizes((int)ImageFormatType.Jpeg) ?? []).Select(size => new Size(size.Width, size.Height)));
+		return sizes;
+	}
+
+	static async Task<IReadOnlyList<CameraInfo>> RefreshAsync(CameraProvider provider)
+	{
+		await provider.RefreshAvailableCameras(CancellationToken.None).WaitAsync(CameraTimeout);
+		return provider.AvailableCameras ?? throw new InvalidOperationException("RefreshAvailableCameras left AvailableCameras null.");
+	}
+
+	static void SetAvailableCameras(CameraProvider provider, IReadOnlyList<CameraInfo>? cameras) =>
+		typeof(CameraProvider).GetProperty(nameof(CameraProvider.AvailableCameras))!.GetSetMethod(true)!.Invoke(provider, [cameras]);
+
+	static CameraInfo CreateInfo(string id) => new("Camera " + id, id, CameraPosition.Rear, false, 1, 1, [], null!);
+
+	static List<Size>? GetCamera2HighResolutionSizes(string cameraId)
+	{
+		var map = (StreamConfigurationMap)GetCamera2Characteristics(cameraId).Get(CameraCharacteristics.ScalerStreamConfigurationMap)!;
+		return map.GetHighResolutionOutputSizes((int)ImageFormatType.Jpeg)?.Select(size => new Size(size.Width, size.Height)).ToList();
+	}
+
+	// The provider only lives in this method, so that no local of the test keeps it alive.
+	static async Task<WeakReference> RefreshAndDisposeAsync()
+	{
+		var provider = new CameraProvider();
+		provider.AvailableCamerasChanged += (_, _) => { };
+		await RefreshAsync(provider);
+		var reference = new WeakReference(provider);
+		provider.Dispose();
+		return reference;
 	}
 
 	Task LimitCameraXToNoCameraAsync() => ReconfigureCameraXAsync(new CameraSelector.Builder().AddCameraFilter(new NoCameraFilter())!.Build()!);

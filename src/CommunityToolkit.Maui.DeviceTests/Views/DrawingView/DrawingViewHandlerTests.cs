@@ -13,15 +13,15 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public partial class DrawingViewHandlerTests : CommunityToolkitHandlerTestBase
 {
-	static readonly Color red = Colors.Red;
-	static readonly Color blue = Colors.Blue;
-	static readonly Color white = Colors.White;
-
 	const string unloadedNotRaisedReason = "The host did not raise VisualElement.Unloaded for the DrawingView after it left the window (observed on iOS and Mac Catalyst in the headless runner, which has no MAUI Window). DrawingView.OnDrawingViewUnloaded is covered on every platform by UnloadedEventStopsTheHandlerListeningAndTheDrawingViewKeepsListening, which raises the event itself.";
 
 	const string unloadedFieldMissingReason = "MAUI's VisualElement no longer keeps its Unloaded subscribers in the private _unloaded field, so the event cannot be raised without a window.";
 
 	const string loadedFieldMissingReason = "MAUI's VisualElement no longer keeps its Loaded subscribers in the private _loaded field, so the event cannot be raised while the view stays in the window.";
+
+	static readonly Color red = Colors.Red;
+	static readonly Color blue = Colors.Blue;
+	static readonly Color white = Colors.White;
 
 	// MAUI 10 keeps the Loaded and Unloaded subscribers of a VisualElement in these private delegate fields (verified in Microsoft.Maui.Controls 10.0.90).
 	static readonly FieldInfo? unloadedField = typeof(VisualElement).GetField("_unloaded", BindingFlags.Instance | BindingFlags.NonPublic);

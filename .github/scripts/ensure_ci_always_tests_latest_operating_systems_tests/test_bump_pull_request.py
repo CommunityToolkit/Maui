@@ -294,6 +294,79 @@ class RebuildChangeTests(unittest.TestCase):
         self.assertNotIn('rm -rf', '\n'.join(rebuilt.inserted_lines))
         self.assertIn("api-level: '38.0'", '\n'.join(rebuilt.inserted_lines))
 
+    def test_a_carried_four_kb_move_onto_the_level_of_the_sixteen_kb_leg_is_rebuilt(self) -> None:
+        rebuilt = module.rebuild_change(self.pinned, change('android-leg:google_apis:37', '37.2', '37.0'))
+        self.assertEqual((rebuilt.line, rebuilt.old, rebuilt.new), (411, '37.0', '37.2'))
+
+    def test_a_carried_four_kb_insert_onto_the_level_of_the_sixteen_kb_leg_is_rebuilt(self) -> None:
+        # Arrange
+        lines = fixture('repo/device-tests.yml').decode('utf-8').split('\n')
+        pinned = read_with('\n'.join(lines[:407] + lines[412:]))
+        listed = change('android-leg:google_apis:37', '37.2', '', 'insert-android-leg', inserted_lines=['x'])
+
+        # Act
+        rebuilt = module.rebuild_change(pinned, listed)
+
+        # Assert
+        self.assertEqual((rebuilt.kind, rebuilt.new), ('insert-android-leg', '37.2'))
+
+    def test_a_carried_sixteen_kb_insert_onto_the_level_of_another_sixteen_kb_leg_is_dropped(self) -> None:
+        listed = change('android-leg:google_apis_ps16k:38', '37.2', '', 'insert-android-leg', inserted_lines=['x'])
+        self.assertIsNone(module.rebuild_change(self.pinned, listed))
+
+    def test_a_closed_removal_is_rejected_for_its_own_level_only(self) -> None:
+        # Arrange
+        removal = change('android-leg:google_apis_ps16k:37', 'removed', '37.2', 'remove-android-leg')
+        closed = pull(100, body_of(removal), state='closed')
+
+        # Act
+        rejected = module._find_rejected_changes([], [closed])
+
+        # Assert
+        self.assertEqual(rejected, [{'pin': 'android-leg:google_apis_ps16k:37', 'new': 'removed-from-37.2', 'pull_request': 100}])
+
+    def test_a_carried_sixteen_kb_move_onto_the_level_of_a_four_kb_leg_is_dropped(self) -> None:
+        self.assertIsNone(module.rebuild_change(self.pinned, change('android-leg:google_apis_ps16k:37', '37.0', '37.2')))
+
+    def test_a_carried_removal_follows_its_leg_on_main(self) -> None:
+        listed = change('android-leg:google_apis_ps16k:37', 'removed', '37.2', 'remove-android-leg')
+        rebuilt = module.rebuild_change(self.pinned, listed)
+        self.assertEqual((rebuilt.kind, rebuilt.line, rebuilt.old, rebuilt.new, rebuilt.inserted_lines),
+                         ('remove-android-leg', 415, '37.2', 'removed', []))
+        self.assertEqual((rebuilt.pin, rebuilt.family), ('android-leg:google_apis_ps16k:37', 'android'))
+
+    def test_a_carried_removal_is_found_where_the_leg_is_now(self) -> None:
+        text = fixture('repo/device-tests.yml').decode('utf-8')
+        moved = replaced_once(text, "                    # Android 17 with 4 KB pages.\n",
+                              "                    # a\n                    # Android 17 with 4 KB pages.\n")
+        rebuilt = module.rebuild_change(read_with(device_tests=moved),
+                                        change('android-leg:google_apis_ps16k:37', 'removed', '37.2', 'remove-android-leg'))
+        self.assertEqual(rebuilt.line, 416)
+
+    def test_a_carried_removal_is_dropped_when_main_changed_or_lost_the_leg(self) -> None:
+        for pin, old in (('android-leg:google_apis_ps16k:37', '37.3'), ('android-leg:google_apis_ps16k:38', '38.0'),
+                         ('android-leg:google_apis_ps16k:36', '36.1')):
+            with self.subTest(pin + old):
+                self.assertIsNone(module.rebuild_change(self.pinned, change(pin, 'removed', old, 'remove-android-leg')))
+
+    def test_a_carried_removal_of_a_leg_that_is_not_a_sixteen_kb_leg_is_dropped(self) -> None:
+        for pin, old in (('android-leg:google_apis:37', '37.0'), ('android-leg:default:27', '27')):
+            with self.subTest(pin):
+                self.assertIsNone(module.rebuild_change(self.pinned, change(pin, 'removed', old, 'remove-android-leg')))
+
+    def test_a_carried_removal_with_a_malformed_body_entry_is_dropped(self) -> None:
+        pin = 'android-leg:google_apis_ps16k:37'
+        for listed in (change(pin, 'removed', '', 'remove-android-leg'), change(pin, 'removed', '37.x', 'remove-android-leg'),
+                       change(pin, '37.3', '37.2', 'remove-android-leg'), change(pin, '', '37.2', 'remove-android-leg'),
+                       change('android-leg:google_apis_ps16k', 'removed', '37.2', 'remove-android-leg'),
+                       change(pin, 'removed', '37.2', 'remove-android-leg', file='.github/workflows/dotnet-build.yml')):
+            with self.subTest(listed):
+                self.assertIsNone(module.rebuild_change(self.pinned, listed))
+
+    def test_a_removal_listed_with_another_family_is_dropped(self) -> None:
+        listed = change('android-leg:google_apis_ps16k:37', 'removed', '37.2', 'remove-android-leg', family='runner-labels')
+        self.assertIsNone(module.rebuild_change(self.pinned, listed))
+
     def test_a_malformed_level_or_version_is_dropped_without_a_crash(self) -> None:
         for kind, pin, old, new in (('replace-api-level', 'android-leg:google_apis_ps16k:37', '37.2', '38.x'),
                                     ('replace-api-level', 'android-leg:google_apis_ps16k:37', 'x', '37.3'),

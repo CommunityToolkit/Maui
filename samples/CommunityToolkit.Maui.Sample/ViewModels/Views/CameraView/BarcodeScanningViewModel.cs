@@ -34,6 +34,18 @@ public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraPro
 		? cameraProvider.RefreshAvailableCameras(token)
 		: Task.CompletedTask;
 
+	static void PerformHapticFeedback()
+	{
+		try
+		{
+			HapticFeedback.Default.Perform(HapticFeedbackType.Click);
+		}
+		catch (FeatureNotSupportedException)
+		{
+			// Not every device has a haptic engine
+		}
+	}
+
 	[RelayCommand]
 	async Task OnCodeDetectedAsync(string? code)
 	{
@@ -73,16 +85,4 @@ public abstract partial class BarcodeScanningViewModel(ICameraProvider cameraPro
 	}
 
 	bool IsRepeatOfRecentlyClosedCode(string code) => code == lastClosedCode && DateTimeOffset.UtcNow < ignoreLastClosedCodeUntil;
-
-	static void PerformHapticFeedback()
-	{
-		try
-		{
-			HapticFeedback.Default.Perform(HapticFeedbackType.Click);
-		}
-		catch (FeatureNotSupportedException)
-		{
-			// Not every device has a haptic engine
-		}
-	}
 }

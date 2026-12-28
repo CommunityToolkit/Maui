@@ -83,7 +83,7 @@ public partial class CameraPreviewEffectTests
 			Assert.Equal(PreviewView.ImplementationMode.Compatible, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
 
 			await InvokeOnMainThreadAsync(run.Manager.StopCameraPreview);
-			Assert.Equal(PreviewView.ImplementationMode.Performance, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			Assert.Equal(ExpectedDefaultImplementationMode, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
 		});
 	}
 
@@ -94,9 +94,9 @@ public partial class CameraPreviewEffectTests
 		{
 			var session = run.Session ?? throw new InvalidOperationException("No session.");
 			var previewView = Assert.IsType<PreviewView>(run.PlatformView);
-			Assert.Equal(PreviewView.ImplementationMode.Performance, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
+			Assert.Equal(ExpectedDefaultImplementationMode, await InvokeOnMainThreadAsync(previewView.GetImplementationMode));
 			var (surfaceViewCountBefore, _) = await GetViewfinderSurfaceCountsAsync(previewView);
-			Skip.If(surfaceViewCountBefore is 0, "This device already uses a TextureView in Performance mode, so it can't show the switch. Cover it with hardware check H1.");
+			Skip.If(surfaceViewCountBefore is 0, "This device already uses a TextureView by default, so it can't show the switch. Cover it with hardware check H1.");
 			Assert.False(await IsPreviewMagentaAsync(previewView));
 			var cameraBefore = session.Native<ICamera>("camera");
 

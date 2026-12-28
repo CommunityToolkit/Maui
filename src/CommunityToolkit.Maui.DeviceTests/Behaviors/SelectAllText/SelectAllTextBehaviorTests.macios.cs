@@ -15,46 +15,6 @@ public partial class SelectAllTextBehaviorTests
 
 	static bool CanAssertPlatformViewIsCollected => true;
 
-	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
-
-	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
-	{
-		switch (platformView)
-		{
-			case UISearchBar searchBar:
-				return GetNativeSelection(searchBar.SearchTextField);
-			case UITextField { SelectedTextRange: UITextRange range } textField:
-				return ((int)textField.GetOffsetFromPosition(textField.BeginningOfDocument, range.Start), (int)textField.GetOffsetFromPosition(range.Start, range.End));
-			case UITextView textView:
-				return ((int)textView.SelectedRange.Location, (int)textView.SelectedRange.Length);
-			default:
-				return (-1, -1);
-		}
-	}
-
-	static void CollapseNativeSelection(PlatformView platformView)
-	{
-		switch (platformView)
-		{
-			case UISearchBar searchBar:
-				CollapseNativeSelection(searchBar.SearchTextField);
-				break;
-			case UITextField textField:
-				textField.SelectedTextRange = textField.GetTextRange(textField.BeginningOfDocument, textField.BeginningOfDocument);
-				break;
-			case UITextView textView:
-				textView.SelectedRange = new NSRange(0, 0);
-				break;
-		}
-	}
-
-	static UITextField GetTextField(PlatformView platformView) => platformView switch
-	{
-		UITextField textField => textField,
-		UISearchBar searchBar => searchBar.SearchTextField,
-		_ => throw new InvalidOperationException($"Unexpected platform view {platformView.GetType()}")
-	};
-
 	[Theory]
 	[InlineData(InputKind.Entry)]
 	[InlineData(InputKind.SearchBar)]
@@ -346,6 +306,46 @@ public partial class SelectAllTextBehaviorTests
 			Assert.Empty(warnings);
 		}
 	}
+
+	private static partial Func<Task> ObservePlatformTextChanged(InputView input) => static () => Task.CompletedTask;
+
+	static (int Start, int Length) GetNativeSelection(PlatformView platformView)
+	{
+		switch (platformView)
+		{
+			case UISearchBar searchBar:
+				return GetNativeSelection(searchBar.SearchTextField);
+			case UITextField { SelectedTextRange: UITextRange range } textField:
+				return ((int)textField.GetOffsetFromPosition(textField.BeginningOfDocument, range.Start), (int)textField.GetOffsetFromPosition(range.Start, range.End));
+			case UITextView textView:
+				return ((int)textView.SelectedRange.Location, (int)textView.SelectedRange.Length);
+			default:
+				return (-1, -1);
+		}
+	}
+
+	static void CollapseNativeSelection(PlatformView platformView)
+	{
+		switch (platformView)
+		{
+			case UISearchBar searchBar:
+				CollapseNativeSelection(searchBar.SearchTextField);
+				break;
+			case UITextField textField:
+				textField.SelectedTextRange = textField.GetTextRange(textField.BeginningOfDocument, textField.BeginningOfDocument);
+				break;
+			case UITextView textView:
+				textView.SelectedRange = new NSRange(0, 0);
+				break;
+		}
+	}
+
+	static UITextField GetTextField(PlatformView platformView) => platformView switch
+	{
+		UITextField textField => textField,
+		UISearchBar searchBar => searchBar.SearchTextField,
+		_ => throw new InvalidOperationException($"Unexpected platform view {platformView.GetType()}")
+	};
 
 	sealed class LineTraceListener(List<string> lines) : TraceListener
 	{

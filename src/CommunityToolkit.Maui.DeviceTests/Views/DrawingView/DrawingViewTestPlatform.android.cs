@@ -12,16 +12,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 static partial class DrawingViewTestPlatform
 {
-	internal sealed class RecordingFrameLayout(Context context) : FrameLayout(context)
-	{
-		public List<bool> DisallowInterceptRequests { get; } = [];
-
-		public override void RequestDisallowInterceptTouchEvent(bool disallowIntercept)
-		{
-			DisallowInterceptRequests.Add(disallowIntercept);
-			base.RequestDisallowInterceptTouchEvent(disallowIntercept);
-		}
-	}
+	/// <summary>The density the toolkit divides touch coordinates by.</summary>
+	internal static double TouchDensity => DeviceDisplay.MainDisplayInfo.Density;
 
 	internal static MauiDrawingView CreateView(double width, double height)
 	{
@@ -47,9 +39,6 @@ static partial class DrawingViewTestPlatform
 
 	/// <summary>The density the platform view draws with (canvas.DisplayScale).</summary>
 	internal static double GetDrawDensity(MauiDrawingView view) => view.Resources!.DisplayMetrics!.Density;
-
-	/// <summary>The density the toolkit divides touch coordinates by.</summary>
-	internal static double TouchDensity => DeviceDisplay.MainDisplayInfo.Density;
 
 	internal static bool TouchDown(MauiDrawingView view, double x, double y) => Send(view, MotionEventActions.Down, x * TouchDensity, y * TouchDensity);
 
@@ -109,5 +98,16 @@ static partial class DrawingViewTestPlatform
 		}
 
 		return new DrawingPixelImage(width, height, pixels, scale);
+	}
+
+	internal sealed class RecordingFrameLayout(Context context) : FrameLayout(context)
+	{
+		public List<bool> DisallowInterceptRequests { get; } = [];
+
+		public override void RequestDisallowInterceptTouchEvent(bool disallowIntercept)
+		{
+			DisallowInterceptRequests.Add(disallowIntercept);
+			base.RequestDisallowInterceptTouchEvent(disallowIntercept);
+		}
 	}
 }

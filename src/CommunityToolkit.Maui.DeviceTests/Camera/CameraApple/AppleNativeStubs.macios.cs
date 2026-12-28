@@ -415,6 +415,16 @@ sealed class AppleMovieOutputConnectionStub : IDisposable
 		}
 	}
 
+	static AVCaptureConnection? ResolvableFromArrays(AVCaptureConnection? connection)
+	{
+		if (connection is not null)
+		{
+			AppleNativeHandles.MakeResolvableFromArrays(connection);
+		}
+
+		return connection;
+	}
+
 	IntPtr ConnectionWithMediaType(IntPtr self, IntPtr selector, IntPtr mediaType)
 	{
 		if (Runtime.GetNSObject(self) is not AVCaptureMovieFileOutput)
@@ -489,16 +499,6 @@ sealed class AppleMovieOutputConnectionStub : IDisposable
 		{
 			return false;
 		}
-	}
-
-	static AVCaptureConnection? ResolvableFromArrays(AVCaptureConnection? connection)
-	{
-		if (connection is not null)
-		{
-			AppleNativeHandles.MakeResolvableFromArrays(connection);
-		}
-
-		return connection;
 	}
 }
 
@@ -699,6 +699,8 @@ sealed class ApplePreviewLayerConnectionStub : IDisposable
 	readonly ObjCImplementationObject original;
 	readonly IntPtr layer;
 
+	int readCount;
+
 	public ApplePreviewLayerConnectionStub(CALayer previewLayer, AVCaptureConnection connection)
 	{
 		layer = AppleNativeHandles.Of(previewLayer);
@@ -708,8 +710,6 @@ sealed class ApplePreviewLayerConnectionStub : IDisposable
 	}
 
 	public AVCaptureConnection Connection { get; }
-
-	int readCount;
 
 	public int ReadCount => Volatile.Read(ref readCount);
 

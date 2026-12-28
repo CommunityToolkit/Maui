@@ -813,11 +813,6 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 
 	static void Log(string message) => Android.Util.Log.Info(logTag, message);
 
-	sealed class NonSeekableStream(byte[] content) : MemoryStream(content)
-	{
-		public override bool CanSeek => false;
-	}
-
 	// Reads nothing until the test releases it, so a call stays inside its copy of the stream
 	internal sealed class GatedStream(Stream inner) : Stream
 	{
@@ -825,8 +820,6 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 		readonly TaskCompletionSource releaseSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public Task ReadStartedTask => readStartedSource.Task;
-
-		public void Release() => releaseSource.TrySetResult();
 
 		public override bool CanRead => true;
 
@@ -841,6 +834,8 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 			get => throw new NotSupportedException();
 			set => throw new NotSupportedException();
 		}
+
+		public void Release() => releaseSource.TrySetResult();
 
 		public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
 		{
@@ -870,5 +865,10 @@ public sealed partial class SpeechToTextFromStreamTests : CommunityToolkitHandle
 
 			base.Dispose(disposing);
 		}
+	}
+
+	sealed class NonSeekableStream(byte[] content) : MemoryStream(content)
+	{
+		public override bool CanSeek => false;
 	}
 }

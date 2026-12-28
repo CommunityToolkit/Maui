@@ -87,33 +87,6 @@ public partial class ColorPickerTests
 		});
 	}
 
-	// The node that the view creates is what TalkBack reads. The value is its state description from API 30, and part of its name before;
-	// the hint is its hint text from API 26, and part of its name before.
-	static void AssertTalkBackReads(MauiColorPicker platformView, string name, string value, string? hint = null)
-	{
-		using var nodeInfo = platformView.CreateAccessibilityNodeInfo() ?? throw new InvalidOperationException("The view created no AccessibilityNodeInfo.");
-		if (OperatingSystem.IsAndroidVersionAtLeast(30))
-		{
-			Assert.Equal(name, nodeInfo.ContentDescription);
-			Assert.Equal(value, nodeInfo.StateDescription);
-		}
-		else if (OperatingSystem.IsAndroidVersionAtLeast(26) || hint is null)
-		{
-			Assert.Equal($"{name}, {value}", nodeInfo.ContentDescription);
-		}
-		else
-		{
-			Assert.Equal($"{name}, {value}, {hint}", nodeInfo.ContentDescription);
-		}
-
-		if (hint is not null && OperatingSystem.IsAndroidVersionAtLeast(26))
-		{
-			Assert.Equal(hint, nodeInfo.HintText);
-		}
-	}
-
-	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color) => handler.PlatformView.RaiseColorPicked(color);
-
 	[Fact]
 	public async Task SwatchKeepsShowingTheColorWhenTheBackgroundIsAGradient()
 	{
@@ -153,4 +126,31 @@ public partial class ColorPickerTests
 			Assert.False(pickerDialog.IsShowing);
 		});
 	}
+
+	// The node that the view creates is what TalkBack reads. The value is its state description from API 30, and part of its name before;
+	// the hint is its hint text from API 26, and part of its name before.
+	static void AssertTalkBackReads(MauiColorPicker platformView, string name, string value, string? hint = null)
+	{
+		using var nodeInfo = platformView.CreateAccessibilityNodeInfo() ?? throw new InvalidOperationException("The view created no AccessibilityNodeInfo.");
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			Assert.Equal(name, nodeInfo.ContentDescription);
+			Assert.Equal(value, nodeInfo.StateDescription);
+		}
+		else if (OperatingSystem.IsAndroidVersionAtLeast(26) || hint is null)
+		{
+			Assert.Equal($"{name}, {value}", nodeInfo.ContentDescription);
+		}
+		else
+		{
+			Assert.Equal($"{name}, {value}, {hint}", nodeInfo.ContentDescription);
+		}
+
+		if (hint is not null && OperatingSystem.IsAndroidVersionAtLeast(26))
+		{
+			Assert.Equal(hint, nodeInfo.HintText);
+		}
+	}
+
+	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color) => handler.PlatformView.RaiseColorPicked(color);
 }

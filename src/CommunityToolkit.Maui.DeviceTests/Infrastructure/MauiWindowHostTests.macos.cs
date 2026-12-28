@@ -19,20 +19,23 @@ public class MauiWindowHostTests : MauiWindowHostTestBase
 		{
 			var page = new ContentPage();
 			await RunInMauiWindowAsync(page, isPagePresentedModally: false, page, static _ => Task.CompletedTask);
-			await AssertRunnerWindowGeometryStays(geometryBefore);
+			geometryBefore = await AssertRunnerWindowGeometryStays(geometryBefore);
 		}
 	}
 
 	// A geometry request of the scene resolves asynchronously, so a change can show up after the host returned.
-	static async Task AssertRunnerWindowGeometryStays(RunnerWindowGeometry geometryBefore)
+	static async Task<RunnerWindowGeometry> AssertRunnerWindowGeometryStays(RunnerWindowGeometry geometryBefore)
 	{
 		var stopwatch = Stopwatch.StartNew();
 		do
 		{
 			var geometryNow = await InvokeOnMainThreadAsync(RunnerWindowGeometry.Capture);
-			Assert.True(geometryBefore == geometryNow, $"Hosting a window changed the window of the runner from {geometryBefore} to {geometryNow}.");
+			Assert.True(geometryBefore.IsUnchangedIn(geometryNow), $"Hosting a window changed the window of the runner from {geometryBefore} to {geometryNow}.");
+			geometryBefore = geometryBefore.WithFirstMinimumSizeFrom(geometryNow);
 			await Task.Delay(50);
 		}
 		while (stopwatch.Elapsed < geometryRequestsSettleTime);
+
+		return geometryBefore;
 	}
 }

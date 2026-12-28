@@ -335,8 +335,8 @@ public static class PopupExtensions
 	/// </summary>
 	/// <param name="page">The current page that provides access to the <see cref="INavigation"/> implementation.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <returns>A <see cref="PopupResultOrException"/> that holds the <see cref="IPopupResult"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (the popup stays open). Invalid arguments still throw; see the exceptions below.</returns>
-	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <returns>A <see cref="PopupResultOrException"/> that holds the <see cref="IPopupResult"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (this call does not close the popup). Invalid arguments still throw; see the exceptions below.</returns>
+	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="page"/> is <see langword="null"/>.</exception>
 	public static Task<PopupResultOrException> TryClosePopupAsync(this Page page, CancellationToken token = default)
 	{
@@ -350,9 +350,9 @@ public static class PopupExtensions
 	/// </summary>
 	/// <param name="page">The current page that provides access to the <see cref="INavigation"/> implementation.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="page"/> is <see langword="null"/>.</exception>
-	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
+	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	/// <exception cref="PopupNotFoundException">Thrown when the navigation shows no modal page, including a stale <see cref="INavigation"/>.</exception>
 	/// <exception cref="PopupBlockedException">Thrown when the top modal page is not a popup, for example when another page is above the popup.</exception>
 	public static Task<IPopupResult> ClosePopupAsync(this Page page, CancellationToken token = default)
@@ -367,8 +367,8 @@ public static class PopupExtensions
 	/// </summary>
 	/// <param name="navigation">The <see cref="INavigation"/> implementation that displays the popup.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <returns>A <see cref="PopupResultOrException"/> that holds the <see cref="IPopupResult"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (the popup stays open). Invalid arguments still throw; see the exceptions below.</returns>
-	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <returns>A <see cref="PopupResultOrException"/> that holds the <see cref="IPopupResult"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (this call does not close the popup). Invalid arguments still throw; see the exceptions below.</returns>
+	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="navigation"/> is <see langword="null"/>.</exception>
 	public static Task<PopupResultOrException> TryClosePopupAsync(this INavigation navigation, CancellationToken token = default)
 	{
@@ -382,9 +382,9 @@ public static class PopupExtensions
 	/// </summary>
 	/// <param name="navigation">The <see cref="INavigation"/> implementation that displays the popup.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="navigation"/> is <see langword="null"/>.</exception>
-	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
+	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	/// <exception cref="PopupNotFoundException">Thrown when the navigation shows no modal page, including a stale <see cref="INavigation"/>.</exception>
 	/// <exception cref="PopupBlockedException">Thrown when the top modal page is not a popup, for example when another page is above the popup.</exception>
 	public static Task<IPopupResult> ClosePopupAsync(this INavigation navigation, CancellationToken token = default)
@@ -401,8 +401,8 @@ public static class PopupExtensions
 	/// <param name="page">The current page that provides access to the <see cref="INavigation"/> implementation.</param>
 	/// <param name="result">The result returned to the code that awaits the popup.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <returns>A <see cref="PopupResultOrException{T}"/> that holds the <see cref="IPopupResult{TResult}"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (the popup stays open). Invalid arguments still throw; see the exceptions below.</returns>
-	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <returns>A <see cref="PopupResultOrException{T}"/> that holds the <see cref="IPopupResult{TResult}"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (this call does not close the popup). Invalid arguments still throw; see the exceptions below.</returns>
+	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="page"/> is <see langword="null"/>.</exception>
 	public static Task<PopupResultOrException<TResult>> TryClosePopupAsync<TResult>(this Page page, TResult result, CancellationToken token = default)
 	{
@@ -418,9 +418,9 @@ public static class PopupExtensions
 	/// <param name="page">The current page that provides access to the <see cref="INavigation"/> implementation.</param>
 	/// <param name="result">The result returned to the code that awaits the popup.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <remarks>This method looks for the popup only on the <see cref="INavigation"/> of <paramref name="page"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="page"/> is <see langword="null"/>.</exception>
-	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
+	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	/// <exception cref="PopupNotFoundException">Thrown when the navigation shows no modal page, including a stale <see cref="INavigation"/>.</exception>
 	/// <exception cref="PopupBlockedException">Thrown when the top modal page is not a popup, for example when another page is above the popup.</exception>
 	public static Task<IPopupResult<TResult>> ClosePopupAsync<TResult>(this Page page, TResult result, CancellationToken token = default)
@@ -437,8 +437,8 @@ public static class PopupExtensions
 	/// <param name="navigation">The <see cref="INavigation"/> implementation that displays the popup.</param>
 	/// <param name="result">The result returned to the code that awaits the popup.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <returns>A <see cref="PopupResultOrException{T}"/> that holds the <see cref="IPopupResult{TResult}"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (the popup stays open). Invalid arguments still throw; see the exceptions below.</returns>
-	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <returns>A <see cref="PopupResultOrException{T}"/> that holds the <see cref="IPopupResult{TResult}"/> when the popup is closed, or the <see cref="Exception"/> when the popup cannot be closed: a <see cref="PopupNotFoundException"/> when the navigation shows no modal page, a <see cref="PopupBlockedException"/> when the top modal page is not a popup, or an <see cref="OperationCanceledException"/> when the <paramref name="token"/> is canceled or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler (this call does not close the popup). Invalid arguments still throw; see the exceptions below.</returns>
+	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="navigation"/> is <see langword="null"/>.</exception>
 	public static Task<PopupResultOrException<TResult>> TryClosePopupAsync<TResult>(this INavigation navigation, TResult result, CancellationToken token = default)
 	{
@@ -454,9 +454,9 @@ public static class PopupExtensions
 	/// <param name="navigation">The <see cref="INavigation"/> implementation that displays the popup.</param>
 	/// <param name="result">The result returned to the code that awaits the popup.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> providing support for canceling the operation.</param>
-	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>.</remarks>
+	/// <remarks>This method looks for the popup only on <paramref name="navigation"/>, never on <see cref="Shell.Current"/>. When another call is already closing that popup, for example because the user taps a close button twice, this method waits until it has closed and returns the result it closed with. A popup below it stays open. To close one specific popup, call its <see cref="Popup.CloseAsync(CancellationToken)"/>.</remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="navigation"/> is <see langword="null"/>.</exception>
-	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. The popup stays open.</exception>
+	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	/// <exception cref="PopupNotFoundException">Thrown when the navigation shows no modal page, including a stale <see cref="INavigation"/>.</exception>
 	/// <exception cref="PopupBlockedException">Thrown when the top modal page is not a popup, for example when another page is above the popup.</exception>
 	public static Task<IPopupResult<TResult>> ClosePopupAsync<TResult>(this INavigation navigation, TResult result, CancellationToken token = default)
@@ -547,43 +547,15 @@ public static class PopupExtensions
 	{
 		token.ThrowIfCancellationRequested();
 
-		var popupClosedTCS = new TaskCompletionSource<IPopupResult>();
-
-		var popupPage = GetMostRecentPopupPage(navigation);
-
-		popupPage.PopupClosed += HandlePopupPageClosed;
-		await popupPage.CloseAsync(new PopupResult(false), token);
-
-		var popupResult = await popupClosedTCS.Task;
-		return popupResult;
-
-		void HandlePopupPageClosed(object? sender, IPopupResult e)
-		{
-			popupPage.PopupClosed -= HandlePopupPageClosed;
-			popupClosedTCS.SetResult(e);
-		}
+		return await GetMostRecentPopupPage(navigation).CloseAsync(new PopupResult(false), token);
 	}
 
 	static async Task<IPopupResult<TResult>> ClosePopupCoreAsync<TResult>(INavigation navigation, TResult result, CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
 
-		var popupClosedTCS = new TaskCompletionSource<IPopupResult>();
-
-		var popupPage = GetMostRecentPopupPage(navigation);
-
-		popupPage.PopupClosed += HandlePopupPageClosed;
-
-		await popupPage.CloseAsync(new PopupResult<TResult>(result, false), token);
-
-		var popupResult = await popupClosedTCS.Task;
+		var popupResult = await GetMostRecentPopupPage(navigation).CloseAsync(new PopupResult<TResult>(result, false), token);
 		return GetPopupResult<TResult>(popupResult);
-
-		void HandlePopupPageClosed(object? sender, IPopupResult e)
-		{
-			popupPage.PopupClosed -= HandlePopupPageClosed;
-			popupClosedTCS.SetResult(e);
-		}
 	}
 
 	static async Task<PopupResultOrException<TResult>> TryShowPopupCoreAsync<TResult>(Page page, View view, IPopupOptions? options, CancellationToken token)
@@ -792,6 +764,12 @@ public static class PopupExtensions
 
 	static PopupPage GetMostRecentPopupPage(in INavigation navigation)
 	{
+		// The user may tap a close button twice: the second call must not close the popup below, which is already on top of the ModalStack
+		if (PopupPage.TryGetPopupPageBeingClosed(navigation, out var popupPageBeingClosed))
+		{
+			return popupPageBeingClosed;
+		}
+
 		var currentVisibleModalPage = navigation.ModalStack.LastOrDefault();
 
 		if (currentVisibleModalPage is null)

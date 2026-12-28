@@ -10,16 +10,6 @@ sealed class MarkerPhotoEffect : CameraPhotoEffect
 	public byte[] ReceivedPrefix { get; private set; } = [];
 	public int ApplyCount { get; private set; }
 
-	public override async ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default)
-	{
-		ApplyCount++;
-		ReceivedContentType = photo.ContentType;
-		var prefix = new byte[2];
-		await photo.Stream.ReadExactlyAsync(prefix, token);
-		ReceivedPrefix = prefix;
-		return new MemoryStream(MarkerBytes.ToArray());
-	}
-
 	public static void AssertReceivedAJpeg(MarkerPhotoEffect effect)
 	{
 		Assert.Equal(1, effect.ApplyCount);
@@ -32,5 +22,15 @@ sealed class MarkerPhotoEffect : CameraPhotoEffect
 		using var copy = new MemoryStream();
 		captured.CopyTo(copy);
 		AotSafeAssert.SequenceEqual(MarkerBytes.ToArray(), copy.ToArray());
+	}
+
+	public override async ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default)
+	{
+		ApplyCount++;
+		ReceivedContentType = photo.ContentType;
+		var prefix = new byte[2];
+		await photo.Stream.ReadExactlyAsync(prefix, token);
+		ReceivedPrefix = prefix;
+		return new MemoryStream(MarkerBytes.ToArray());
 	}
 }

@@ -4,6 +4,7 @@ using System.Reflection;
 using Android.Runtime;
 using Android.Views;
 using AndroidX.Camera.Core;
+using AndroidX.Camera.Core.ResolutionSelector;
 using AndroidX.Camera.Extensions;
 using AndroidX.Camera.Video;
 using CommunityToolkit.Maui.Core;
@@ -16,108 +17,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 {
-	static async Task<byte[]> StopAndReadAsync(ManagerSession session, Stream expected)
-	{
-		var stopped = await session.Manager.StopVideoRecording(CancellationToken.None).WaitAsync(CameraTimeout);
-		Assert.Same(expected, stopped);
-		return expected is MemoryStream memory ? memory.ToArray() : throw new InvalidOperationException("Expected a MemoryStream.");
-	}
-
-	// The event, its RecordingStats, AudioStats and OutputResults only have package-private factories (only CameraX creates them), which
-	// JNI calls regardless of Java access. This way CameraConsumer reads the real hasError(), getError() and getCause() of the event.
-	static VideoRecordEvent.Finalize CreateFinalizeEvent(int error = VideoRecordEvent.Finalize.ErrorNone, Java.Lang.Throwable? cause = null)
-	{
-		using var file = new Java.IO.File(AppContext.CacheDir, "finalize-event.mp4");
-		using var outputOptions = new FileOutputOptions.Builder(file).Build();
-		using var audioStats = CallPackagePrivateFactory("androidx/camera/video/AudioStats", "(ILjava/lang/Throwable;DJ)Landroidx/camera/video/AudioStats;",
-			new JValue(AudioStats.AudioStateDisabled), new JValue(IntPtr.Zero), new JValue(AudioStats.AudioAmplitudeNone), new JValue(0L));
-		using var recordingStats = CallPackagePrivateFactory("androidx/camera/video/RecordingStats", "(JJLandroidx/camera/video/AudioStats;)Landroidx/camera/video/RecordingStats;",
-			new JValue(0L), new JValue(0L), new JValue(audioStats));
-		using var outputResults = CallPackagePrivateFactory("androidx/camera/video/OutputResults", "(Landroid/net/Uri;)Landroidx/camera/video/OutputResults;",
-			new JValue(Android.Net.Uri.Empty ?? throw new InvalidOperationException("Android has no empty Uri.")));
-
-		// JNIEnv.FindClass returns a new global reference that the caller owns; NewObject returns a local reference.
-		var finalizeClass = JNIEnv.FindClass("androidx/camera/video/VideoRecordEvent$Finalize");
-		try
-		{
-			var constructor = JNIEnv.GetMethodID(finalizeClass, "<init>", "(Landroidx/camera/video/OutputOptions;Landroidx/camera/video/RecordingStats;Landroidx/camera/video/OutputResults;ILjava/lang/Throwable;)V");
-			var finalizeEvent = JNIEnv.NewObject(finalizeClass, constructor, new JValue(outputOptions!), new JValue(recordingStats), new JValue(outputResults), new JValue(error),
-				cause is null ? new JValue(IntPtr.Zero) : new JValue(cause));
-			return Java.Lang.Object.GetObject<VideoRecordEvent.Finalize>(finalizeEvent, JniHandleOwnership.TransferLocalRef)
-				?? throw new InvalidOperationException("JNI did not create the Finalize event.");
-		}
-		finally
-		{
-			JNIEnv.DeleteGlobalRef(finalizeClass);
-		}
-	}
-
-	static Java.Lang.Object CallPackagePrivateFactory(string className, string signature, params JValue[] arguments)
-	{
-		var javaClass = JNIEnv.FindClass(className);
-		try
-		{
-			var instance = JNIEnv.CallStaticObjectMethod(javaClass, JNIEnv.GetStaticMethodID(javaClass, "of", signature), arguments);
-			return Java.Lang.Object.GetObject<Java.Lang.Object>(instance, JniHandleOwnership.TransferLocalRef)
-				?? throw new InvalidOperationException($"{className}.of returned null.");
-		}
-		finally
-		{
-			JNIEnv.DeleteGlobalRef(javaClass);
-		}
-	}
-
-	static CameraConsumer CreateFinalizedConsumer(int error)
-	{
-		var consumer = new CameraConsumer(new TaskCompletionSource());
-		consumer.Accept(CreateFinalizeEvent(error));
-		return consumer;
-	}
-
-	static TEvent CreateRecordEvent<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)] TEvent>() where TEvent : VideoRecordEvent
-	{
-		// The other VideoRecordEvent classes can only be created by CameraX as well. A managed peer of the event binding over a plain
-		// Java object is enough for CameraConsumer, which only looks at the managed type of the events that it ignores.
-		// JNIEnv.FindClass returns a new global reference that the caller owns; NewObject returns a local reference.
-		var javaClass = JNIEnv.FindClass("java/lang/Object");
-		try
-		{
-			var constructor = JNIEnv.GetMethodID(javaClass, "<init>", "()V");
-			var local = JNIEnv.NewObject(javaClass, constructor);
-			try
-			{
-				var global = JNIEnv.NewGlobalRef(local);
-				return (TEvent)Activator.CreateInstance(typeof(TEvent), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [global, JniHandleOwnership.TransferGlobalRef], null)!;
-			}
-			finally
-			{
-				JNIEnv.DeleteLocalRef(local);
-			}
-		}
-		finally
-		{
-			JNIEnv.DeleteGlobalRef(javaClass);
-		}
-	}
-
-	// CameraX finalizes a recording whose VideoCapture was unbound within about half a second, so a recording that is still running after
-	// this window of two seconds was kept.
-	internal static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
-	{
-		var window = Stopwatch.StartNew();
-		await AssertionExtensions.AssertEventually(() => recordingState.Finalized.IsCompleted || window.ElapsedMilliseconds >= 2000, 30000, 50, "The observation window did not end.");
-		Assert.False(recordingState.Finalized.IsCompleted, $"CameraX finalized the recording after {cause}.");
-	}
-
-	// CameraX ends the video at the stop request, but finalizing it can take more than a second (it waits up to a second for the camera
-	// to stop streaming into the encoder), so the caller stops the stopwatch when it requests the stop.
-	static void AssertTheVideoCoversTheRecordingTime(byte[] mp4, Stopwatch sinceTheRecordingHadData)
-	{
-		var (_, durationMilliseconds, _, _) = ReadVideoInfo(mp4);
-		var expected = sinceTheRecordingHadData.ElapsedMilliseconds - 1000;
-		Assert.True(durationMilliseconds >= expected, $"The video lasts {durationMilliseconds} ms, but the recording ran for at least {expected} ms: it was cut short.");
-	}
-
 	[Fact]
 	public async Task StartVideoRecordingRecordsIntoACacheFileWithTheVideoSessionBound()
 	{
@@ -651,6 +550,45 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 			Assert.True(await IsNativelyBoundAsync(session.CameraPreview));
 			await WaitUntilCameraIsStreamingAsync(session);
 		}, includeRecordAudio: true);
+	}
+
+	// A page that closes during a recording can stop the preview without StopVideoRecording: when it comes back, the preview starts again for photos
+	[Fact]
+	public async Task ThePreviewFollowsThePhotoAgainWhenItRestartsAfterARecording()
+	{
+		// Arrange
+		SetupBuilder();
+		RequireVideoRecording();
+		var camera = (await GetRealCamerasAsync())[0];
+		var photoSize = camera.SupportedResolutions
+			.Where(size => size.Width >= 1280 && Math.Abs(size.Width / size.Height - 4d / 3) < 0.02)
+			.OrderByDescending(size => size.Width)
+			.FirstOrDefault();
+		Skip.If(photoSize.IsZero, "The camera has no 4:3 capture size that is larger than the preview sizes of this test.");
+		var before = ListRecordingFiles();
+		var stream = new MemoryStream();
+
+		await RunWithStreamingSessionAsync(async session =>
+		{
+			// Arrange
+			var filter = GetPrivateField<IResolutionFilter>(session.Manager, "previewResolutionFilter")!;
+
+			// Act
+			var sizeBeforeTheRecording = GetPreferredPreviewSize(filter);
+			await session.Manager.StartVideoRecording(stream, CancellationToken.None).WaitAsync(CameraTimeout);
+			await WaitForRecordedVideoAsync(before);
+			var sizeDuringTheRecording = GetPreferredPreviewSize(filter);
+			session.Manager.StopCameraPreview();
+			await WaitForCameraClosedAsync(camera.DeviceId);
+			await session.Manager.StartCameraPreview(CancellationToken.None).WaitAsync(CameraTimeout);
+			var sizeAfterTheRestart = GetPreferredPreviewSize(filter);
+			await StopAndReadAsync(session, stream);
+
+			// Assert
+			AotSafeAssert.Equal((640, 480), sizeBeforeTheRecording);
+			AotSafeAssert.Equal((1280, 720), sizeDuringTheRecording);
+			AotSafeAssert.Equal((640, 480), sizeAfterTheRestart);
+		}, includeRecordAudio: true, createView: () => new CameraView { SelectedCamera = camera, ImageCaptureResolution = photoSize });
 	}
 
 	[Fact]
@@ -1431,19 +1369,6 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 		}, includeRecordAudio: true);
 	}
 
-	// Stands in for CameraViewHandler.MapSelectedCamera, which a manager session has no handler to run.
-	static Task SelectCameraAsync(ManagerSession session, CameraInfo camera)
-	{
-		session.View.SelectedCamera = camera;
-		return session.Manager.UpdateCurrentCamera(camera, CancellationToken.None).AsTask().WaitAsync(CameraTimeout);
-	}
-
-	static CameraInfo GetOtherCamera(ManagerSession session) =>
-		session.Provider.AvailableCameras!.First(camera => camera.DeviceId != session.View.SelectedCamera!.DeviceId);
-
-	static async Task SkipWithoutTwoCamerasAsync() =>
-		DeviceTestCapabilities.Require(DeviceTestCapabilities.SecondCamera, (await GetRealCamerasAsync()).Count >= 2, "Needs two cameras to switch between; this device has one.");
-
 	// Binding the use cases to another camera would make CameraX finalize the running recording, so a camera switch waits for the recording
 	// to end: the recording keeps its camera and runs on (no video is cut short).
 	[Fact]
@@ -1886,4 +1811,125 @@ public partial class CameraManagerVideoAndroidTests : CameraAndroidTestBase
 
 		Assert.Null(exception);
 	}
+
+	// CameraX finalizes a recording whose VideoCapture was unbound within about half a second, so a recording that is still running after
+	// this window of two seconds was kept.
+	internal static async Task AssertTheRecordingKeepsRunningAsync(VideoRecordingState recordingState, string cause)
+	{
+		var window = Stopwatch.StartNew();
+		await AssertionExtensions.AssertEventually(() => recordingState.Finalized.IsCompleted || window.ElapsedMilliseconds >= 2000, 30000, 50, "The observation window did not end.");
+		Assert.False(recordingState.Finalized.IsCompleted, $"CameraX finalized the recording after {cause}.");
+	}
+
+	static async Task<byte[]> StopAndReadAsync(ManagerSession session, Stream expected)
+	{
+		var stopped = await session.Manager.StopVideoRecording(CancellationToken.None).WaitAsync(CameraTimeout);
+		Assert.Same(expected, stopped);
+		return expected is MemoryStream memory ? memory.ToArray() : throw new InvalidOperationException("Expected a MemoryStream.");
+	}
+
+	// The event, its RecordingStats, AudioStats and OutputResults only have package-private factories (only CameraX creates them), which
+	// JNI calls regardless of Java access. This way CameraConsumer reads the real hasError(), getError() and getCause() of the event.
+	static VideoRecordEvent.Finalize CreateFinalizeEvent(int error = VideoRecordEvent.Finalize.ErrorNone, Java.Lang.Throwable? cause = null)
+	{
+		using var file = new Java.IO.File(AppContext.CacheDir, "finalize-event.mp4");
+		using var outputOptions = new FileOutputOptions.Builder(file).Build();
+		using var audioStats = CallPackagePrivateFactory("androidx/camera/video/AudioStats", "(ILjava/lang/Throwable;DJ)Landroidx/camera/video/AudioStats;",
+			new JValue(AudioStats.AudioStateDisabled), new JValue(IntPtr.Zero), new JValue(AudioStats.AudioAmplitudeNone), new JValue(0L));
+		using var recordingStats = CallPackagePrivateFactory("androidx/camera/video/RecordingStats", "(JJLandroidx/camera/video/AudioStats;)Landroidx/camera/video/RecordingStats;",
+			new JValue(0L), new JValue(0L), new JValue(audioStats));
+		using var outputResults = CallPackagePrivateFactory("androidx/camera/video/OutputResults", "(Landroid/net/Uri;)Landroidx/camera/video/OutputResults;",
+			new JValue(Android.Net.Uri.Empty ?? throw new InvalidOperationException("Android has no empty Uri.")));
+
+		// JNIEnv.FindClass returns a new global reference that the caller owns; NewObject returns a local reference.
+		var finalizeClass = JNIEnv.FindClass("androidx/camera/video/VideoRecordEvent$Finalize");
+		try
+		{
+			var constructor = JNIEnv.GetMethodID(finalizeClass, "<init>", "(Landroidx/camera/video/OutputOptions;Landroidx/camera/video/RecordingStats;Landroidx/camera/video/OutputResults;ILjava/lang/Throwable;)V");
+			var finalizeEvent = JNIEnv.NewObject(finalizeClass, constructor, new JValue(outputOptions!), new JValue(recordingStats), new JValue(outputResults), new JValue(error),
+				cause is null ? new JValue(IntPtr.Zero) : new JValue(cause));
+			return Java.Lang.Object.GetObject<VideoRecordEvent.Finalize>(finalizeEvent, JniHandleOwnership.TransferLocalRef)
+				?? throw new InvalidOperationException("JNI did not create the Finalize event.");
+		}
+		finally
+		{
+			JNIEnv.DeleteGlobalRef(finalizeClass);
+		}
+	}
+
+	static Java.Lang.Object CallPackagePrivateFactory(string className, string signature, params JValue[] arguments)
+	{
+		var javaClass = JNIEnv.FindClass(className);
+		try
+		{
+			var instance = JNIEnv.CallStaticObjectMethod(javaClass, JNIEnv.GetStaticMethodID(javaClass, "of", signature), arguments);
+			return Java.Lang.Object.GetObject<Java.Lang.Object>(instance, JniHandleOwnership.TransferLocalRef)
+				?? throw new InvalidOperationException($"{className}.of returned null.");
+		}
+		finally
+		{
+			JNIEnv.DeleteGlobalRef(javaClass);
+		}
+	}
+
+	static CameraConsumer CreateFinalizedConsumer(int error)
+	{
+		var consumer = new CameraConsumer(new TaskCompletionSource());
+		consumer.Accept(CreateFinalizeEvent(error));
+		return consumer;
+	}
+
+	static TEvent CreateRecordEvent<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)] TEvent>() where TEvent : VideoRecordEvent
+	{
+		// The other VideoRecordEvent classes can only be created by CameraX as well. A managed peer of the event binding over a plain
+		// Java object is enough for CameraConsumer, which only looks at the managed type of the events that it ignores.
+		// JNIEnv.FindClass returns a new global reference that the caller owns; NewObject returns a local reference.
+		var javaClass = JNIEnv.FindClass("java/lang/Object");
+		try
+		{
+			var constructor = JNIEnv.GetMethodID(javaClass, "<init>", "()V");
+			var local = JNIEnv.NewObject(javaClass, constructor);
+			try
+			{
+				var global = JNIEnv.NewGlobalRef(local);
+				return (TEvent)Activator.CreateInstance(typeof(TEvent), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [global, JniHandleOwnership.TransferGlobalRef], null)!;
+			}
+			finally
+			{
+				JNIEnv.DeleteLocalRef(local);
+			}
+		}
+		finally
+		{
+			JNIEnv.DeleteGlobalRef(javaClass);
+		}
+	}
+
+	// CameraX ends the video at the stop request, but finalizing it can take more than a second (it waits up to a second for the camera
+	// to stop streaming into the encoder), so the caller stops the stopwatch when it requests the stop.
+	static void AssertTheVideoCoversTheRecordingTime(byte[] mp4, Stopwatch sinceTheRecordingHadData)
+	{
+		var (_, durationMilliseconds, _, _) = ReadVideoInfo(mp4);
+		var expected = sinceTheRecordingHadData.ElapsedMilliseconds - 1000;
+		Assert.True(durationMilliseconds >= expected, $"The video lasts {durationMilliseconds} ms, but the recording ran for at least {expected} ms: it was cut short.");
+	}
+
+	static (int Width, int Height) GetPreferredPreviewSize(IResolutionFilter previewResolutionFilter)
+	{
+		var size = previewResolutionFilter.Filter([new Android.Util.Size(640, 480), new Android.Util.Size(1280, 720)], 0)![0];
+		return (size.Width, size.Height);
+	}
+
+	// Stands in for CameraViewHandler.MapSelectedCamera, which a manager session has no handler to run.
+	static Task SelectCameraAsync(ManagerSession session, CameraInfo camera)
+	{
+		session.View.SelectedCamera = camera;
+		return session.Manager.UpdateCurrentCamera(camera, CancellationToken.None).AsTask().WaitAsync(CameraTimeout);
+	}
+
+	static CameraInfo GetOtherCamera(ManagerSession session) =>
+		session.Provider.AvailableCameras!.First(camera => camera.DeviceId != session.View.SelectedCamera!.DeviceId);
+
+	static async Task SkipWithoutTwoCamerasAsync() =>
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.SecondCamera, (await GetRealCamerasAsync()).Count >= 2, "Needs two cameras to switch between; this device has one.");
 }

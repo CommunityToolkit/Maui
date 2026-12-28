@@ -259,13 +259,6 @@ public partial class BadgeTests
 		Assert.Equal(PackageName, broadcast.GetStringExtra("badge_count_package_name"));
 	}
 
-	FilesBadgeBroadcastCapture StartCapture()
-	{
-		var capture = new FilesBadgeBroadcastCapture();
-		AddCleanup(capture.Stop);
-		return capture;
-	}
-
 	// The lookup tests register their provider under the launcher type that BadgeFactory resolves (its private GetLauncherType), so they
 	// test the lookup whatever the resolution returns; the resolution has its own tests.
 	static string LauncherTypeOfBadgeFactory()
@@ -306,6 +299,13 @@ public partial class BadgeTests
 		return (
 			packageManager.ResolveActivity(home, PackageInfoFlags.MatchDefaultOnly)?.ActivityInfo?.PackageName,
 			packageManager.ResolveActivity(home, 0)?.ActivityInfo?.PackageName);
+	}
+
+	FilesBadgeBroadcastCapture StartCapture()
+	{
+		var capture = new FilesBadgeBroadcastCapture();
+		AddCleanup(capture.Stop);
+		return capture;
 	}
 
 	sealed class RecordingBadgeProvider : IBadgeProvider

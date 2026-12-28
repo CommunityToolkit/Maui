@@ -7,8 +7,6 @@ namespace CommunityToolkit.Maui.Sample;
 [Register(nameof(AppDelegate))]
 public class AppDelegate : MauiUIApplicationDelegate
 {
-	protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
-
 	public override void BuildMenu(IUIMenuBuilder builder)
 	{
 		base.BuildMenu(builder);
@@ -21,4 +19,6 @@ public class AppDelegate : MauiUIApplicationDelegate
 
 		builder.RemoveMenu(newWindowMenuIdentifier?.ToString() ?? throw new InvalidOperationException("File > New Window has no menu identifier"));
 	}
+
+	protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
 }

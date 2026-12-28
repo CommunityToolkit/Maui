@@ -96,6 +96,10 @@ sealed class CameraAvailabilityMonitor : Camera2CameraManager.AvailabilityCallba
 
 	internal IReadOnlyList<string> CameraIds { get; }
 
+	public override void OnCameraAvailable(string? cameraId) => Record(cameraId, true);
+
+	public override void OnCameraUnavailable(string? cameraId) => Record(cameraId, false);
+
 	// A failed start is retried by the next check: caching it would fail every later closed check of the process.
 	internal static Task<CameraAvailabilityMonitor> GetAsync()
 	{
@@ -109,10 +113,6 @@ sealed class CameraAvailabilityMonitor : Camera2CameraManager.AvailabilityCallba
 			return starting.WaitAsync(TimeSpan.FromSeconds(30));
 		}
 	}
-
-	public override void OnCameraAvailable(string? cameraId) => Record(cameraId, true);
-
-	public override void OnCameraUnavailable(string? cameraId) => Record(cameraId, false);
 
 	internal IReadOnlyList<CameraAvailabilitySample> Snapshot()
 	{

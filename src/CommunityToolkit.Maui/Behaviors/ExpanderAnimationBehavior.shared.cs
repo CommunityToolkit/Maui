@@ -29,6 +29,8 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 	// .NET MAUI has no animation of this property whose name to share. One name per Expander lets the next change take over the running animation
 	const string shownContentFractionAnimationHandle = nameof(Views.Expander.ExpanderLayout.ShownContentFraction);
 
+	IExpansionController? previousController;
+
 	/// <summary>
 	/// Gets or sets how the speed of the collapse animation changes over time. The default is <see cref="Easing.Linear"/>, a steady speed.
 	/// </summary>
@@ -53,7 +55,17 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 	[BindableProperty]
 	public partial uint ExpandingLength { get; set; } = ExpanderAnimationBehaviorDefaults.ExpandingLength;
 
-	IExpansionController? previousController;
+	Task IExpansionController.ExpandContentAsync(Views.Expander expander, CancellationToken token)
+	{
+		ArgumentNullException.ThrowIfNull(expander);
+		return AnimateShownContentFractionAsync(expander.ContentGrid, 1, ExpandingLength, ExpandingEasing, token);
+	}
+
+	Task IExpansionController.CollapseContentAsync(Views.Expander expander, CancellationToken token)
+	{
+		ArgumentNullException.ThrowIfNull(expander);
+		return AnimateShownContentFractionAsync(expander.ContentGrid, 0, CollapsingLength, CollapsingEasing, token);
+	}
 
 	/// <summary>
 	/// Attaches the behavior to the specified expander and assigns it as the controller responsible for handling expansion animations.
@@ -86,18 +98,6 @@ public partial class ExpanderAnimationBehavior : BaseBehavior<Views.Expander>, I
 				laterBehavior.previousController = previousController;
 			}
 		}
-	}
-
-	Task IExpansionController.ExpandContentAsync(Views.Expander expander, CancellationToken token)
-	{
-		ArgumentNullException.ThrowIfNull(expander);
-		return AnimateShownContentFractionAsync(expander.ContentGrid, 1, ExpandingLength, ExpandingEasing, token);
-	}
-
-	Task IExpansionController.CollapseContentAsync(Views.Expander expander, CancellationToken token)
-	{
-		ArgumentNullException.ThrowIfNull(expander);
-		return AnimateShownContentFractionAsync(expander.ContentGrid, 0, CollapsingLength, CollapsingEasing, token);
 	}
 
 	// With a length of 0 the Expander shows the end state itself, inside the IsExpanded setter

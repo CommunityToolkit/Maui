@@ -20,51 +20,6 @@ readonly record struct DrawingRgba(int R, int G, int B, int A)
 	static int To255(float value) => (int)Math.Round(value * 255f);
 }
 
-/// <summary>
-/// <see cref="Scale"/> is the number of pixels per logical unit (dp on Android, points on Apple platforms, DIPs on Windows),
-/// so assertions use the same coordinates as the touches.
-/// </summary>
-sealed class DrawingPixelImage(int width, int height, DrawingRgba[] pixels, double scale)
-{
-	public int Width { get; } = width;
-
-	public int Height { get; } = height;
-
-	public double Scale { get; } = scale;
-
-	public DrawingRgba this[int x, int y]
-	{
-		get
-		{
-			if (x < 0 || y < 0 || x >= Width || y >= Height)
-			{
-				throw new ArgumentOutOfRangeException(nameof(x), $"Pixel ({x},{y}) is outside the {Width}x{Height} image.");
-			}
-
-			return pixels[(y * Width) + x];
-		}
-	}
-
-	public DrawingRgba AtUnits(double x, double y) => this[ToPixel(x, Width), ToPixel(y, Height)];
-
-	public int CountNear(Color color, int tolerance = DrawingRgba.DefaultTolerance)
-	{
-		var expected = DrawingRgba.FromColor(color);
-		var count = 0;
-		foreach (var pixel in pixels)
-		{
-			if (pixel.IsNear(expected, tolerance))
-			{
-				count++;
-			}
-		}
-
-		return count;
-	}
-
-	int ToPixel(double units, int limit) => Math.Clamp((int)Math.Round(units * Scale), 0, limit - 1);
-}
-
 static class DrawingPixelAssert
 {
 	public static void ColorAtUnits(DrawingPixelImage image, double x, double y, Color expected, int tolerance = DrawingRgba.DefaultTolerance, string? because = null)
@@ -139,4 +94,48 @@ static class DrawingPixelAssert
 			throw new XunitException($"Expected a {width}x{height} image but it is {image.Width}x{image.Height}.");
 		}
 	}
+}
+/// <summary>
+/// <see cref="Scale"/> is the number of pixels per logical unit (dp on Android, points on Apple platforms, DIPs on Windows),
+/// so assertions use the same coordinates as the touches.
+/// </summary>
+sealed class DrawingPixelImage(int width, int height, DrawingRgba[] pixels, double scale)
+{
+	public int Width { get; } = width;
+
+	public int Height { get; } = height;
+
+	public double Scale { get; } = scale;
+
+	public DrawingRgba this[int x, int y]
+	{
+		get
+		{
+			if (x < 0 || y < 0 || x >= Width || y >= Height)
+			{
+				throw new ArgumentOutOfRangeException(nameof(x), $"Pixel ({x},{y}) is outside the {Width}x{Height} image.");
+			}
+
+			return pixels[(y * Width) + x];
+		}
+	}
+
+	public DrawingRgba AtUnits(double x, double y) => this[ToPixel(x, Width), ToPixel(y, Height)];
+
+	public int CountNear(Color color, int tolerance = DrawingRgba.DefaultTolerance)
+	{
+		var expected = DrawingRgba.FromColor(color);
+		var count = 0;
+		foreach (var pixel in pixels)
+		{
+			if (pixel.IsNear(expected, tolerance))
+			{
+				count++;
+			}
+		}
+
+		return count;
+	}
+
+	int ToPixel(double units, int limit) => Math.Clamp((int)Math.Round(units * Scale), 0, limit - 1);
 }

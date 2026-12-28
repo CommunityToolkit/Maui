@@ -1,4 +1,6 @@
-﻿namespace CommunityToolkit.Maui.Core;
+﻿using CommunityToolkit.Maui.Views;
+
+namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
 /// A class that manages the camera functionality.
@@ -37,6 +39,12 @@ sealed partial class CameraManager(
 	bool connectionReportedFailure;
 
 	bool isInitialized;
+
+	// Stays true when the app clears the property again, as a trigger or a visual state does: the preview then goes back to the default
+	bool hasAppSetPreviewAspect;
+
+	// CameraX's PreviewView can't stretch the picture out of shape, so Fill crops like AspectFill on every platform
+	bool IsPreviewCropped => cameraView.PreviewAspect is Aspect.AspectFill or Aspect.Fill;
 
 	/// <summary>
 	/// Connects to the camera.
@@ -212,12 +220,54 @@ sealed partial class CameraManager(
 	public partial void UpdatePreviewEffect();
 
 	/// <summary>
+	/// Scales the preview the way the view's <see cref="ICameraView.PreviewAspect"/> asks for now, also while the preview runs. Does nothing until the
+	/// app sets the property: the default must not undo the scaling that an app gave the native preview itself, for example in its own handler.
+	/// </summary>
+	public void UpdatePreviewAspect()
+	{
+		hasAppSetPreviewAspect = hasAppSetPreviewAspect || cameraView is not BindableObject view || view.IsSet(CameraView.PreviewAspectProperty);
+
+		if (hasAppSetPreviewAspect)
+		{
+			PlatformUpdatePreviewAspect();
+		}
+	}
+
+	/// <summary>
 	/// Updates the capture resolution of the camera.
 	/// </summary>
 	/// <param name="resolution">The <see cref="Size" /> resolution to use when capturing an image from the current camera.</param>
 	/// <param name="token">A <see cref="CancellationToken"/> that can be used to cancel the work.</param>
 	/// <returns>A <see cref="ValueTask"/> that can be awaited.</returns>
 	public partial ValueTask UpdateCaptureResolution(Size resolution, CancellationToken token);
+
+	/// <summary>
+	/// Disconnects from the camera, at the platform-specific level.
+	/// </summary>
+	private static partial void PlatformDisconnect();
+
+	// The stop can also make the platform fail the operation (on Windows it releases the MediaCapture that the operation still uses): the caller
+	// gets the OperationCanceledException of a cancelled operation all the same. The exception of a cancellation of the caller's own token keeps
+	// its type and names that token instead of the linked token, as when the platform observed that token itself
+	static async Task RunUntilStopped(Func<CancellationToken, Task> operation, CancellationToken stopCameraPreviewToken, CancellationToken token)
+	{
+		using var operationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token, stopCameraPreviewToken);
+
+		try
+		{
+			await operation(operationTokenSource.Token);
+		}
+		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
+		{
+			throw ex is TaskCanceledException
+				? new TaskCanceledException(ex.Message, ex, token)
+				: new OperationCanceledException(ex.Message, ex, token);
+		}
+		catch (Exception ex) when (!token.IsCancellationRequested && stopCameraPreviewToken.IsCancellationRequested)
+		{
+			throw new OperationCanceledException(cancelledByStopCameraPreviewMessage, ex, stopCameraPreviewToken);
+		}
+	}
 
 	/// <summary>
 	/// Performs the capturing of a picture at the platform-specific level.
@@ -239,11 +289,6 @@ sealed partial class CameraManager(
 	/// <param name="token">A <see cref="CancellationToken"/> that can be used to cancel the work.</param>
 	/// <returns>A <see cref="Task"/> that can be awaited.</returns>
 	private partial Task PlatformConnectCamera(CancellationToken token);
-
-	/// <summary>
-	/// Disconnects from the camera, at the platform-specific level.
-	/// </summary>
-	private static partial void PlatformDisconnect();
 
 	/// <summary>
 	/// Stops the preview from the camera, at the platform-specific level.
@@ -271,6 +316,8 @@ sealed partial class CameraManager(
 	/// <returns>A task that represents the asynchronous stop operation.</returns>
 	private partial Task<Stream> PlatformStopVideoRecording(CancellationToken token);
 
+	private partial void PlatformUpdatePreviewAspect();
+
 	// The handler restarts the preview for a camera switch, and on Android for a new capture resolution, in an async void mapper that reports
 	// every exception through ErrorOccurred: a restart that StopCameraPreview cancelled ends quietly instead
 	async Task RestartCameraPreview(CancellationToken token)
@@ -283,29 +330,6 @@ sealed partial class CameraManager(
 		}
 		catch (OperationCanceledException) when (stopCameraPreviewToken.IsCancellationRequested)
 		{
-		}
-	}
-
-	// The stop can also make the platform fail the operation (on Windows it releases the MediaCapture that the operation still uses): the caller
-	// gets the OperationCanceledException of a cancelled operation all the same. The exception of a cancellation of the caller's own token keeps
-	// its type and names that token instead of the linked token, as when the platform observed that token itself
-	static async Task RunUntilStopped(Func<CancellationToken, Task> operation, CancellationToken stopCameraPreviewToken, CancellationToken token)
-	{
-		using var operationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(token, stopCameraPreviewToken);
-
-		try
-		{
-			await operation(operationTokenSource.Token);
-		}
-		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
-		{
-			throw ex is TaskCanceledException
-				? new TaskCanceledException(ex.Message, ex, token)
-				: new OperationCanceledException(ex.Message, ex, token);
-		}
-		catch (Exception ex) when (!token.IsCancellationRequested && stopCameraPreviewToken.IsCancellationRequested)
-		{
-			throw new OperationCanceledException(cancelledByStopCameraPreviewMessage, ex, stopCameraPreviewToken);
 		}
 	}
 }

@@ -210,10 +210,6 @@ public class EventToCommandBehaviorGenericTests() : BaseBehaviorTest<EventToComm
 	}
 }
 
-class Starbucks : Coffee
-{
-}
-
 public class Coffee
 {
 	public int Id { get; set; }
@@ -227,14 +223,14 @@ public class Coffee
 
 public class ViewModelCoffee
 {
-	public Command<Coffee> SelectedCommand { get; set; }
-
-	public string? CoffeeName { get; set; }
-
 	public ViewModelCoffee()
 	{
 		SelectedCommand = new Command<Coffee>(Selected);
 	}
+
+	public Command<Coffee> SelectedCommand { get; set; }
+
+	public string? CoffeeName { get; set; }
 
 	void Selected(Coffee coffee)
 	{
@@ -245,4 +241,7 @@ public class ViewModelCoffee
 
 		CoffeeName = coffee.Name;
 	}
+}
+class Starbucks : Coffee
+{
 }

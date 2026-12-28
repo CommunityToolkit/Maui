@@ -7,10 +7,6 @@ public class CameraClosedCheckDecisionAndroidTests
 {
 	static readonly TimeSpan window = TimeSpan.FromMilliseconds(600);
 
-	static CameraAvailabilitySample Free(string id, double seconds) => new(id, true, TimeSpan.FromSeconds(seconds));
-
-	static CameraAvailabilitySample InUse(string id) => new(id, false, TimeSpan.FromSeconds(10));
-
 	[Theory]
 	[InlineData("Settling", 410)]
 	[InlineData("InUse", 100)]
@@ -155,4 +151,8 @@ public class CameraClosedCheckDecisionAndroidTests
 			CultureInfo.CurrentUICulture = uiCulture;
 		}
 	}
+
+	static CameraAvailabilitySample Free(string id, double seconds) => new(id, true, TimeSpan.FromSeconds(seconds));
+
+	static CameraAvailabilitySample InUse(string id) => new(id, false, TimeSpan.FromSeconds(10));
 }

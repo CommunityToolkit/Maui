@@ -100,6 +100,27 @@ class RunnerLabelTextTests(unittest.TestCase):
         self.assertLessEqual(len(title), MAX_TITLE)
         self.assertTrue(title.endswith(', ...'))
 
+    def test_a_leg_removal_with_its_replacement_names_both_in_the_title_commit_line_and_table(self) -> None:
+        # Arrange
+        move = SafeChange(family='android', kind='replace-api-level', file=DEVICE_TESTS, line=411, old='37.0', new='37.2',
+                          inserted_lines=[], pin='android-leg:google_apis:37', description='Move the 4 KB Android leg from API 37.0 to 37.2',
+                          source='android-system-images')
+        removal = SafeChange(family='android', kind='remove-android-leg', file=DEVICE_TESTS, line=415, old='37.2', new='removed',
+                             inserted_lines=[], pin='android-leg:google_apis_ps16k:37',
+                             description='Remove the 16 KB Android 37.2 leg: Android 37.2 now ships a 4 KB image, which the 4 KB leg runs',
+                             source='android-system-images')
+        plan = plan_with([move, removal])
+
+        # Act
+        title = render_title(plan)
+        commit_message = render_commit_message(plan)
+        body = render_pull_request_body(plan)
+
+        # Assert
+        self.assertEqual(title, OPERATING_SYSTEMS_TITLE_START + ': Android API 37.2, remove the 16 KB Android API 37.2 leg')
+        self.assertIn('- Android API 37, 16 KB leg (device-tests.yml): 37.2 -> removed', commit_message)
+        self.assertIn('| `Android API 37, 16 KB leg` | `device-tests.yml` | `37.2` | `removed` |', body)
+
     def test_the_commit_line_names_the_job_the_file_and_both_labels(self) -> None:
         self.assertIn('- Runner of job device_tests_android (device-tests.yml): ubuntu-24.04 -> ubuntu-26.04',
                       render_commit_message(plan_with([runner_move()])))

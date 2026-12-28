@@ -49,20 +49,6 @@ public abstract partial class TouchBehaviorTestBase
 	// Managed objects with a native peer are released by the normal collections.
 	protected static Task ReleaseNativeReferencesAsync() => Task.CompletedTask;
 
-	// With "Show animations in Windows" off, MAUI 11 jumps to the end of every animation, so no timing or intermediate step could be observed.
-	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
-	{
-		string? error = null;
-		await InvokeOnMainThreadAsync(() => error = animationsOffOverride.TryEnable(handler));
-
-		Skip.If(error is not null, $"Windows animations are off and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
-
-		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
-		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
-	}
-
-	ValueTask PlatformDisposeAsync() => new(InvokeOnMainThreadAsync(animationsOffOverride.Restore));
-
 	protected static (FrameworkElement Parent, FrameworkElement Child) CreateDetachedPlatformViews()
 	{
 		var parent = new Microsoft.UI.Xaml.Controls.Grid();
@@ -133,6 +119,38 @@ public abstract partial class TouchBehaviorTestBase
 		return Color.FromRgba(color.R, color.G, color.B, color.A);
 	}
 
+	/// <summary>
+	/// The handlers are invoked with <see langword="null"/> event arguments, so each runs only up to where it reads them:
+	/// <c>OnPointerEntered</c>, <c>OnPointerExited</c>, <c>OnPointerCanceled</c> and <c>OnPointerCaptureLost</c> never do.
+	/// </summary>
+	protected static void InvokePointerHandler(TouchBehavior behavior, string handlerName, FrameworkElement sender)
+	{
+		var method = typeof(TouchBehavior).GetMethod(handlerName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingMethodException(nameof(TouchBehavior), handlerName);
+
+		method.Invoke(behavior, [sender, null]);
+	}
+
+	protected static T GetPrivateField<T>(TouchBehavior behavior, string fieldName) =>
+		(T)(GetField(fieldName).GetValue(behavior) ?? throw new InvalidOperationException($"{fieldName} is null."));
+
+	protected static void SetPrivateField(TouchBehavior behavior, string fieldName, object value) =>
+		GetField(fieldName).SetValue(behavior, value);
+
+	protected static void DisposeWhileAttached(DirectTouchBehavior behavior) => behavior.DisposeDirect(true);
+
+	// With "Show animations in Windows" off, MAUI 11 jumps to the end of every animation, so no timing or intermediate step could be observed.
+	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
+	{
+		string? error = null;
+		await InvokeOnMainThreadAsync(() => error = animationsOffOverride.TryEnable(handler));
+
+		Skip.If(error is not null, $"Windows animations are off and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
+
+		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
+		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
+	}
+
 	// WinUI cannot construct PointerRoutedEventArgs and a headless/CI desktop cannot be relied on to deliver injected pointer input, so
 	// there is no way to feed real pointer events to the platform view. Tests that need a pointer sequence call
 	// RequireNativePointerInput first and are skipped visibly.
@@ -163,29 +181,11 @@ public abstract partial class TouchBehaviorTestBase
 		return Task.CompletedTask;
 	}
 
-	/// <summary>
-	/// The handlers are invoked with <see langword="null"/> event arguments, so each runs only up to where it reads them:
-	/// <c>OnPointerEntered</c>, <c>OnPointerExited</c>, <c>OnPointerCanceled</c> and <c>OnPointerCaptureLost</c> never do.
-	/// </summary>
-	protected static void InvokePointerHandler(TouchBehavior behavior, string handlerName, FrameworkElement sender)
-	{
-		var method = typeof(TouchBehavior).GetMethod(handlerName, BindingFlags.Instance | BindingFlags.NonPublic)
-			?? throw new MissingMethodException(nameof(TouchBehavior), handlerName);
-
-		method.Invoke(behavior, [sender, null]);
-	}
-
-	protected static T GetPrivateField<T>(TouchBehavior behavior, string fieldName) =>
-		(T)(GetField(fieldName).GetValue(behavior) ?? throw new InvalidOperationException($"{fieldName} is null."));
-
-	protected static void SetPrivateField(TouchBehavior behavior, string fieldName, object value) =>
-		GetField(fieldName).SetValue(behavior, value);
-
 	static FieldInfo GetField(string fieldName) =>
 		typeof(TouchBehavior).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new MissingFieldException(nameof(TouchBehavior), fieldName);
 
-	protected static void DisposeWhileAttached(DirectTouchBehavior behavior) => behavior.DisposeDirect(true);
+	ValueTask PlatformDisposeAsync() => new(InvokeOnMainThreadAsync(animationsOffOverride.Restore));
 
 	// The native element is built by the test, so the test controls its resources and name.
 	protected sealed class DirectTouchBehavior : TouchBehavior

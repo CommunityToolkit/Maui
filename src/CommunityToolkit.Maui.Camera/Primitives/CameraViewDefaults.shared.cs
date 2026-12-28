@@ -29,6 +29,11 @@ static class CameraViewDefaults
 	public const float ZoomFactor = 1.0f;
 
 	/// <summary>
+	/// Default value for <see cref="ICameraView.PreviewAspect"/>
+	/// </summary>
+	public const Aspect PreviewAspect = Aspect.AspectFit;
+
+	/// <summary>
 	/// Default value for <see cref="ICameraView.ImageCaptureResolution"/>
 	/// </summary>
 	public static Size ImageCaptureResolution { get; } = Size.Zero;

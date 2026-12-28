@@ -22,13 +22,14 @@
             PhotoEffect="{Binding PhotoEffect}"
             ZoomFactor="{Binding CurrentZoom}"
             ImageCaptureResolution="{Binding SelectedResolution}"
+            PreviewAspect="{Binding PreviewAspect}"
             SelectedCamera="{Binding SelectedCamera}"/>
 
         <!--  The panels on the camera preview have the page's background color, 80% opaque: the theme's text colors stay readable on any preview  -->
         <Grid Grid.Column="0" Grid.Row="0" RowDefinitions="Auto" BackgroundColor="{AppThemeBinding Light=#CCFAFAFA, Dark=#CC050505}">
 
             <VerticalStackLayout Spacing="5" Padding="5" >
-                <Label Text="CameraView shows the live camera. Pick a camera, flash, zoom, resolution or photo effect below, then take a picture." TextColor="{StaticResource NormalLabelTextColor}" />
+                <Label Text="CameraView shows the live camera. Pick a camera, flash, zoom, resolution, preview aspect or photo effect, then take a picture and compare it with the preview." TextColor="{StaticResource NormalLabelTextColor}" />
                 <Label Text="{Binding CameraNameText}" />
                 <Label Text="{Binding FlashModeText}" />
                 <Label Text="{Binding ZoomRangeText}" />
@@ -80,6 +81,11 @@
                     IsVisible="{Binding Path=SelectedCamera.IsFlashSupported, FallbackValue=false}"
                     ItemsSource="{Binding FlashModes}"
                     SelectedItem="{Binding FlashMode}" />
+
+                <Picker
+                    Title="Preview aspect"
+                    ItemsSource="{Binding PreviewAspects}"
+                    SelectedItem="{Binding PreviewAspect}" />
 
                 <HorizontalStackLayout>
                     <CheckBox IsChecked="{Binding IsTorchOn, Mode=TwoWay}" />

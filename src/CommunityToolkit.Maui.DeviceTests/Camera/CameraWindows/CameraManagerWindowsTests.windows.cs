@@ -14,10 +14,6 @@ public class CameraManagerWindowsTests : CameraHandlerTestBase
 	static readonly CameraInfo cameraWithoutFrameSourceGroup = new(
 		"Camera without frame source group", "fake-no-group", CameraPosition.Rear, false, 1f, 4f, [new Size(640, 480)], null!, []);
 
-	static CameraInfo CreateCameraWithPhotoSize(uint width, uint height) =>
-		new("Camera with one photo size", "fake-photo-size", CameraPosition.Rear, false, 1f, 4f, [new Size(width, height)], null!,
-			[WindowsCameraEnvironment.CreateJpegProperties(width, height)]);
-
 	[Fact]
 	public async Task CreatePlatformViewReturnsAMediaPlayerElementThatTheManagerKeeps()
 	{
@@ -712,6 +708,10 @@ public class CameraManagerWindowsTests : CameraHandlerTestBase
 			Assert.True(scope.Access.IsInitialized);
 		});
 	}
+
+	static CameraInfo CreateCameraWithPhotoSize(uint width, uint height) =>
+		new("Camera with one photo size", "fake-photo-size", CameraPosition.Rear, false, 1f, 4f, [new Size(width, height)], null!,
+			[WindowsCameraEnvironment.CreateJpegProperties(width, height)]);
 
 	// The next SelectedCamera is a camera that no device has too: its second error shows that the manager tried to open it.
 	[Fact]

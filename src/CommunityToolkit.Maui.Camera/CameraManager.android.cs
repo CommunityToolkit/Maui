@@ -104,6 +104,8 @@ partial class CameraManager
 	Preview? cameraPreview;
 	ResolutionSelector? resolutionSelector;
 	ResolutionFilter? resolutionFilter;
+	ResolutionSelector? previewResolutionSelector;
+	PreviewResolutionFilter? previewResolutionFilter;
 	OrientationListener? orientationListener;
 	ScreenRotationListener? screenRotationListener;
 	ActivityResumedObserver? activityResumedObserver;
@@ -131,6 +133,8 @@ partial class CameraManager
 
 	CaptureSessionMode currentSessionMode = CaptureSessionMode.Photo;
 	enum CaptureSessionMode { Photo, Video }
+
+	static bool DoesRemovingASurfaceViewPreviewCrash => OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(32);
 
 	bool IsCapturePhotoSession => currentSessionMode is CaptureSessionMode.Photo;
 
@@ -227,6 +231,12 @@ partial class CameraManager
 		resolutionFilter?.Dispose();
 		resolutionFilter = null;
 
+		previewResolutionSelector?.Dispose();
+		previewResolutionSelector = null;
+
+		previewResolutionFilter?.Dispose();
+		previewResolutionFilter = null;
+
 		orientationListener?.Disable();
 		orientationListener?.Dispose();
 		orientationListener = null;
@@ -258,8 +268,12 @@ partial class CameraManager
 			platformView.SetScaleType(NativePlatformCameraPreviewView.ScaleType.FitCenter);
 		}
 
-		// Android 8.0 and 8.1 can crash natively when a SurfaceView is removed while its position updates run on a render thread (AOSP 2cafd8b44d0b)
-		if (OperatingSystem.IsAndroidVersionAtLeast(26) && !OperatingSystem.IsAndroidVersionAtLeast(28))
+		// A cropped picture is larger than the view, and MAUI's layouts let their children draw outside of their bounds
+		platformView.OutlineProvider = ViewOutlineProvider.Bounds;
+		platformView.ClipToOutline = true;
+
+		// Android 8.0 through 12 can crash natively when a SurfaceView is removed while its position updates run on a render thread; AOSP 2cafd8b44d0b fixed it in Android 12L
+		if (DoesRemovingASurfaceViewPreviewCrash)
 		{
 			platformView.SetImplementationMode(NativePlatformCameraPreviewView.ImplementationMode.Compatible);
 		}
@@ -324,16 +338,13 @@ partial class CameraManager
 			resolutionFilter.TargetSize = targetSize;
 		}
 
+		previewResolutionFilter ??= new PreviewResolutionFilter(resolutionFilter, cameraView);
+
 		resolutionSelector?.Dispose();
+		resolutionSelector = CreateResolutionSelector(resolutionFilter);
 
-		resolutionSelector = new ResolutionSelector.Builder()
-			.SetAllowedResolutionMode(ResolutionSelector.PreferHigherResolutionOverCaptureRate)?
-			.SetResolutionFilter(resolutionFilter)
-			?.Build() ?? throw new InvalidOperationException("Unable to Set Resolution Filter");
-
-		// `.SetResolutionFilter()` should never return null
-		// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
-		// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
+		previewResolutionSelector?.Dispose();
+		previewResolutionSelector = CreateResolutionSelector(previewResolutionFilter);
 
 		if (isInitialized && IsCapturePhotoSession)
 		{
@@ -343,6 +354,34 @@ partial class CameraManager
 		}
 	}
 
+	public partial void UpdatePreviewEffect()
+	{
+		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
+		{
+			return;
+		}
+
+		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
+		DetachPreviewEffect();
+		var wasModeSwitched = viewfinderModeToRestore is not null;
+		AttachPreviewEffect();
+		if (!wasModeSwitched && viewfinderModeToRestore is not null)
+		{
+			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
+		}
+
+		ReportPendingPreviewEffectFailure();
+	}
+
+	// `.SetResolutionFilter()` should never return null
+	// According to the Android docs, `ResolutionSelector.Builder.setResolutionFilter(ResolutionFilter)` returns a `NonNull` object
+	// `ResolutionSelector.Builder.SetResolutionFilter(ResolutionFilter)` returning a nullable object in .NET for Android is likely a C# Binding mistake
+	static ResolutionSelector CreateResolutionSelector(IResolutionFilter filter) =>
+		new ResolutionSelector.Builder()
+			.SetAllowedResolutionMode(ResolutionSelector.PreferHigherResolutionOverCaptureRate)?
+			.SetResolutionFilter(filter)
+			?.Build() ?? throw new InvalidOperationException("Unable to Set Resolution Filter");
+
 	static int GetSurfaceRotation(int orientationDegrees) => orientationDegrees switch
 	{
 		>= 45 and < 135 => (int)SurfaceOrientation.Rotation270,
@@ -350,6 +389,61 @@ partial class CameraManager
 		>= 225 and < 315 => (int)SurfaceOrientation.Rotation90,
 		_ => (int)SurfaceOrientation.Rotation0
 	};
+
+	private static partial void PlatformDisconnect()
+	{
+	}
+
+	// The errors are classified according to the documentation of VideoRecordEvent.Finalize:
+	// - ERROR_INVALID_OUTPUT_OPTIONS generates no output file, the output file of ERROR_ENCODING_FAILED and ERROR_RECORDER_ERROR "is not
+	//   properly constructed", and ERROR_NO_VALID_DATA misses "the essential data for a recording to be played correctly": no video.
+	// - ERROR_SOURCE_INACTIVE (the camera closed: StopCameraPreview, the app went to the background), ERROR_INSUFFICIENT_STORAGE (the storage
+	//   became full while recording), ERROR_FILE_SIZE_LIMIT_REACHED, ERROR_DURATION_LIMIT_REACHED and ERROR_RECORDING_GARBAGE_COLLECTED keep
+	//   the video recorded until then in the file, unless the recording ended before CameraX wrote anything, and ERROR_UNKNOWN "may or may
+	//   not" generate the output file: for these errors (and any other one) the file decides, it must hold a video that Android can read.
+	static bool HasPlayableVideo(int error, Java.IO.File file)
+	{
+		if (error is VideoRecordEvent.Finalize.ErrorInvalidOutputOptions
+			or VideoRecordEvent.Finalize.ErrorEncodingFailed
+			or VideoRecordEvent.Finalize.ErrorRecorderError
+			or VideoRecordEvent.Finalize.ErrorNoValidData)
+		{
+			return false;
+		}
+
+		// The manager creates the file before the recording starts: it stays empty when CameraX wrote nothing
+		if (!file.Exists() || file.Length() is 0)
+		{
+			return false;
+		}
+
+		using var retriever = new Android.Media.MediaMetadataRetriever();
+		try
+		{
+			retriever.SetDataSource(file.AbsolutePath);
+			return retriever.ExtractMetadata(Android.Media.MetadataKey.HasVideo) is "yes";
+		}
+		catch (Java.Lang.RuntimeException)
+		{
+			// MediaMetadataRetriever can not read the file, for example an MP4 file without the index that the recording writes last
+			return false;
+		}
+		finally
+		{
+			retriever.Release();
+		}
+	}
+
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		var scaleType = IsPreviewCropped
+			? NativePlatformCameraPreviewView.ScaleType.FillCenter
+			: NativePlatformCameraPreviewView.ScaleType.FitCenter;
+		if (scaleType is not null)
+		{
+			previewView?.SetScaleType(scaleType);
+		}
+	}
 
 	void UsePreviewView(NativePlatformCameraPreviewView platformView)
 	{
@@ -428,7 +522,7 @@ partial class CameraManager
 	void RebuildCameraPreview()
 	{
 		ArgumentNullException.ThrowIfNull(cameraExecutor);
-		ArgumentNullException.ThrowIfNull(resolutionSelector);
+		ArgumentNullException.ThrowIfNull(previewResolutionSelector);
 
 		if (cameraPreview is not null)
 		{
@@ -436,7 +530,7 @@ partial class CameraManager
 			cameraPreview.Dispose();
 		}
 		var previewBuilder = new Preview.Builder();
-		previewBuilder.SetResolutionSelector(resolutionSelector);
+		previewBuilder.SetResolutionSelector(previewResolutionSelector);
 		cameraPreview = previewBuilder.Build() ?? throw new InvalidOperationException("CameraX did not build the Preview.");
 		cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
 
@@ -556,6 +650,8 @@ partial class CameraManager
 		{
 			return;
 		}
+
+		previewResolutionFilter?.IsPhotoSession = sessionMode is CaptureSessionMode.Photo;
 
 		if (sessionMode is CaptureSessionMode.Video)
 		{
@@ -709,25 +805,6 @@ partial class CameraManager
 			viewfinderModeToRestore = null;
 			previewView?.SetImplementationMode(modeToRestore);
 		}
-	}
-
-	public partial void UpdatePreviewEffect()
-	{
-		if (cameraPreview is null || processCameraProvider?.IsBound(cameraPreview) is not true)
-		{
-			return;
-		}
-
-		// The mode stays Compatible when the effect is removed, so that turning an effect off and on again doesn't blink
-		DetachPreviewEffect();
-		var wasModeSwitched = viewfinderModeToRestore is not null;
-		AttachPreviewEffect();
-		if (!wasModeSwitched && viewfinderModeToRestore is not null)
-		{
-			cameraPreview.SetSurfaceProvider(cameraExecutor, previewView?.SurfaceProvider);
-		}
-
-		ReportPendingPreviewEffectFailure();
 	}
 
 	void DetachScenario()
@@ -1035,10 +1112,6 @@ partial class CameraManager
 		isCameraSwitchDeferred = false;
 		UnbindUseCases();
 		isInitialized = false;
-	}
-
-	private static partial void PlatformDisconnect()
-	{
 	}
 
 	bool IsCameraPermissionGranted() =>
@@ -1426,46 +1499,6 @@ partial class CameraManager
 		}
 	}
 
-	// The errors are classified according to the documentation of VideoRecordEvent.Finalize:
-	// - ERROR_INVALID_OUTPUT_OPTIONS generates no output file, the output file of ERROR_ENCODING_FAILED and ERROR_RECORDER_ERROR "is not
-	//   properly constructed", and ERROR_NO_VALID_DATA misses "the essential data for a recording to be played correctly": no video.
-	// - ERROR_SOURCE_INACTIVE (the camera closed: StopCameraPreview, the app went to the background), ERROR_INSUFFICIENT_STORAGE (the storage
-	//   became full while recording), ERROR_FILE_SIZE_LIMIT_REACHED, ERROR_DURATION_LIMIT_REACHED and ERROR_RECORDING_GARBAGE_COLLECTED keep
-	//   the video recorded until then in the file, unless the recording ended before CameraX wrote anything, and ERROR_UNKNOWN "may or may
-	//   not" generate the output file: for these errors (and any other one) the file decides, it must hold a video that Android can read.
-	static bool HasPlayableVideo(int error, Java.IO.File file)
-	{
-		if (error is VideoRecordEvent.Finalize.ErrorInvalidOutputOptions
-			or VideoRecordEvent.Finalize.ErrorEncodingFailed
-			or VideoRecordEvent.Finalize.ErrorRecorderError
-			or VideoRecordEvent.Finalize.ErrorNoValidData)
-		{
-			return false;
-		}
-
-		// The manager creates the file before the recording starts: it stays empty when CameraX wrote nothing
-		if (!file.Exists() || file.Length() is 0)
-		{
-			return false;
-		}
-
-		using var retriever = new Android.Media.MediaMetadataRetriever();
-		try
-		{
-			retriever.SetDataSource(file.AbsolutePath);
-			return retriever.ExtractMetadata(Android.Media.MetadataKey.HasVideo) is "yes";
-		}
-		catch (Java.Lang.RuntimeException)
-		{
-			// MediaMetadataRetriever can not read the file, for example an MP4 file without the index that the recording writes last
-			return false;
-		}
-		finally
-		{
-			retriever.Release();
-		}
-	}
-
 	void CleanupVideoRecordingResources(VideoRecordingState? expectedState = null)
 	{
 		if (expectedState is not null && !ReferenceEquals(expectedState, videoRecordingState))
@@ -1614,6 +1647,22 @@ partial class CameraManager
 			}
 		}
 
+		public override void OnError(ImageCaptureException? exception)
+		{
+			try
+			{
+				base.OnError(exception);
+				FailCapture(exception?.Message ?? "An unknown error occurred.");
+			}
+			finally
+			{
+				if (failCapture is not null)
+				{
+					Dispose();
+				}
+			}
+		}
+
 		void CompleteCapture(IImageProxy? image)
 		{
 			base.OnCaptureSuccess(image);
@@ -1670,22 +1719,6 @@ partial class CameraManager
 			}
 		}
 
-		public override void OnError(ImageCaptureException? exception)
-		{
-			try
-			{
-				base.OnError(exception);
-				FailCapture(exception?.Message ?? "An unknown error occurred.");
-			}
-			finally
-			{
-				if (failCapture is not null)
-				{
-					Dispose();
-				}
-			}
-		}
-
 		void FailCapture(string reason)
 		{
 			if (failCapture is Action<string> fail)
@@ -1712,6 +1745,37 @@ partial class CameraManager
 			return filteredList is null || filteredList.Count is 0
 				? supportedSizes ?? []
 				: filteredList;
+		}
+	}
+
+	// CameraX applies a resolution filter after its own aspect-ratio order: sorted by area alone, a 16:9 preview comes before a 4:3 one, and a 4:3 photo then
+	// contains sides that the preview never showed. Recordings are usually 16:9, so the preview of a video session keeps the order by area
+	sealed class PreviewResolutionFilter(ResolutionFilter photoResolutionFilter, ICameraView cameraView) : Object, IResolutionFilter
+	{
+		// Cameras round their sizes: 1920 x 1088 counts as 16:9, and 4208 x 3120 as 4:3
+		const double aspectRatioTolerance = 0.02;
+
+		public bool IsPhotoSession { get; set; } = true;
+
+		public IList<Android.Util.Size> Filter(IList<Android.Util.Size>? supportedSizes, int rotationDegrees)
+		{
+			var previewSizes = photoResolutionFilter.Filter(supportedSizes, rotationDegrees);
+
+			return IsPhotoSession && TryGetPhotoAspectRatio(out var photoAspectRatio)
+				? [.. previewSizes.OrderByDescending(size => Math.Abs((double)size.Width / size.Height / photoAspectRatio - 1) <= aspectRatioTolerance)]
+				: previewSizes;
+		}
+
+		bool TryGetPhotoAspectRatio(out double aspectRatio)
+		{
+			var target = photoResolutionFilter.TargetSize;
+			var photoSize = (cameraView.SelectedCamera?.SupportedResolutions ?? [])
+				.Where(size => size.Width <= target.Width && size.Height <= target.Height)
+				.OrderByDescending(static size => size.Width * size.Height)
+				.FirstOrDefault();
+
+			aspectRatio = photoSize.IsZero ? 0 : photoSize.Width / photoSize.Height;
+			return !photoSize.IsZero;
 		}
 	}
 

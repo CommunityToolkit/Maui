@@ -6,6 +6,36 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public abstract partial class StatusBarTestBase
 {
+	// For code that already runs on the UI thread and must not yield: InvokeOnMainThreadAsync always posts.
+	protected static void AssertStatusBarShows(Color color)
+	{
+		var windows = IosStatusBarViews.WindowsWithStatusBar();
+		Assert.NotEmpty(windows);
+		foreach (var window in windows)
+		{
+			IosStatusBarViews.AssertColor(color, Assert.Single(IosStatusBarViews.TaggedSubviews(window)).BackgroundColor);
+		}
+	}
+
+	// A hidden status bar, e.g. of an iPhone in landscape, has an empty frame: the view then has no height and the width of the window.
+	protected static CGRect ExpectedStatusBarViewFrame(UIWindow window, bool isUsingSafeArea)
+	{
+		var statusBarFrame = IosStatusBarViews.SceneStatusBarFrame(window) ?? throw new InvalidOperationException("The window has no status bar frame.");
+		var frame = statusBarFrame.IsEmpty ? new CGRect(0, 0, window.Bounds.Width, 0) : statusBarFrame;
+
+		return isUsingSafeArea ? new CGRect(frame.X, frame.Y, frame.Width, window.SafeAreaInsets.Top) : frame;
+	}
+
+	protected static UIViewController TopmostPresentedViewController(UIViewController viewController)
+	{
+		while (viewController.PresentedViewController is UIViewController presented)
+		{
+			viewController = presented;
+		}
+
+		return viewController;
+	}
+
 	// A rotation that an earlier test left unfinished hides the status bar (iPhone in landscape) for the tests that follow.
 	protected async partial Task ResetNativeStateAsync()
 	{
@@ -23,17 +53,6 @@ public abstract partial class StatusBarTestBase
 	}
 
 	protected Task AssertStatusBarShowsAsync(Color color) => InvokeOnMainThreadAsync(() => AssertStatusBarShows(color));
-
-	// For code that already runs on the UI thread and must not yield: InvokeOnMainThreadAsync always posts.
-	protected static void AssertStatusBarShows(Color color)
-	{
-		var windows = IosStatusBarViews.WindowsWithStatusBar();
-		Assert.NotEmpty(windows);
-		foreach (var window in windows)
-		{
-			IosStatusBarViews.AssertColor(color, Assert.Single(IosStatusBarViews.TaggedSubviews(window)).BackgroundColor);
-		}
-	}
 
 	protected Task AssertStatusBarUntouchedAsync() =>
 		InvokeOnMainThreadAsync(static () =>
@@ -138,19 +157,6 @@ public abstract partial class StatusBarTestBase
 		});
 	}
 
-	// Names the failing window: the runner lists system windows (UITextEffectsWindow) next to its own, and all of them get a status bar view.
-	static string DescribeWindow(UIWindow window, UIView view, string expectedFrame) => FormattableString.Invariant(
-		$"Expected the status bar view of {window.GetType().Name} (Hidden: {window.Hidden}, Bounds: {window.Bounds}, SafeAreaInsets: {window.SafeAreaInsets}, scene status bar frame: {IosStatusBarViews.SceneStatusBarFrame(window)}) to be {expectedFrame}, but its frame is {view.Frame}.");
-
-	// A hidden status bar, e.g. of an iPhone in landscape, has an empty frame: the view then has no height and the width of the window.
-	protected static CGRect ExpectedStatusBarViewFrame(UIWindow window, bool isUsingSafeArea)
-	{
-		var statusBarFrame = IosStatusBarViews.SceneStatusBarFrame(window) ?? throw new InvalidOperationException("The window has no status bar frame.");
-		var frame = statusBarFrame.IsEmpty ? new CGRect(0, 0, window.Bounds.Width, 0) : statusBarFrame;
-
-		return isUsingSafeArea ? new CGRect(frame.X, frame.Y, frame.Width, window.SafeAreaInsets.Top) : frame;
-	}
-
 	// The call is counted on the topmost view controller (the one that controls the status bar) itself, so the check does not depend on UIKit
 	// re-reading the style, which it only does with view controller-based status bar appearance (an app may set
 	// UIViewControllerBasedStatusBarAppearance to false).
@@ -180,15 +186,9 @@ public abstract partial class StatusBarTestBase
 		}
 	}
 
-	protected static UIViewController TopmostPresentedViewController(UIViewController viewController)
-	{
-		while (viewController.PresentedViewController is UIViewController presented)
-		{
-			viewController = presented;
-		}
-
-		return viewController;
-	}
+	// Names the failing window: the runner lists system windows (UITextEffectsWindow) next to its own, and all of them get a status bar view.
+	static string DescribeWindow(UIWindow window, UIView view, string expectedFrame) => FormattableString.Invariant(
+		$"Expected the status bar view of {window.GetType().Name} (Hidden: {window.Hidden}, Bounds: {window.Bounds}, SafeAreaInsets: {window.SafeAreaInsets}, scene status bar frame: {IosStatusBarViews.SceneStatusBarFrame(window)}) to be {expectedFrame}, but its frame is {view.Frame}.");
 
 	protected sealed class QueryCountingViewController : UIViewController
 	{

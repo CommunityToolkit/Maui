@@ -130,6 +130,20 @@ public class KeywordNamedTypeEmissionTests : BaseTest
 		}
 		""";
 
+	public static TheoryData<string, string> ContextualKeywordAndCultureRows()
+	{
+		var rows = new TheoryData<string, string>();
+		foreach (var keyword in new[] { "file", "required", "scoped" })
+		{
+			foreach (var cultureName in new[] { "", "tr-TR", "az-Latn-AZ" })
+			{
+				rows.Add(keyword, cultureName);
+			}
+		}
+
+		return rows;
+	}
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
@@ -261,20 +275,6 @@ public class KeywordNamedTypeEmissionTests : BaseTest
 		var source = CreateSource("public static class Other\n{\npublic static void @event(Microsoft.Maui.Controls.BindableObject bindable, object? oldValue, object? newValue) { }\n}\n\npublic partial class Host : BindableObject\n{\n[BindableProperty(PropertyChangedMethodName = nameof(Other.@event))]\npublic partial string Name { get; set; }\n}");
 
 		AssertGeneratedCodeCompilesWithoutDiagnostics(source, cultureName, "Create(\"Name\"");
-	}
-
-	public static TheoryData<string, string> ContextualKeywordAndCultureRows()
-	{
-		var rows = new TheoryData<string, string>();
-		foreach (var keyword in new[] { "file", "required", "scoped" })
-		{
-			foreach (var cultureName in new[] { "", "tr-TR", "az-Latn-AZ" })
-			{
-				rows.Add(keyword, cultureName);
-			}
-		}
-
-		return rows;
 	}
 
 	static string CreateSource(string declarations) =>

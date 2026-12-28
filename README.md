@@ -122,10 +122,10 @@ After a Pull Request has been submitted, it will be reviewed and approved by the
 Every new feature also requires an associated sample to be added to the .NET MAUI Toolkit Sample app. Code that is specific to a platform also needs device tests, which run on every pull request and on your machine with one command, `pwsh eng/devices/run.ps1`: see [Device tests](CONTRIBUTING.md#device-tests), the [guide for running them locally](eng/devices/LOCAL.md) and the [reference for the scripts and CI](eng/devices/README.md).
 
 ### 6. Documentation Complete 
-Before a Pull Request can be merged into the .NET MAUI Toolkit, the Pull Request Author must also submit the documentation to [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
+Before a Pull Request can be merged into the .NET MAUI Toolkit, the Pull Request Author must also submit the documentation, as a draft Pull Request, to the [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit). The [documentation rules](.github/instructions/docs.instructions.md) say which pages a change needs and how to write them.
 
 ### 7. Completed
-Once a Pull Request has been reviewed + approved AND the documentation has been written, submitted and approved, the new feature will be merged adding it to the .NET MAUI Toolkit
+Once a Pull Request has been reviewed + approved AND the documentation has been written, submitted and reviewed, the new feature will be merged adding it to the .NET MAUI Toolkit. The documentation Pull Request stays a draft until the release that ships the feature is out.
 
 ## Code of Conduct
 As a part of the .NET Foundation, we have adopted the [.NET Foundation Code of Conduct](https://dotnetfoundation.org/code-of-conduct). Please familiarize yourself with that before participating with this repository. Thanks!

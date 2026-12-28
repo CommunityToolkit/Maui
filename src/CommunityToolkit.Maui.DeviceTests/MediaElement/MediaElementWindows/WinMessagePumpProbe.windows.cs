@@ -41,6 +41,9 @@ sealed class WinMessagePumpProbe : IDisposable
 			: throw new InvalidOperationException($"CreateWindowEx failed with error {Marshal.GetLastPInvokeError()}.");
 	}
 
+	/// <summary>Delivers the messages that other threads sent to the windows of the calling thread, as every message pump does.</summary>
+	public static void PeekSentMessages() => PeekMessage(out _, IntPtr.Zero, 0, 0, peekWithoutRemoving | peekSentMessagesOnly);
+
 	/// <summary>Call it on the UI thread.</summary>
 	public bool DoesCallPumpMessages(Action call)
 	{
@@ -72,9 +75,6 @@ sealed class WinMessagePumpProbe : IDisposable
 		PeekSentMessages();
 		DestroyWindow(window);
 	}
-
-	/// <summary>Delivers the messages that other threads sent to the windows of the calling thread, as every message pump does.</summary>
-	public static void PeekSentMessages() => PeekMessage(out _, IntPtr.Zero, 0, 0, peekWithoutRemoving | peekSentMessagesOnly);
 
 	// The high-order word of GetQueueStatus lists the messages in the queue now; it reports a sent message without delivering it.
 	static bool IsSentMessageQueued() => ((GetQueueStatus(queueSentMessages) >> 16) & queueSentMessages) is not 0;

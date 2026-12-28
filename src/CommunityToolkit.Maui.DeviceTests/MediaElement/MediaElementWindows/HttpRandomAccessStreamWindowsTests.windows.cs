@@ -11,27 +11,6 @@ public class HttpRandomAccessStreamWindowsTests : WinMediaTestBase
 {
 	static readonly byte[] content = WinMediaAssets.ReadVideoBytes();
 
-	static WinMediaResponse ServeContent(WinMediaRequest request) => WinMediaResponse.ServeBytes(request, content, "video/mp4");
-
-	static WinMediaHttpServer StartServer(Func<WinMediaRequest, WinMediaResponse>? handler = null) =>
-		new WinMediaHttpServer { Handler = handler ?? ServeContent }.Start();
-
-	static Task<HttpRandomAccessStream> CreateStreamAsync(WinMediaHttpServer server, HttpClient? client = null) =>
-		HttpRandomAccessStream.CreateAsync(client ?? new HttpClient(), server.UriFor("video.mp4"));
-
-	static async Task<byte[]> ReadBytesAsync(HttpRandomAccessStream stream, uint count)
-	{
-		var result = await stream.ReadAsync(new Buffer(count), count, InputStreamOptions.None).AsTask();
-
-		// Not IBuffer.ToArray: for a native buffer that a read filled only in part (Length below Capacity), the CsWinRT projection copies the
-		// whole capacity and throws ArgumentException ("Destination is too short"). DataReader reads exactly Length bytes.
-		var bytes = new byte[result.Length];
-		using var reader = DataReader.FromBuffer(result);
-		reader.ReadBytes(bytes);
-
-		return bytes;
-	}
-
 	[Fact]
 	public async Task CreateAsyncMeasuresTheContentWithAHeadRequest()
 	{
@@ -71,9 +50,6 @@ public class HttpRandomAccessStreamWindowsTests : WinMediaTestBase
 
 		Assert.Equal(0UL, stream.Size);
 	}
-
-	// Windows.Web.Http's EnsureSuccessStatusCode reports the status in the HRESULT: 0x80190000 + the HTTP status code (MS Learn).
-	static int HttpStatusHResult(int statusCode) => unchecked((int)(0x80190000u + (uint)statusCode));
 
 	[Theory]
 	[InlineData(404)]
@@ -313,4 +289,28 @@ public class HttpRandomAccessStreamWindowsTests : WinMediaTestBase
 		using var second = await CreateStreamAsync(server, client);
 		Assert.Equal((ulong)content.Length, second.Size);
 	}
+
+	static WinMediaResponse ServeContent(WinMediaRequest request) => WinMediaResponse.ServeBytes(request, content, "video/mp4");
+
+	static WinMediaHttpServer StartServer(Func<WinMediaRequest, WinMediaResponse>? handler = null) =>
+		new WinMediaHttpServer { Handler = handler ?? ServeContent }.Start();
+
+	static Task<HttpRandomAccessStream> CreateStreamAsync(WinMediaHttpServer server, HttpClient? client = null) =>
+		HttpRandomAccessStream.CreateAsync(client ?? new HttpClient(), server.UriFor("video.mp4"));
+
+	static async Task<byte[]> ReadBytesAsync(HttpRandomAccessStream stream, uint count)
+	{
+		var result = await stream.ReadAsync(new Buffer(count), count, InputStreamOptions.None).AsTask();
+
+		// Not IBuffer.ToArray: for a native buffer that a read filled only in part (Length below Capacity), the CsWinRT projection copies the
+		// whole capacity and throws ArgumentException ("Destination is too short"). DataReader reads exactly Length bytes.
+		var bytes = new byte[result.Length];
+		using var reader = DataReader.FromBuffer(result);
+		reader.ReadBytes(bytes);
+
+		return bytes;
+	}
+
+	// Windows.Web.Http's EnsureSuccessStatusCode reports the status in the HRESULT: 0x80190000 + the HTTP status code (MS Learn).
+	static int HttpStatusHResult(int statusCode) => unchecked((int)(0x80190000u + (uint)statusCode));
 }

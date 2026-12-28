@@ -104,22 +104,57 @@ Every test method (unit and device) is split into three parts marked with the co
 
 In addition, we would want a new feature or change to be as clear as possible for other developers. Please add a sample to the sample app as part of your PR and also provide a PR to our [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
 
+#### Third-party assets in the sample app
+
+The Toolkit uses the [MIT license](LICENSE). Third-party fonts, images and media retain their own terms.
+
+1. Verify that the upstream license for the exact asset permits redistribution in the repository and sample app. Ask maintainers about unclear rights before merge.
+2. Add the asset path, upstream source, license and any modifications to [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Preserve required license text, copyright and attribution, including any applicable upstream NOTICE.
+3. Keep sample assets and dependencies in the sample project. For assets supplied by a package, pin the reviewed version and add it to the ignore list in [.github/dependabot.yml](.github/dependabot.yml) so updates receive a fresh license review.
+4. Follow the [.NET Foundation copyright guidance](https://github.com/dotnet-foundation/foundation/blob/master/guidance/copyright.md) and [Contribution License Agreement](https://dotnetfoundation.org/docs/default-source/default-document-library/contribution-license-agreement.pdf). In the PR description, include `Submission containing materials of a third party:` followed by the third parties, licenses and known restrictions.
+
 #### Documentation
 
-Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`.
+Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`. A fix after which the code does what the docs already say needs no docs PR: write "not needed" and the reason in the PR checklist.
 
-* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out.
+* **One page per feature.** Each control, converter, behavior or other feature has its own page. All pages of a kind have the same format, and each kind has a model page, for example [`ColorPicker`](https://learn.microsoft.com/dotnet/communitytoolkit/maui/views/color-picker) for views.
+* **Compile and run every sample that you add or change,** and check that it does what the text says. Show the `using` lines, and set `x:DataType` in XAML samples with bindings.
+* **Copy names, types and default values from the code,** never from memory.
+* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out. Only a PR that corrects the docs of a released version is ready for review right away.
 * Link the docs PR in the PR checklist of [the Pull Request template](.github/PULL_REQUEST_TEMPLATE.md).
 * When the API changes again, update the docs PR in the same round.
+* Reviewers, people and AI alike, review the docs PR together with the code PR.
+* Never use the null-forgiving operator (`!`) in documentation, except to show what not to do. This covers every code sample we publish: docs pages, XML docs, the wiki, READMEs and release notes. Developers copy our samples, and the operator hides a warning instead of handling `null`. Use the element's name, a type pattern or a null check:
+
+```csharp
+// Don't
+((Button)sender!).IsEnabled = false;
+
+// Do - use the name of the element
+SaveButton.IsEnabled = false;
+
+// Do - use a type pattern
+if (sender is Button button)
+{
+    button.IsEnabled = false;
+}
+```
+
+The full rules, with the pages that a change needs, the format of a page and the rules for samples, tables and text, are in [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md).
 
 #### Breaking changes and release notes
 
-A PR that changes public API or behavior in a way that can break existing apps:
+A PR that breaks the public API (it removes, renames or changes a public member):
 
 * gets the `breaking change` label, and
-* has a "Breaking changes and release notes" section in its description that says what breaks, who is affected and how to migrate.
+* ships in a new major version of the library, which can come at any time of the year.
 
-Breaking changes ship in a new major version of the library, which can come at any time of the year.
+A PR that changes only behavior may need the label too, and then it also waits for a new major version. A maintainer makes the final decision, based on:
+
+* the impact on existing apps, and
+* whether it is a bug fix that only affects apps that used the library incorrectly.
+
+Both kinds of PR have a "Breaking changes and release notes" section in their description that says what changes, who is affected and how to migrate.
 
 #### Link every issue the PR fixes
 
@@ -225,14 +260,22 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 ### Code Formatting
 
-To format your code, run `eng/format.ps1`. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository:
+A nightly bot runs `eng/format.ps1` and opens a pull request with the result, so you don't have to run it. To format your code yourself, run the script. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository, and then puts members in order:
 
 ```bash
 pwsh eng/format.ps1           # format every project
-pwsh eng/format.ps1 -Verify   # change nothing; fail if a file needs formatting
+pwsh eng/format.ps1 -Verify   # change nothing; fail if a file needs formatting or reordering
 ```
 
 Please use the script instead of a plain `dotnet format`. The script passes `--exclude-diagnostics CS0612 CS0618 CS0672 CS1062 CS1064`, which is required because, without it, `dotnet format` applies Roslyn's "Add `[Obsolete]`" code fix for these compiler warnings (see [dotnet/format#1230](https://github.com/dotnet/format/issues/1230)), adding the `[Obsolete]` attribute to every member that uses (CS0612, CS0618, CS1062, CS1064) or overrides (CS0672) an obsolete API. Excluding these diagnostics only affects `dotnet format`; the compiler still reports the warnings when building.
+
+For the member order, the script references `StyleCop.Analyzers` ([eng/member-order.props](eng/member-order.props)) for its own run only and restores the projects without it afterwards. No project references StyleCop, so builds, IDEs and pull request CI don't report its warnings.
+
+### Member order
+
+Write members in order from the start: by kind (fields, constructors, finalizers, delegates, events, enums, interfaces, extension blocks, properties, indexers, conversion operators, operators, methods, nested types), then by access level, static before instance, readonly fields first. The full order, and how to keep members that must not move, are in [Element Positioning](.github/instructions/codestyle.instructions.md#element-positioning).
+
+In a review, don't comment on member order or formatting: the nightly bot fixes them, so they never block a pull request.
 
 ### Comments
 
@@ -435,6 +478,16 @@ if (someColor is Color color && color != Colors.Transparent)
 }
 ```
 
+### Prefer native controls
+
+When a platform has a native control for the job, use it. People get the look, gestures, keyboard support, screen reader support, right-to-left layout and dark theme they know from other apps on that platform, and the platform keeps them up to date. So:
+
+* Build a new control as a `View` with an interface and a handler for each platform in `CommunityToolkit.Maui.Core`, as `ColorPicker` and `SegmentedControl` do. The handler maps the control's properties to the native control.
+* Decide for each platform separately. When only some platforms have the native control, use it there, and build the others in their handlers from that platform's own native classes. One platform without it is no reason to give up the native control on all of them.
+* The control behaves the same on every platform, even where the native controls differ: the handler makes up for the difference.
+* Draw a control, or put it together from .NET MAUI views, only when native controls can't do the job, and say why in the PR description.
+* This applies to new controls and to controls you redesign. Don't rewrite a shipped control only for this rule.
+
 ### Keep view hierarchies flat
 
 Every layout level costs a measure and an arrange pass each time the layout changes, on every platform, and lists pay it for every item. So:
@@ -453,6 +506,18 @@ Always test Turkish (`tr-TR`), Azerbaijani (`az-Latn-AZ`) and a comma-decimal cu
 * Every culture-taking API gets tr-TR test cases (xUnit `[InlineData("tr-TR")]`), both with a passed culture and with `CurrentCulture`/`CurrentUICulture` set and restored (`BaseTest` restores both cultures).
 * Before every push that touches strings, numbers or cultures, run the whole unit-test suite once more under Turkish: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release -- --culture tr-TR`, or on macOS and Linux `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release`.
 * See [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md).
+
+### Source generators
+
+A source generator runs in the developer's IDE and in every build of their app, so a slow one slows down every app that uses the toolkit. New generators, and the parts of existing ones that you change, follow the C# team's [Incremental Generators Cookbook](https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.cookbook.md) and our own rules:
+
+* **Find code through a marker attribute** with `ForAttributeWithMetadataName`. Never search the app for classes that implement an interface or derive from a base class: that check runs for every class after every edit.
+* **Pass comparable values:** `record`s with text, `bool`s, numbers and `EquatableArray<T>`. No symbols, syntax nodes, locations or compilations.
+* **Write plain text.** Don't build `SyntaxNode`s, and don't call `NormalizeWhitespace`.
+* **Report problems in a separate analyzer,** with a code fix.
+* **Prove it with tests:** the output compiles, and an unrelated edit reuses every cached output.
+
+Generators that don't follow these rules yet are listed in [#3624](https://github.com/CommunityToolkit/Maui/issues/3624). See [.github/instructions/source-generators.instructions.md](.github/instructions/source-generators.instructions.md) for all rules and the reasons.
 
 ### Obsolete APIs
 

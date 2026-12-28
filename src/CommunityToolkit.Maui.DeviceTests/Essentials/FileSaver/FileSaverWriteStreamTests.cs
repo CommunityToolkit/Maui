@@ -220,21 +220,6 @@ public partial class FileSaverWriteStreamTests : FilesTestBase
 		await Assert.ThrowsAsync<UnauthorizedAccessException>(() => WriteStream(new FilesScriptedStream(sample), folder));
 	}
 
-	string NewFilePath()
-	{
-		var folder = Path.Combine(FileSystem.CacheDirectory, $"files-writestream-{Guid.NewGuid():N}");
-		Directory.CreateDirectory(folder);
-		AddCleanup(() =>
-		{
-			if (Directory.Exists(folder))
-			{
-				Directory.Delete(folder, recursive: true);
-			}
-		});
-
-		return Path.Combine(folder, "saved.bin");
-	}
-
 	static Task WriteStream(Stream stream, string path, IProgress<double>? progress = null, CancellationToken token = default)
 	{
 		var method = typeof(FileSaverImplementation).GetMethod("WriteStream", BindingFlags.NonPublic | BindingFlags.Static)
@@ -249,6 +234,21 @@ public partial class FileSaverWriteStreamTests : FilesTestBase
 			ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
 			throw;
 		}
+	}
+
+	string NewFilePath()
+	{
+		var folder = Path.Combine(FileSystem.CacheDirectory, $"files-writestream-{Guid.NewGuid():N}");
+		Directory.CreateDirectory(folder);
+		AddCleanup(() =>
+		{
+			if (Directory.Exists(folder))
+			{
+				Directory.Delete(folder, recursive: true);
+			}
+		});
+
+		return Path.Combine(folder, "saved.bin");
 	}
 }
 #endif

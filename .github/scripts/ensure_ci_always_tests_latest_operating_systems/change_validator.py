@@ -6,12 +6,14 @@ editor can't get approved. Only safe changes pass; Apple labels, iOS legs and an
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 from typing import Dict, List, Optional, Tuple
 
+from .data_types import AndroidLeg
 from .errors import PinnedVersionsFormatError
 from .markers import PIN_FILES
-from .pinned_versions import (ANDROID_RUNTIME_JOB, DEVICE_TESTS_FILE, LIBRARY_BUILD, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
+from .pinned_versions import (ANDROID_RUNTIME_JOB, DEFAULT_ANDROID_TARGET, DEVICE_TESTS_FILE, LIBRARY_BUILD, MOVABLE_RUNS_ON_LINE, REQUIRED_DEVICE_TESTS_JOB,
                               SHARED_ENV_FILE, SIXTEEN_KB_TARGET, WORKLOAD_SET_KEYS, XCODE_VERSION_KEYS, is_a_newer_label_of_the_same_family,
                               parse_ubuntu_or_windows_label, read_android_legs, read_coverage_levels, read_movable_runs_on_lines,
                               split_into_lines)
@@ -243,6 +245,61 @@ def _replace_block_problems(path: str, base_lines: List[str], head_lines: List[s
     return failures
 
 
+def _lines_without_removed_legs(base_lines: List[str], removed_legs: Tuple[AndroidLeg, ...]) -> List[str]:
+    removed_numbers = {number for leg in removed_legs for number in range(leg.leading_comment_start, leg.entry_end + 1)}
+    return [line for number, line in enumerate(base_lines, start=1) if number not in removed_numbers]
+
+
+def _problems_of_removed_legs(path: str, removed_legs: Tuple[AndroidLeg, ...], head_text: str) -> List[str]:
+    """A 16 KB leg may go only because the same Android major keeps a 4 KB leg at or above its level."""
+    try:
+        head_legs, _, _ = read_android_legs(head_text)
+    except PinnedVersionsFormatError as error:
+        return [_problem(path, 1, 'the edited file can no longer be read: %s' % error)]
+    problems = [_problem(path, leg.api_level_line, 'the 16 KB leg %s may only be removed when its Android major keeps a 4 KB leg at or above it'
+                         % leg.level.text)
+                for leg in removed_legs
+                if not any(head_leg.target == DEFAULT_ANDROID_TARGET and head_leg.level.major == leg.level.major
+                           and head_leg.level >= leg.level for head_leg in head_legs)]
+    problems.extend(
+        _problem(path, head_leg.api_level_line, 'the 16 KB leg %s may not come back in the Android major whose 16 KB leg the edit removes'
+                 % head_leg.level.text)
+        for leg in removed_legs for head_leg in head_legs
+        if head_leg.target == SIXTEEN_KB_TARGET and head_leg.level.major == leg.level.major)
+    return problems
+
+
+def _device_tests_problems(path: str, base_text: str, base_lines: List[str], head_text: str, head_lines: List[str],
+                           opcodes: List[Tuple[str, int, int, int, int]]) -> List[str]:
+    """The edit passes when the base, without some whole 16 KB legs (each with its comment lines), differs from the head only by the allowed edits."""
+    try:
+        sixteen_kb_legs = tuple(leg for leg in read_android_legs(base_text).legs if leg.target == SIXTEEN_KB_TARGET)
+    except PinnedVersionsFormatError as error:
+        return [_problem(path, 1, 'the file before the edit can\'t be read: %s' % error)]
+    failure_without_removal: Optional[List[str]] = None
+    failure_with_removal: Optional[List[str]] = None
+    for count in range(len(sixteen_kb_legs) + 1):
+        for removed_legs in itertools.combinations(sixteen_kb_legs, count):
+            remaining_lines = _lines_without_removed_legs(base_lines, removed_legs)
+            try:
+                base = _EditableLinesOfBase('\n'.join(remaining_lines))
+            except PinnedVersionsFormatError:
+                continue
+            remaining_opcodes = opcodes if not removed_legs else _changed_opcodes(remaining_lines, head_lines)
+            problems = _device_tests_opcode_problems(path, remaining_lines, head_lines, remaining_opcodes, base)
+            if problems:
+                if not removed_legs:
+                    failure_without_removal = problems
+                continue
+            problems = _problems_of_removed_legs(path, removed_legs, head_text) + _problems_after_the_edit(path, head_text)
+            if not problems:
+                return []
+            if not removed_legs:
+                return problems
+            failure_with_removal = failure_with_removal or problems
+    return failure_with_removal or failure_without_removal or [_problem(path, 1, 'the file before the edit can\'t be read')]
+
+
 def _problems_after_the_edit(path: str, head_text: str) -> List[str]:
     try:
         head_legs, _, _ = read_android_legs(head_text)
@@ -276,12 +333,7 @@ def validate_file_change(path: str, base_text: str, head_text: str) -> List[str]
         return ending_problems
 
     if path == DEVICE_TESTS_FILE:
-        try:
-            base = _EditableLinesOfBase(base_text)
-        except PinnedVersionsFormatError as error:
-            return [_problem(path, 1, 'the file before the edit can\'t be read: %s' % error)]
-        problems = _device_tests_opcode_problems(path, base_lines, head_lines, opcodes, base)
-        return problems if problems else _problems_after_the_edit(path, head_text)
+        return _device_tests_problems(path, base_text, base_lines, head_text, head_lines, opcodes)
 
     problems = []
     changed_set_lines: Dict[str, int] = {}

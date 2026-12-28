@@ -8,43 +8,40 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 
 /// <summary>
 /// The [BindableProperty] rules, shared by the generator and the analyzer.
-/// The generator skips a property for which <see cref="GetBlockingDiagnostic"/> returns a diagnostic; the analyzer reports it.
+/// The generator skips a property for which <see cref="CanBeGenerated"/> is false; the analyzer reports what <see cref="GetBlockingDiagnostic(IPropertySymbol, PropertyDeclarationSyntax, CancellationToken)"/> returns for it.
 /// </summary>
 static class BindablePropertyRules
 {
 	public static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
-		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, cancellationToken);
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, includeBaseClassCheck: true, cancellationToken);
 
 	/// <summary>
-	/// What would still block the property once the explicit interface specifier and the accessibility are fixed, so a code fix for MCTSG005 or MCTSG006 is only offered when its result is clean.
+	/// Whether the generator writes the property. A base class that another generator may still add does not block it: the analyzer sees that generator's output and reports MCTSG037 when the class is still no BindableObject.
 	/// </summary>
-	internal static Diagnostic? GetBlockingDiagnosticIgnoringAccessModifiers(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
-		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, cancellationToken);
-
-	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, CancellationToken cancellationToken)
+	public static bool CanBeGenerated(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken)
 	{
-		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
-		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks);
-		if (declarationDiagnostic is not null)
+		// Next to an implementation part of the user, a generated one is CS9251, a declaration error that hides MCTSG037 from `dotnet build`.
+		var isImplementedByUser = propertySymbol.PartialImplementationPart is not null;
+		var includeBaseClassCheck = isImplementedByUser || !CanAnotherGeneratorAddBaseClass(propertySymbol.ContainingType, cancellationToken);
+		return GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: true, includeBaseClassCheck, cancellationToken) is null;
+	}
+
+	// XAML code-behind may leave out its base class, because the XAML source generator writes it in another part of the class, which no other generator sees.
+	public static bool CanAnotherGeneratorAddBaseClass(INamedTypeSymbol host, CancellationToken cancellationToken)
+	{
+		if (DerivesFromBindableObject(host))
 		{
-			return declarationDiagnostic;
+			return false;
 		}
 
-		var (isReadOnlyBindableProperty, _) = GetSetterAccessibility(propertySymbol);
-		if (isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic))
+		var rootClass = host;
+		while (rootClass.BaseType is INamedTypeSymbol baseClass && baseClass.SpecialType is not SpecialType.System_Object)
 		{
-			return keyNameCollisionDiagnostic;
+			rootClass = baseClass;
 		}
 
-		var nonFieldMemberDiagnostic = DeclaredBindablePropertyFields.GetNonFieldMemberDiagnostic(propertySymbol.ContainingType, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation());
-		if (nonFieldMemberDiagnostic is not null)
-		{
-			return nonFieldMemberDiagnostic;
-		}
-
-		return DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField
-			? DeclaredBindablePropertyFields.GetBlockingDiagnostic(propertySymbol.ContainingType, declaredField, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation(), cancellationToken)
-			: null;
+		// A record can only derive from another record and a static class from nothing, so neither becomes a BindableObject.
+		return rootClass is { TypeKind: TypeKind.Class, IsRecord: false, IsStatic: false } && GeneratedTypeNames.CanOtherCodeAddMembers(rootClass, cancellationToken);
 	}
 
 	public static Diagnostic? GetInitializerIgnoredDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, AttributeData attributeData) =>
@@ -70,6 +67,12 @@ static class BindablePropertyRules
 			? null
 			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyOnIndexer, indexerDeclarationSyntax.ThisKeyword.GetLocation(), indexerSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
 	}
+
+	/// <summary>
+	/// What would still block the property once the explicit interface specifier and the accessibility are fixed, so a code fix for MCTSG005 or MCTSG006 is only offered when its result is clean.
+	/// </summary>
+	internal static Diagnostic? GetBlockingDiagnosticIgnoringAccessModifiers(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, includeBaseClassCheck: true, cancellationToken);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(IPropertySymbol propertySymbol)
@@ -97,6 +100,52 @@ static class BindablePropertyRules
 			(_, Accessibility.Public) => (false, " "), // Keep the SetterAccessibility empty because the Property is public and the setter will inherit that accessbility modified, e.g. `public string Test { get; set; }`
 			_ => (false, " ") // Unreachable: GetDeclarationDiagnostic rejects every other setter accessibility before this runs.
 		};
+	}
+
+	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
+		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
+
+	internal static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+
+	internal static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
+
+	internal static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
+	{
+		Accessibility.Private => "private",
+		Accessibility.Protected => "protected",
+		Accessibility.ProtectedAndInternal => "private protected",
+		Accessibility.Internal => "internal",
+		Accessibility.ProtectedOrInternal => "protected internal",
+		Accessibility.Public => "public",
+		_ => accessibility.ToString().ToLowerInvariant()
+	};
+
+	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, bool includeBaseClassCheck, CancellationToken cancellationToken)
+	{
+		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks, includeBaseClassCheck);
+		if (declarationDiagnostic is not null)
+		{
+			return declarationDiagnostic;
+		}
+
+		var (isReadOnlyBindableProperty, _) = GetSetterAccessibility(propertySymbol);
+		if (isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic))
+		{
+			return keyNameCollisionDiagnostic;
+		}
+
+		var nonFieldMemberDiagnostic = DeclaredBindablePropertyFields.GetNonFieldMemberDiagnostic(propertySymbol.ContainingType, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation());
+		if (nonFieldMemberDiagnostic is not null)
+		{
+			return nonFieldMemberDiagnostic;
+		}
+
+		return DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField
+			? DeclaredBindablePropertyFields.GetBlockingDiagnostic(propertySymbol.ContainingType, declaredField, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation(), cancellationToken)
+			: null;
 	}
 
 	static string GetCreatorMethodNameAsWritten(AttributeData attributeData)
@@ -162,7 +211,7 @@ static class BindablePropertyRules
 		return pathComparison < 0 || (pathComparison is 0 && otherReference.Span.Start < propertyDeclarationSyntax.Span.Start);
 	}
 
-	static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer, bool includeAccessModifierChecks)
+	static Diagnostic? GetDeclarationDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool hasInitializer, bool includeAccessModifierChecks, bool includeBaseClassCheck)
 	{
 		var location = propertyDeclarationSyntax.Identifier.GetLocation();
 
@@ -187,7 +236,7 @@ static class BindablePropertyRules
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.FileLocalBindablePropertyHost, location, GeneratedTypeNames.GetDeclarationLocations(fileLocalHost), properties: null, propertySymbol.Name, fileLocalHost.Name);
 		}
 
-		if (!DerivesFromBindableObject(propertySymbol.ContainingType))
+		if (includeBaseClassCheck && !DerivesFromBindableObject(propertySymbol.ContainingType))
 		{
 			return Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyHostIsNotBindableObject, location, propertySymbol.Name, propertySymbol.ContainingType.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
 		}
@@ -242,24 +291,4 @@ static class BindablePropertyRules
 		&& propertySymbol.Type.TypeKind is not (TypeKind.Pointer or TypeKind.FunctionPointer)
 		&& !propertySymbol.Type.IsRefLikeType
 		&& propertySymbol.Type is not ITypeParameterSymbol { AllowsRefLikeType: true };
-
-	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
-		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
-
-	internal static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
-		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
-
-	internal static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
-		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
-
-	internal static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
-	{
-		Accessibility.Private => "private",
-		Accessibility.Protected => "protected",
-		Accessibility.ProtectedAndInternal => "private protected",
-		Accessibility.Internal => "internal",
-		Accessibility.ProtectedOrInternal => "protected internal",
-		Accessibility.Public => "public",
-		_ => accessibility.ToString().ToLowerInvariant()
-	};
 }

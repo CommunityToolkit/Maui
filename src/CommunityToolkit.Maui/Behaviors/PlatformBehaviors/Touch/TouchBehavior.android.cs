@@ -33,13 +33,13 @@ public partial class TouchBehavior
 
 	internal bool IsCanceled { get; set; }
 
-	bool IsAccessibilityMode => accessibilityManager is not null
-		&& accessibilityManager.IsEnabled
-		&& accessibilityManager.IsTouchExplorationEnabled;
-
 	// Android clicks a view with a click listener of its own (a Button's or an ImageButton's, which raises the element's Clicked) when a tap
 	// ends on it: the behavior only holds the click listener of a view without one (see UpdateClickHandler)
 	internal bool IsClickedRaisedByPlatformView => !isClickHandled && view is not null && view.IsPeerAlive() && view.HasOnClickListeners;
+
+	bool IsAccessibilityMode => accessibilityManager is not null
+		&& accessibilityManager.IsEnabled
+		&& accessibilityManager.IsTouchExplorationEnabled;
 
 	/// <summary>
 	/// Attaches the behavior to the platform view.
@@ -144,6 +144,31 @@ public partial class TouchBehavior
 		_ => platformView
 	};
 
+	// MAUI's ButtonHandler raises a Button's Pressed and Released from a touch listener of its own (SetOnTouchListener). Android has one touch
+	// listener per view, and the behavior's (the shared .NET Touch event) takes its place, which cannot be read back from the view to give it
+	// back. The Button gets a handler in the shared Touch event instead, once per view, which does what MAUI's listener did: it raises
+	// Pressed and Released while the behavior is attached and after it is removed, next to the handler of a gesture recognizer.
+	static void AddButtonTouchHandler(VisualElement element, AView platformView)
+	{
+		if (element is not IButton button || element.Handler is not ButtonHandler)
+		{
+			return;
+		}
+
+		if (buttonTouchHandlers.TryGetValue(platformView, out var buttonTouchHandler))
+		{
+			// After the behavior's handler, as on iOS and Mac Catalyst, where the behavior's recognizer sees a touch before the button
+			platformView.Touch -= buttonTouchHandler.OnTouch;
+		}
+		else
+		{
+			buttonTouchHandler = new ButtonTouchHandler(button);
+			buttonTouchHandlers.Add(platformView, buttonTouchHandler);
+		}
+
+		platformView.Touch += buttonTouchHandler.OnTouch;
+	}
+
 	// A Button keeps the press and release handling that the attach gave it (AddButtonTouchHandler)
 	void RemoveListeners(AView platformView)
 	{
@@ -241,31 +266,6 @@ public partial class TouchBehavior
 
 		IsCanceled = false;
 		HandleTouchEnded(TouchStatus.Completed);
-	}
-
-	// MAUI's ButtonHandler raises a Button's Pressed and Released from a touch listener of its own (SetOnTouchListener). Android has one touch
-	// listener per view, and the behavior's (the shared .NET Touch event) takes its place, which cannot be read back from the view to give it
-	// back. The Button gets a handler in the shared Touch event instead, once per view, which does what MAUI's listener did: it raises
-	// Pressed and Released while the behavior is attached and after it is removed, next to the handler of a gesture recognizer.
-	static void AddButtonTouchHandler(VisualElement element, AView platformView)
-	{
-		if (element is not IButton button || element.Handler is not ButtonHandler)
-		{
-			return;
-		}
-
-		if (buttonTouchHandlers.TryGetValue(platformView, out var buttonTouchHandler))
-		{
-			// After the behavior's handler, as on iOS and Mac Catalyst, where the behavior's recognizer sees a touch before the button
-			platformView.Touch -= buttonTouchHandler.OnTouch;
-		}
-		else
-		{
-			buttonTouchHandler = new ButtonTouchHandler(button);
-			buttonTouchHandlers.Add(platformView, buttonTouchHandler);
-		}
-
-		platformView.Touch += buttonTouchHandler.OnTouch;
 	}
 
 	void OnKeyPressed(object? sender, AView.KeyEventArgs e)
@@ -503,11 +503,6 @@ public partial class TouchBehavior
 	{
 		readonly WeakReference<TouchBehavior?> platformTouchBehaviorReference;
 
-		internal AccessibilityListener(TouchBehavior platformTouchBehavior)
-		{
-			platformTouchBehaviorReference = new(platformTouchBehavior);
-		}
-
 		// Java can still call a listener whose peer somebody disposed; the runtime then needs a no-op peer, or it recurses through the interface invoker.
 		public AccessibilityListener(IntPtr handle, Android.Runtime.JniHandleOwnership transfer)
 			: base(handle, transfer)
@@ -515,7 +510,10 @@ public partial class TouchBehavior
 			platformTouchBehaviorReference = new(null);
 		}
 
-		internal void ForgetBehavior() => platformTouchBehaviorReference.SetTarget(null);
+		internal AccessibilityListener(TouchBehavior platformTouchBehavior)
+		{
+			platformTouchBehaviorReference = new(platformTouchBehavior);
+		}
 
 		public void OnAccessibilityStateChanged(bool enabled)
 		{
@@ -532,6 +530,8 @@ public partial class TouchBehavior
 				platformTouchBehavior.UpdateClickHandler();
 			}
 		}
+
+		internal void ForgetBehavior() => platformTouchBehaviorReference.SetTarget(null);
 
 		protected override void Dispose(bool disposing)
 		{

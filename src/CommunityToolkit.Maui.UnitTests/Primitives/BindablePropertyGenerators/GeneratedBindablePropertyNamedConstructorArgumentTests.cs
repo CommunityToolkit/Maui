@@ -2,6 +2,17 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
+public readonly record struct InArgumentPair(int First, int Second)
+{
+	public InArgumentPair(in int first, int second) : this(first * 10, second)
+	{
+	}
+}
+
+public readonly record struct NamedArgumentPair(int First, int Second);
+
+public readonly record struct OptionalArgumentTriple(int First, int Second = 20, int Third = 30);
+
 public class GeneratedBindablePropertyNamedConstructorArgumentTests : BaseTest
 {
 	[Fact]
@@ -47,13 +58,6 @@ public class GeneratedBindablePropertyNamedConstructorArgumentTests : BaseTest
 	}
 }
 
-public readonly record struct InArgumentPair(int First, int Second)
-{
-	public InArgumentPair(in int first, int second) : this(first * 10, second)
-	{
-	}
-}
-
 public partial class InArgumentBindable : BindableObject
 {
 	static readonly int seed = 1;
@@ -67,10 +71,6 @@ public partial class ReadOnlyNamedConstructorArgumentsBindable : BindableObject
 	[BindableProperty]
 	public partial NamedArgumentPair ReorderedPair { get; private set; } = new NamedArgumentPair(Second: 1, First: 2);
 }
-
-public readonly record struct NamedArgumentPair(int First, int Second);
-
-public readonly record struct OptionalArgumentTriple(int First, int Second = 20, int Third = 30);
 
 public partial class ReorderedPairBindable : BindableObject
 {

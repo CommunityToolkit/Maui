@@ -8,6 +8,7 @@ sealed class AppleLoopbackHttpServer : IDisposable
 {
 	readonly TcpListener listener = new(IPAddress.Loopback, 0);
 	readonly Dictionary<string, (byte[] Content, string ContentType)> resources = new(StringComparer.Ordinal);
+	readonly Dictionary<string, TaskCompletionSource> heldResponseSources = new(StringComparer.Ordinal);
 	readonly List<AppleHttpRequest> requests = [];
 	readonly CancellationTokenSource cancellation = new();
 	Task? acceptLoop;
@@ -42,8 +43,25 @@ sealed class AppleLoopbackHttpServer : IDisposable
 
 	public Uri GetUri(string path) => new($"http://127.0.0.1:{Port}{path}");
 
+	// Stands in for a slow server, without a delay that a test would have to guess
+	public TaskCompletionSource HoldResponses(string path)
+	{
+		lock (resources)
+		{
+			return heldResponseSources[path] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		}
+	}
+
 	public void Dispose()
 	{
+		lock (resources)
+		{
+			foreach (var heldResponseSource in heldResponseSources.Values)
+			{
+				heldResponseSource.TrySetResult();
+			}
+		}
+
 		cancellation.Cancel();
 		listener.Stop();
 		try
@@ -55,6 +73,34 @@ sealed class AppleLoopbackHttpServer : IDisposable
 		}
 
 		cancellation.Dispose();
+	}
+
+	static async Task<string?> ReadHeadAsync(NetworkStream stream)
+	{
+		var buffer = new List<byte>();
+		var one = new byte[1];
+		while (await stream.ReadAsync(one) == 1)
+		{
+			buffer.Add(one[0]);
+			var count = buffer.Count;
+			if (count >= 4 && buffer[count - 4] == '\r' && buffer[count - 3] == '\n' && buffer[count - 2] == '\r' && buffer[count - 1] == '\n')
+			{
+				return Encoding.ASCII.GetString([.. buffer]);
+			}
+		}
+
+		return null;
+	}
+
+	static async Task WriteAsync(NetworkStream stream, string head, byte[] body)
+	{
+		await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
+		if (body.Length > 0)
+		{
+			await stream.WriteAsync(body);
+		}
+
+		await stream.FlushAsync();
 	}
 
 	async Task AcceptAsync()
@@ -112,9 +158,16 @@ sealed class AppleLoopbackHttpServer : IDisposable
 
 				(byte[] Content, string ContentType) resource;
 				bool found;
+				TaskCompletionSource? heldResponseSource;
 				lock (resources)
 				{
 					found = resources.TryGetValue(request.Path, out resource);
+					heldResponseSources.TryGetValue(request.Path, out heldResponseSource);
+				}
+
+				if (heldResponseSource is not null)
+				{
+					await heldResponseSource.Task;
 				}
 
 				if (!found)
@@ -155,34 +208,6 @@ sealed class AppleLoopbackHttpServer : IDisposable
 				// The player closes connections it no longer needs.
 			}
 		}
-	}
-
-	static async Task<string?> ReadHeadAsync(NetworkStream stream)
-	{
-		var buffer = new List<byte>();
-		var one = new byte[1];
-		while (await stream.ReadAsync(one) == 1)
-		{
-			buffer.Add(one[0]);
-			var count = buffer.Count;
-			if (count >= 4 && buffer[count - 4] == '\r' && buffer[count - 3] == '\n' && buffer[count - 2] == '\r' && buffer[count - 1] == '\n')
-			{
-				return Encoding.ASCII.GetString([.. buffer]);
-			}
-		}
-
-		return null;
-	}
-
-	static async Task WriteAsync(NetworkStream stream, string head, byte[] body)
-	{
-		await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-		if (body.Length > 0)
-		{
-			await stream.WriteAsync(body);
-		}
-
-		await stream.FlushAsync();
 	}
 }
 

@@ -210,6 +210,7 @@ def _carry_forward(pinned: PinnedVersions, base_texts: Mapping[str, str], family
     carried: List[SafeChange] = []
     if not open_pull_request:
         return carried
+    rebuilt_entries: List[Tuple[Mapping[str, Any], SafeChange]] = []
     for entry in open_pull_request.get('change_list') or []:
         if entry.get('family') != family:
             continue
@@ -217,6 +218,11 @@ def _carry_forward(pinned: PinnedVersions, base_texts: Mapping[str, str], family
         if rebuilt is None:
             notes.append(_dropped_note(pinned, entry, None))
             continue
+        rebuilt_entries.append((entry, rebuilt))
+    # A 16 KB leg removal and the 4 KB leg's move onto its level are only valid together, so the whole set is tried first.
+    if rebuilt_entries and _validate_safe_changes(base_texts, [rebuilt for _, rebuilt in rebuilt_entries]) is None:
+        return [rebuilt for _, rebuilt in rebuilt_entries]
+    for entry, rebuilt in rebuilt_entries:
         problem = _validate_safe_changes(base_texts, carried + [rebuilt])
         if problem is not None:
             notes.append(_dropped_note(pinned, entry, 'it no longer fits main (%s)' % problem))
@@ -270,7 +276,9 @@ def _route_required_check_renames(safe_changes: List[SafeChange], required_check
     for_a_person: List[ChangeForAPerson] = []
     for change in safe_changes:
         is_a_runner_label_move = change.kind == 'replace-runner-label'
-        if is_a_runner_label_move and not _does_the_moved_job_name_hold_its_old_label(change, base_texts):
+        if change.kind == 'remove-android-leg':
+            renames = []
+        elif is_a_runner_label_move and not _does_the_moved_job_name_hold_its_old_label(change, base_texts):
             renames = []
         else:
             renames = renamed_required_checks(change, required_checks)
@@ -289,7 +297,18 @@ def _route_required_check_renames(safe_changes: List[SafeChange], required_check
             steps=_required_check_rename_steps(renames, patch_name),
             changes=[change],
             patch_file=_patch_file_of(key)))
+    for item in for_a_person:
+        item.changes.extend(_removals_that_belong_to(item.changes[0], staying))
+        staying = [change for change in staying if change not in item.changes]
     return staying, for_a_person
+
+
+def _removals_that_belong_to(change: SafeChange, staying: List[SafeChange]) -> List[SafeChange]:
+    """A 4 KB leg moves onto a 16 KB leg's level only together with that leg's removal, so a person gets both."""
+    if not android_levels.is_a_four_kb_change(change):
+        return []
+    return [other for other in staying
+            if other.kind == 'remove-android-leg' and android_levels.is_removal_enabled_by(other, change)]
 
 
 def _required_check_rename_steps(renames: List[Tuple[str, str]], patch_name: str) -> List[str]:
@@ -309,14 +328,25 @@ def _drop_rejected(safe_changes: List[SafeChange], rejected: List[Mapping[str, A
     if reopen_rejected or not rejected:
         return safe_changes
     rejected_by = {(item['pin'], item['new']): item['pull_request'] for item in rejected}
+    numbers: Dict[int, int] = {}
+    for index, change in enumerate(safe_changes):
+        number = rejected_by.get((change.pin, android_levels.rejection_value_of(change.kind, change.old, change.new)))
+        if number is not None:
+            numbers[index] = number
+    # A removal and the 4 KB change onto its level only work together, so a person's no to one is a no to both.
+    for index, change in enumerate(safe_changes):
+        for other_index, other in enumerate(safe_changes):
+            if index in numbers and other_index not in numbers and android_levels.is_removal_enabled_by(change, other):
+                numbers[other_index] = numbers[index]
+            if other_index in numbers and index not in numbers and android_levels.is_removal_enabled_by(change, other):
+                numbers[index] = numbers[other_index]
     staying: List[SafeChange] = []
-    for change in safe_changes:
-        number = rejected_by.get((change.pin, change.new))
-        if number is None:
+    for index, change in enumerate(safe_changes):
+        if index not in numbers:
             staying.append(change)
             continue
         notes.append('Left out %s: a person closed #%d without merging it. Run the workflow with `reopen-rejected` to '
-                     'bring it back.' % (markdown_code(change.description), number))
+                     'bring it back.' % (markdown_code(change.description), numbers[index]))
     return staying
 
 

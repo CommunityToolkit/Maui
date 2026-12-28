@@ -152,6 +152,8 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	/// </summary>
 	protected virtual Command<CancellationToken> DefaultForceValidateCommand { get; }
 
+	bool HasDefaultValuePropertyName => string.Equals(ValuePropertyName, DefaultValuePropertyName, StringComparison.Ordinal);
+
 	/// <summary>
 	/// Forces the behavior to make a validation pass.
 	/// </summary>
@@ -301,6 +303,14 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	static object GetDefaultValuePropertyName(BindableObject bindable)
 		=> ((ValidationBehavior)bindable).DefaultValuePropertyName;
 
+	// view.GetType() carries MAUI's DynamicallyAccessedMembers(PublicFields) on VisualElement, which keeps the "<Name>Property" fields
+	static bool TryGetViewBindableProperty(VisualElement view, string propertyName, [NotNullWhen(true)] out BindableProperty? viewProperty)
+	{
+		var field = view.GetType().GetField(propertyName + "Property", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+		viewProperty = field?.GetValue(null) as BindableProperty;
+		return viewProperty is not null;
+	}
+
 	void OnIsValidPropertyChanged() => IsNotValid = !IsValid;
 
 	async void ValidateOnAttaching()
@@ -393,8 +403,6 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 	bool IsValuePropertyNameValidFor(VisualElement view)
 		=> string.IsNullOrEmpty(ValuePropertyName) || TryGetViewBindableProperty(view, ValuePropertyName, out _);
 
-	bool HasDefaultValuePropertyName => string.Equals(ValuePropertyName, DefaultValuePropertyName, StringComparison.Ordinal);
-
 	void ReportOrTraceInvalidValuePropertyName(VisualElement view)
 	{
 		if (HasDefaultValuePropertyName)
@@ -425,14 +433,6 @@ public abstract partial class ValidationBehavior : BaseBehavior<VisualElement>, 
 		}
 
 		throw new ArgumentException(message, nameof(ValuePropertyName));
-	}
-
-	// view.GetType() carries MAUI's DynamicallyAccessedMembers(PublicFields) on VisualElement, which keeps the "<Name>Property" fields
-	static bool TryGetViewBindableProperty(VisualElement view, string propertyName, [NotNullWhen(true)] out BindableProperty? viewProperty)
-	{
-		var field = view.GetType().GetField(propertyName + "Property", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
-		viewProperty = field?.GetValue(null) as BindableProperty;
-		return viewProperty is not null;
 	}
 
 	async ValueTask UpdateStateAsync(VisualElement? view, ValidationFlags flags, bool isForced, CancellationToken? parentToken = null)

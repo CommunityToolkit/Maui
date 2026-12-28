@@ -126,6 +126,22 @@ public partial class GravatarImageSourceTests
 		}, checkGrowth: true, pictureBeforeFirstLayout: false, withText: false);
 	}
 
+	static bool HasAnyPicture(IPlatformViewHandler handler) => GetNativeImage(handler)?.Source is BitmapSource { PixelHeight: > 0 };
+
+	static bool HasPicture(IPlatformViewHandler handler) => GetNativeImage(handler)?.Source is BitmapImage { PixelWidth: pictureSize, PixelHeight: pictureSize };
+
+	static WImage? GetNativeImage(IPlatformViewHandler handler) => handler.PlatformView switch
+	{
+		WImage image => image,
+		WButton button => button.Content switch
+		{
+			WImage buttonImage => buttonImage,
+			WPanel panel => panel.Children.OfType<WImage>().FirstOrDefault(),
+			_ => null,
+		},
+		_ => null,
+	};
+
 	async Task RunWithGravatarButtonAsync(HttpClient client, Button.ButtonContentLayout.ImagePosition position, Func<Button, WButton, WImage, Task> assertAfterReload, bool checkGrowth, bool pictureBeforeFirstLayout, bool withText = true)
 	{
 		var source = new GravatarImageSource { Email = "a@example.org" };
@@ -247,20 +263,4 @@ public partial class GravatarImageSourceTests
 			}
 		});
 	}
-
-	static bool HasAnyPicture(IPlatformViewHandler handler) => GetNativeImage(handler)?.Source is BitmapSource { PixelHeight: > 0 };
-
-	static bool HasPicture(IPlatformViewHandler handler) => GetNativeImage(handler)?.Source is BitmapImage { PixelWidth: pictureSize, PixelHeight: pictureSize };
-
-	static WImage? GetNativeImage(IPlatformViewHandler handler) => handler.PlatformView switch
-	{
-		WImage image => image,
-		WButton button => button.Content switch
-		{
-			WImage buttonImage => buttonImage,
-			WPanel panel => panel.Children.OfType<WImage>().FirstOrDefault(),
-			_ => null,
-		},
-		_ => null,
-	};
 }

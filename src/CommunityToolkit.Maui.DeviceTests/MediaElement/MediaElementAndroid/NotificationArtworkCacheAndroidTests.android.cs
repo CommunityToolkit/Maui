@@ -7,15 +7,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Category(TestCategory.MediaElementAndroid)]
 public class NotificationArtworkCacheAndroidTests
 {
-	static byte[] CreateJpeg(int width, int height, Color? fill = null)
-	{
-		using var source = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888!)!;
-		source.EraseColor((fill ?? Color.Red).ToArgb());
-		using var stream = new MemoryStream();
-		Assert.True(source.Compress(Bitmap.CompressFormat.Jpeg!, 80, stream));
-		return stream.ToArray();
-	}
-
 	[Fact]
 	public void LargeArtworkIsDownsampledBelowTheCapKeepingMostOfIt()
 	{
@@ -129,5 +120,14 @@ public class NotificationArtworkCacheAndroidTests
 
 		Assert.Null(cache.GetOrDecode(notAnImage));
 		Assert.Null(cache.GetOrDecode(notAnImage.ToArray()));
+	}
+
+	static byte[] CreateJpeg(int width, int height, Color? fill = null)
+	{
+		using var source = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888!)!;
+		source.EraseColor((fill ?? Color.Red).ToArgb());
+		using var stream = new MemoryStream();
+		Assert.True(source.Compress(Bitmap.CompressFormat.Jpeg!, 80, stream));
+		return stream.ToArray();
 	}
 }

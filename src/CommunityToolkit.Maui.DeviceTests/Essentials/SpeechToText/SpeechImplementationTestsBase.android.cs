@@ -18,60 +18,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // would.
 public abstract partial class SpeechImplementationTestsBase
 {
-	protected static Context AppContext => Android.App.Application.Context;
-
-	protected static bool IsRecordAudioGranted => AppContext.CheckSelfPermission(Android.Manifest.Permission.RecordAudio) == Permission.Granted;
-
-	protected partial object[] GetNativeObjects(ISpeechToText speech) => [];
-
-	/// <summary>The options of a start that reaches the real recognition service of this device. Skips visibly when the device cannot.</summary>
-	protected abstract Task<SpeechToTextOptions> GetStartableOptionsAsync();
-
-	protected static SpeechRecognizer? GetRecognizer(ISpeechToText speech) => SpeechInternals.GetField<SpeechRecognizer>(speech, "speechRecognizer");
-
-	protected static Java.Lang.Object? GetListener(ISpeechToText speech) => SpeechInternals.GetField<Java.Lang.Object>(speech, "listener");
-
-	protected static void SetListenerProperty(ISpeechToText speech, object listener, string propertyName, object? value) =>
-		(SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener").GetProperty(propertyName)
-			?? throw new MissingMemberException("SpeechRecognitionListener", propertyName)).SetValue(listener, value);
-
-	protected static void SetListenerPhase(ISpeechToText speech, object listener, string phaseName)
-	{
-		var phase = SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener").GetProperty("Phase")
-			?? throw new InvalidOperationException("The listener has no Phase.");
-		phase.SetValue(listener, Enum.Parse(phase.PropertyType, phaseName));
-	}
-
 	// A recognizer started without RECORD_AUDIO answers ERROR_INSUFFICIENT_PERMISSIONS 28 to 44 ms after the start (measured), and a session
 	// that the toolkit ended or destroyed reports nothing, so 2 s is long enough to see that no answer comes.
 	const int lateAnswerQuietMilliseconds = 2000;
-
-	protected static async Task AssertNoLateRecognitionServiceAnswerAsync(SpeechEventRecorder events)
-	{
-		var answered = await AssertHelpers.Wait(() => events.Count > 0, lateAnswerQuietMilliseconds, 25);
-
-		Assert.False(answered, $"The recognition service answered a session that the toolkit ended or destroyed: {string.Join(", ", events.Entries)}");
-	}
-
-	// The online start completes in the turn of the call, the offline start after the service's answer to CheckRecognitionSupport; either
-	// way sameTurn runs in the same main-looper turn as the toolkit's StartListening, before the service can answer. A start that does not
-	// complete within 30 s is a toolkit hang (every caller first made sure that the service answers), so it fails the test.
-	protected static async Task<T> StartOnMainThreadAsync<T>(ISpeechToText speech, SpeechToTextOptions options, Func<Exception?, Task<T>> sameTurn, CancellationToken cancellationToken = default)
-	{
-		try
-		{
-			return await InvokeOnMainThreadAsync(async () =>
-			{
-				var exception = await Record.ExceptionAsync(() => speech.StartListenAsync(options, cancellationToken));
-				return await sameTurn(exception);
-			}).WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
-		}
-		catch (TimeoutException)
-		{
-			Assert.Fail("StartListenAsync did not complete within 30 s although the recognition service answers on this device.");
-			throw;
-		}
-	}
 
 	// The sessions of an app share one connection to the recognition service, and the platform reuses it for a new session while the
 	// teardown of the previous session is still unbinding it (system log on API 36: "ServiceConnector.Impl: Job failed ...
@@ -84,78 +33,26 @@ public abstract partial class SpeechImplementationTestsBase
 	// next attempt.
 	const int realSessionAttempts = 3;
 
+	// The service's answer to the start can still reach the detached listener (see DetachAndDestroy): the helper waits for it and starts again with a
+	// new implementation when it did, so the returned session is still Listening and has reported nothing.
+	const int destroyedSessionAttempts = 3;
+
+	const int immediateRestarts = 20;
+
 	static readonly string platformDisconnectedEntry = $"Completed:Failed:Failure in speech engine - {SpeechRecognizerError.ServerDisconnected}";
 
 	readonly List<ISpeechToText> disconnectedSessions = [];
 
-	protected async Task<(ISpeechToText Speech, SpeechEventRecorder Events, T Started)> StartRealSessionAsync<T>(Func<ISpeechToText, SpeechEventRecorder, Task<T>> start)
+	public enum NoResultsKind
 	{
-		var speech = CreateSpeech();
-		for (var attempt = 1; ; attempt++)
-		{
-			var events = new SpeechEventRecorder(speech);
-			var started = await start(speech, events);
-			await events.WaitForCountAsync(1);
-
-			if (events.Entries[0] != platformDisconnectedEntry || attempt == realSessionAttempts)
-			{
-				return (speech, events, started);
-			}
-
-			events.Detach();
-			disconnectedSessions.Add(speech);
-			speech = CreateImplementation();
-		}
+		NullBundle,
+		BundleWithoutRecognitionList,
+		EmptyRecognitionList,
 	}
 
-	protected override async ValueTask DisposeAsyncCore()
-	{
-		try
-		{
-			await base.DisposeAsyncCore();
-		}
-		finally
-		{
-			// The sessions that the platform disconnected are released when the test ends, not while a later attempt uses the shared connection.
-			foreach (var speech in disconnectedSessions)
-			{
-				await speech.DisposeAsync();
-			}
+	protected static Context AppContext => Android.App.Application.Context;
 
-			disconnectedSessions.Clear();
-		}
-	}
-
-	// The toolkit's private recognition listener, wired the way InternalStartListening wires it.
-	protected sealed class ListenerScope(ISpeechToText speech) : IDisposable
-	{
-		public IRecognitionListener Listener { get; } = CreateListener(speech);
-
-		public void Dispose() => ((Java.Lang.Object)Listener).Dispose();
-
-		static IRecognitionListener CreateListener(ISpeechToText speech)
-		{
-			var listenerType = SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener");
-			var listener = Activator.CreateInstance(listenerType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [speech], null)
-				?? throw new InvalidOperationException("The listener could not be created.");
-
-			listenerType.GetProperty("Error")!.SetValue(listener, SpeechInternals.CreateHandler<Action<SpeechRecognizerError>>(speech, "HandleListenerError"));
-			listenerType.GetProperty("PartialResults")!.SetValue(listener, SpeechInternals.CreateHandler<Action<string>>(speech, "HandleListenerPartialResults"));
-			listenerType.GetProperty("Results")!.SetValue(listener, SpeechInternals.CreateHandler<Action<string>>(speech, "HandleListenerResults"));
-
-			return (IRecognitionListener)listener;
-		}
-	}
-
-	protected static Bundle CreateResultsBundle(params string[] matches)
-	{
-		var bundle = new Bundle();
-		bundle.PutStringArrayList(SpeechRecognizer.ResultsRecognition, matches);
-		return bundle;
-	}
-
-	protected static Intent CreateSpeechIntent(ISpeechToText speech, SpeechToTextOptions options) =>
-		(Intent)SpeechInternals.InvokeStatic(speech, "CreateSpeechIntent", options)!;
+	protected static bool IsRecordAudioGranted => AppContext.CheckSelfPermission(Android.Manifest.Permission.RecordAudio) == Permission.Granted;
 
 	[Fact]
 	public async Task BeginningOfSpeechSetsListeningAndRaisesStateChanged()
@@ -316,13 +213,6 @@ public abstract partial class SpeechImplementationTestsBase
 		await speech.DisposeAsync();
 	}
 
-	public enum NoResultsKind
-	{
-		NullBundle,
-		BundleWithoutRecognitionList,
-		EmptyRecognitionList,
-	}
-
 	[Fact]
 	public async Task CallbacksWithoutAToolkitEffectRaiseNothing()
 	{
@@ -465,21 +355,6 @@ public abstract partial class SpeechImplementationTestsBase
 		}
 	}
 
-	// Calls the Java method as the framework does, through the Java side of the listener: a callback to a disposed peer does not return.
-	static void CallJavaOnError(IntPtr javaListener, SpeechRecognizerError error)
-	{
-		var javaClass = JNIEnv.GetObjectClass(javaListener);
-		try
-		{
-			var onError = JNIEnv.GetMethodID(javaClass, "onError", "(I)V");
-			JNIEnv.CallVoidMethod(javaListener, onError, new JValue((int)error));
-		}
-		finally
-		{
-			JNIEnv.DeleteLocalRef(javaClass);
-		}
-	}
-
 	[Fact]
 	public async Task SpeechIntentRequestsFreeFormRecognitionForThisApp()
 	{
@@ -610,15 +485,6 @@ public abstract partial class SpeechImplementationTestsBase
 		}
 	}
 
-	static void AssertSilenceExtrasAreInts(Intent intent, int expectedMilliseconds)
-	{
-		foreach (var key in new[] { RecognizerIntent.ExtraSpeechInputCompleteSilenceLengthMillis, RecognizerIntent.ExtraSpeechInputPossiblyCompleteSilenceLengthMillis })
-		{
-			Assert.Equal("java.lang.Integer", intent.Extras?.Get(key)?.Class?.Name);
-			Assert.Equal(expectedMilliseconds, intent.GetIntExtra(key, -1));
-		}
-	}
-
 	[Fact]
 	public async Task StartedListenerReportsResultsAsACompletedSuccess()
 	{
@@ -668,56 +534,6 @@ public abstract partial class SpeechImplementationTestsBase
 		events.AssertEntries("StateChanged:Listening", "StateChanged:Silence");
 
 		await speech.DisposeAsync();
-	}
-
-	// From Android 15 Destroy() is queued like the detach, so both wait behind the start until the recognizer has connected: the service can
-	// answer the start before the detach runs.
-	static void DetachAndDestroy(SpeechRecognizer? recognizer)
-	{
-		recognizer?.SetRecognitionListener(null);
-		recognizer?.Destroy();
-	}
-
-	// A session that the test has ended cannot report the service's late answer to the start, as a replaced session cannot.
-	static void DetachAndDestroyAndEnd(ISpeechToText speech, SpeechRecognizer recognizer, Java.Lang.Object listener)
-	{
-		DetachAndDestroy(recognizer);
-		SetListenerPhase(speech, listener, "Ended");
-	}
-
-	// The service's answer to the start can still reach the detached listener (see DetachAndDestroy): the helper waits for it and starts again with a
-	// new implementation when it did, so the returned session is still Listening and has reported nothing.
-	const int destroyedSessionAttempts = 3;
-
-	async Task<(ISpeechToText Speech, SpeechEventRecorder Events, IRecognitionListener Listener)> StartAndDestroyTheRealRecognizer()
-	{
-		var options = await GetStartableOptionsAsync();
-		var speech = CreateSpeech();
-		for (var attempt = 1; ; attempt++)
-		{
-			var events = new SpeechEventRecorder(speech);
-
-			var listener = await StartOnMainThreadAsync(speech, options, startException =>
-			{
-				Assert.Null(startException);
-				// Detached and destroyed, not stopped: a stopped session still reports its outcome, and the session must stay the toolkit's running session.
-				DetachAndDestroy(GetRecognizer(speech)!);
-				return Task.FromResult((IRecognitionListener)GetListener(speech)!);
-			});
-
-			var answered = await AssertHelpers.Wait(() => events.Count > 0, lateAnswerQuietMilliseconds, 25);
-
-			if (!answered || attempt == destroyedSessionAttempts)
-			{
-				Assert.Empty(events.Entries);
-
-				return (speech, events, listener);
-			}
-
-			events.Detach();
-			disconnectedSessions.Add(speech);
-			speech = CreateImplementation();
-		}
 	}
 
 	// DisposeAsync destroys a started recognizer in the turn of its start. Before Android 15 the messages that the recognizer queued on the main
@@ -942,8 +758,6 @@ public abstract partial class SpeechImplementationTestsBase
 		await speech.DisposeAsync();
 	}
 
-	const int immediateRestarts = 20;
-
 	// Android shares one connection to the recognition service between an app's recognizers and unbinds it when a recognizer is
 	// destroyed while no session is in progress on it, also under a recognizer that has just connected to it. Destroying the replaced
 	// recognizer right before the new session connected made about half of the immediate restarts fail on API 36: the on-device start
@@ -1014,56 +828,6 @@ public abstract partial class SpeechImplementationTestsBase
 				restarts.Enqueue(speech.StartListenAsync(options));
 			}
 		}
-	}
-
-	(ISpeechToText Speech, SpeechEventRecorder Events) CreateRecordedSpeech()
-	{
-		var speech = CreateSpeech();
-		return (speech, new SpeechEventRecorder(speech));
-	}
-
-	// The first session after the previous test's teardown can meet the unbinding connection (see StartRealSessionAsync), which is not what the
-	// restarts test is about: it starts with a session that the service answered and repeats it with a new implementation when it did not.
-	async Task<(ISpeechToText Speech, SpeechEventRecorder Events)> StartAnsweredSessionAsync(SpeechToTextOptions options)
-	{
-		var speech = CreateSpeech();
-		for (var attempt = 1; ; attempt++)
-		{
-			var events = new SpeechEventRecorder(speech);
-			_ = await Record.ExceptionAsync(() => InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)));
-			var answered = await AssertHelpers.Wait(() => events.Count > 0, timeout: 5000);
-
-			if ((answered && events.Entries[0] != platformDisconnectedEntry) || attempt == realSessionAttempts)
-			{
-				return (speech, events);
-			}
-
-			events.Detach();
-			disconnectedSessions.Add(speech);
-			speech = CreateImplementation();
-		}
-	}
-
-	// Blocks until the stop returned: called from the main-thread turn of a start, it stops from another thread before the recognition
-	// service can answer that start.
-	static Exception? StopListenAsyncOnAnotherThread(ISpeechToText speech)
-	{
-		Exception? exception = null;
-		var thread = new Thread(() =>
-		{
-			try
-			{
-				speech.StopListenAsync().GetAwaiter().GetResult();
-			}
-			catch (Exception stopException)
-			{
-				exception = stopException;
-			}
-		});
-		thread.Start();
-		Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "StopListenAsync on another thread did not return within 10 s.");
-
-		return exception;
 	}
 
 	// android.speech.SpeechRecognizer may only be used from the main thread, and StopListenAsync does not marshal (StartListenAsync
@@ -1275,5 +1039,241 @@ public abstract partial class SpeechImplementationTestsBase
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => InvokeOnMainThreadAsync(() => speech.RequestPermissions(cancellation.Token)));
 
 		await speech.DisposeAsync();
+	}
+
+	protected static SpeechRecognizer? GetRecognizer(ISpeechToText speech) => SpeechInternals.GetField<SpeechRecognizer>(speech, "speechRecognizer");
+
+	protected static Java.Lang.Object? GetListener(ISpeechToText speech) => SpeechInternals.GetField<Java.Lang.Object>(speech, "listener");
+
+	protected static void SetListenerProperty(ISpeechToText speech, object listener, string propertyName, object? value) =>
+		(SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener").GetProperty(propertyName)
+			?? throw new MissingMemberException("SpeechRecognitionListener", propertyName)).SetValue(listener, value);
+
+	protected static void SetListenerPhase(ISpeechToText speech, object listener, string phaseName)
+	{
+		var phase = SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener").GetProperty("Phase")
+			?? throw new InvalidOperationException("The listener has no Phase.");
+		phase.SetValue(listener, Enum.Parse(phase.PropertyType, phaseName));
+	}
+
+	protected static async Task AssertNoLateRecognitionServiceAnswerAsync(SpeechEventRecorder events)
+	{
+		var answered = await AssertHelpers.Wait(() => events.Count > 0, lateAnswerQuietMilliseconds, 25);
+
+		Assert.False(answered, $"The recognition service answered a session that the toolkit ended or destroyed: {string.Join(", ", events.Entries)}");
+	}
+
+	// The online start completes in the turn of the call, the offline start after the service's answer to CheckRecognitionSupport; either
+	// way sameTurn runs in the same main-looper turn as the toolkit's StartListening, before the service can answer. A start that does not
+	// complete within 30 s is a toolkit hang (every caller first made sure that the service answers), so it fails the test.
+	protected static async Task<T> StartOnMainThreadAsync<T>(ISpeechToText speech, SpeechToTextOptions options, Func<Exception?, Task<T>> sameTurn, CancellationToken cancellationToken = default)
+	{
+		try
+		{
+			return await InvokeOnMainThreadAsync(async () =>
+			{
+				var exception = await Record.ExceptionAsync(() => speech.StartListenAsync(options, cancellationToken));
+				return await sameTurn(exception);
+			}).WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+		}
+		catch (TimeoutException)
+		{
+			Assert.Fail("StartListenAsync did not complete within 30 s although the recognition service answers on this device.");
+			throw;
+		}
+	}
+
+	protected static Bundle CreateResultsBundle(params string[] matches)
+	{
+		var bundle = new Bundle();
+		bundle.PutStringArrayList(SpeechRecognizer.ResultsRecognition, matches);
+		return bundle;
+	}
+
+	protected static Intent CreateSpeechIntent(ISpeechToText speech, SpeechToTextOptions options) =>
+		(Intent)SpeechInternals.InvokeStatic(speech, "CreateSpeechIntent", options)!;
+
+	protected partial object[] GetNativeObjects(ISpeechToText speech) => [];
+
+	/// <summary>The options of a start that reaches the real recognition service of this device. Skips visibly when the device cannot.</summary>
+	protected abstract Task<SpeechToTextOptions> GetStartableOptionsAsync();
+
+	protected async Task<(ISpeechToText Speech, SpeechEventRecorder Events, T Started)> StartRealSessionAsync<T>(Func<ISpeechToText, SpeechEventRecorder, Task<T>> start)
+	{
+		var speech = CreateSpeech();
+		for (var attempt = 1; ; attempt++)
+		{
+			var events = new SpeechEventRecorder(speech);
+			var started = await start(speech, events);
+			await events.WaitForCountAsync(1);
+
+			if (events.Entries[0] != platformDisconnectedEntry || attempt == realSessionAttempts)
+			{
+				return (speech, events, started);
+			}
+
+			events.Detach();
+			disconnectedSessions.Add(speech);
+			speech = CreateImplementation();
+		}
+	}
+
+	protected override async ValueTask DisposeAsyncCore()
+	{
+		try
+		{
+			await base.DisposeAsyncCore();
+		}
+		finally
+		{
+			// The sessions that the platform disconnected are released when the test ends, not while a later attempt uses the shared connection.
+			foreach (var speech in disconnectedSessions)
+			{
+				await speech.DisposeAsync();
+			}
+
+			disconnectedSessions.Clear();
+		}
+	}
+
+	// Calls the Java method as the framework does, through the Java side of the listener: a callback to a disposed peer does not return.
+	static void CallJavaOnError(IntPtr javaListener, SpeechRecognizerError error)
+	{
+		var javaClass = JNIEnv.GetObjectClass(javaListener);
+		try
+		{
+			var onError = JNIEnv.GetMethodID(javaClass, "onError", "(I)V");
+			JNIEnv.CallVoidMethod(javaListener, onError, new JValue((int)error));
+		}
+		finally
+		{
+			JNIEnv.DeleteLocalRef(javaClass);
+		}
+	}
+
+	static void AssertSilenceExtrasAreInts(Intent intent, int expectedMilliseconds)
+	{
+		foreach (var key in new[] { RecognizerIntent.ExtraSpeechInputCompleteSilenceLengthMillis, RecognizerIntent.ExtraSpeechInputPossiblyCompleteSilenceLengthMillis })
+		{
+			Assert.Equal("java.lang.Integer", intent.Extras?.Get(key)?.Class?.Name);
+			Assert.Equal(expectedMilliseconds, intent.GetIntExtra(key, -1));
+		}
+	}
+
+	// From Android 15 Destroy() is queued like the detach, so both wait behind the start until the recognizer has connected: the service can
+	// answer the start before the detach runs.
+	static void DetachAndDestroy(SpeechRecognizer? recognizer)
+	{
+		recognizer?.SetRecognitionListener(null);
+		recognizer?.Destroy();
+	}
+
+	// A session that the test has ended cannot report the service's late answer to the start, as a replaced session cannot.
+	static void DetachAndDestroyAndEnd(ISpeechToText speech, SpeechRecognizer recognizer, Java.Lang.Object listener)
+	{
+		DetachAndDestroy(recognizer);
+		SetListenerPhase(speech, listener, "Ended");
+	}
+
+	// Blocks until the stop returned: called from the main-thread turn of a start, it stops from another thread before the recognition
+	// service can answer that start.
+	static Exception? StopListenAsyncOnAnotherThread(ISpeechToText speech)
+	{
+		Exception? exception = null;
+		var thread = new Thread(() =>
+		{
+			try
+			{
+				speech.StopListenAsync().GetAwaiter().GetResult();
+			}
+			catch (Exception stopException)
+			{
+				exception = stopException;
+			}
+		});
+		thread.Start();
+		Assert.True(thread.Join(TimeSpan.FromSeconds(10)), "StopListenAsync on another thread did not return within 10 s.");
+
+		return exception;
+	}
+
+	async Task<(ISpeechToText Speech, SpeechEventRecorder Events, IRecognitionListener Listener)> StartAndDestroyTheRealRecognizer()
+	{
+		var options = await GetStartableOptionsAsync();
+		var speech = CreateSpeech();
+		for (var attempt = 1; ; attempt++)
+		{
+			var events = new SpeechEventRecorder(speech);
+
+			var listener = await StartOnMainThreadAsync(speech, options, startException =>
+			{
+				Assert.Null(startException);
+				// Detached and destroyed, not stopped: a stopped session still reports its outcome, and the session must stay the toolkit's running session.
+				DetachAndDestroy(GetRecognizer(speech)!);
+				return Task.FromResult((IRecognitionListener)GetListener(speech)!);
+			});
+
+			var answered = await AssertHelpers.Wait(() => events.Count > 0, lateAnswerQuietMilliseconds, 25);
+
+			if (!answered || attempt == destroyedSessionAttempts)
+			{
+				Assert.Empty(events.Entries);
+
+				return (speech, events, listener);
+			}
+
+			events.Detach();
+			disconnectedSessions.Add(speech);
+			speech = CreateImplementation();
+		}
+	}
+
+	(ISpeechToText Speech, SpeechEventRecorder Events) CreateRecordedSpeech()
+	{
+		var speech = CreateSpeech();
+		return (speech, new SpeechEventRecorder(speech));
+	}
+
+	// The first session after the previous test's teardown can meet the unbinding connection (see StartRealSessionAsync), which is not what the
+	// restarts test is about: it starts with a session that the service answered and repeats it with a new implementation when it did not.
+	async Task<(ISpeechToText Speech, SpeechEventRecorder Events)> StartAnsweredSessionAsync(SpeechToTextOptions options)
+	{
+		var speech = CreateSpeech();
+		for (var attempt = 1; ; attempt++)
+		{
+			var events = new SpeechEventRecorder(speech);
+			_ = await Record.ExceptionAsync(() => InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)));
+			var answered = await AssertHelpers.Wait(() => events.Count > 0, timeout: 5000);
+
+			if ((answered && events.Entries[0] != platformDisconnectedEntry) || attempt == realSessionAttempts)
+			{
+				return (speech, events);
+			}
+
+			events.Detach();
+			disconnectedSessions.Add(speech);
+			speech = CreateImplementation();
+		}
+	}
+
+	// The toolkit's private recognition listener, wired the way InternalStartListening wires it.
+	protected sealed class ListenerScope(ISpeechToText speech) : IDisposable
+	{
+		public IRecognitionListener Listener { get; } = CreateListener(speech);
+
+		public void Dispose() => ((Java.Lang.Object)Listener).Dispose();
+
+		static IRecognitionListener CreateListener(ISpeechToText speech)
+		{
+			var listenerType = SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener");
+			var listener = Activator.CreateInstance(listenerType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [speech], null)
+				?? throw new InvalidOperationException("The listener could not be created.");
+
+			listenerType.GetProperty("Error")!.SetValue(listener, SpeechInternals.CreateHandler<Action<SpeechRecognizerError>>(speech, "HandleListenerError"));
+			listenerType.GetProperty("PartialResults")!.SetValue(listener, SpeechInternals.CreateHandler<Action<string>>(speech, "HandleListenerPartialResults"));
+			listenerType.GetProperty("Results")!.SetValue(listener, SpeechInternals.CreateHandler<Action<string>>(speech, "HandleListenerResults"));
+
+			return (IRecognitionListener)listener;
+		}
 	}
 }

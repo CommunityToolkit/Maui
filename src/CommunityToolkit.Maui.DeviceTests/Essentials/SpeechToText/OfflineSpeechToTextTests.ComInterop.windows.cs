@@ -7,10 +7,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public sealed partial class OfflineSpeechToTextTests
 {
-	// UnsafeAccessor reaches the private engine factory without reflection, so it holds in fully trimmed and NativeAOT builds
-	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "CreateSpeechRecognitionEngine")]
-	static extern SpeechRecognitionEngine CreateToolkitSpeechRecognitionEngine(OfflineSpeechToTextImplementation? implementation, CultureInfo culture);
-
 	// Emulated speech runs SAPI's whole recognition without a microphone: grammar, phrase, result and the event callbacks into managed
 	// code. In a fully trimmed app it proves that the COM interfaces the toolkit keeps whole still match their native vtables.
 	[Fact]
@@ -50,4 +46,8 @@ public sealed partial class OfflineSpeechToTextTests
 
 		Assert.Null(GetRecognizer(speech));
 	}
+
+	// UnsafeAccessor reaches the private engine factory without reflection, so it holds in fully trimmed and NativeAOT builds
+	[UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "CreateSpeechRecognitionEngine")]
+	static extern SpeechRecognitionEngine CreateToolkitSpeechRecognitionEngine(OfflineSpeechToTextImplementation? implementation, CultureInfo culture);
 }

@@ -14,6 +14,8 @@ public abstract partial class TouchBehaviorTestBase
 {
 	const string objCLibrary = "/usr/lib/libobjc.dylib";
 
+	const string ioKitLibrary = "/System/Library/Frameworks/IOKit.framework/IOKit";
+
 	readonly SystemAnimationsTickerOverride reduceMotionOverride = new(static () => UIAccessibility.IsReduceMotionEnabled);
 	UITouch? activeTouch;
 	UIEvent? activeEvent;
@@ -55,18 +57,6 @@ public abstract partial class TouchBehaviorTestBase
 
 	// Managed objects with a native peer are released by the normal collections.
 	protected static Task ReleaseNativeReferencesAsync() => Task.CompletedTask;
-
-	// With Reduce Motion on, MAUI 11 jumps to the end of every animation, so no timing or intermediate step could be observed.
-	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
-	{
-		string? error = null;
-		await InvokeOnMainThreadAsync(() => error = reduceMotionOverride.TryEnable(handler));
-
-		Skip.If(error is not null, $"Reduce Motion is on and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
-
-		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
-		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
-	}
 
 	protected static (UIView Parent, UIView Child) CreateDetachedPlatformViews()
 	{
@@ -146,6 +136,116 @@ public abstract partial class TouchBehaviorTestBase
 		return new Color((float)red, (float)green, (float)blue, (float)alpha);
 	}
 
+	protected static Task NativeTapAsync(IPlatformViewHandler handler) => TapThroughUIKitAsync(GetPlatformView(handler));
+
+	// Unlike NativePress and NativeRelease, which only reach the behavior's recognizer, this tap goes through UIKit's own event delivery, as a
+	// finger's does, so a UIButton tracks it and sends its control events. That takes private API (an IOHIDEvent digitizer event sent through
+	// UIApplication.sendEvent:), which the UI test frameworks for UIKit use the same way.
+	protected static async Task TapThroughUIKitAsync(UIView view)
+	{
+		var window = view.Window ?? throw new InvalidOperationException("The view is not in a window.");
+		var pointInWindow = view.ConvertPointToView(new CGPoint(view.Bounds.Width / 2, view.Bounds.Height / 2), null);
+		var hitView = window.HitTest(pointInWindow, null) ?? throw new InvalidOperationException("Nothing in the window takes the touch.");
+		var application = UIApplication.SharedApplication;
+		RequireSelector(application, "_touchesEvent");
+
+		using var touch = CreateObject<UITouch>("UITouch");
+		SendMessage(touch, "setWindow:", window.Handle);
+		SendMessage(touch, "setTapCount:", 1);
+		SendMessage(touch, "_setLocationInWindow:resetPrevious:", pointInWindow, true);
+		SendMessage(touch, "setView:", hitView.Handle);
+		SendMessage(touch, "_setIsFirstTouchForView:", true);
+
+		if (touch.RespondsToSelector(new Selector("setGestureView:")))
+		{
+			SendMessage(touch, "setGestureView:", hitView.Handle);
+		}
+
+		SendThroughUIKit(application, touch, pointInWindow, UITouchPhase.Began);
+
+		// A finger rests on the screen for a moment; UIKit reports the touch's end in a later turn of the run loop.
+		await Task.Delay(50);
+
+		SendThroughUIKit(application, touch, pointInWindow, UITouchPhase.Ended);
+		await Task.Yield();
+	}
+
+	protected static async Task SetHoverStateAsync(IPlatformViewHandler handler, UIGestureRecognizerState state)
+	{
+		var hover = GetHoverRecognizer(GetPlatformView(handler));
+		await WaitUntilAsync(() => hover.State is UIGestureRecognizerState.Possible or UIGestureRecognizerState.Began or UIGestureRecognizerState.Changed, "The hover recognizer is not ready for a new state.");
+		hover.State = state;
+	}
+
+	protected static UITouch CreateTouch(UIView view, double x, double y, UITouchPhase phase)
+	{
+		var touch = CreateObject<UITouch>("UITouch");
+		var window = view.Window;
+		SendMessage(touch, "setWindow:", window?.Handle ?? IntPtr.Zero);
+		SendMessage(touch, "setView:", view.Handle);
+		SendMessage(touch, "setTapCount:", 1);
+		SendMessage(touch, "setTimestamp:", NSProcessInfo.ProcessInfo.SystemUptime);
+		SendMessage(touch, "_setIsFirstTouchForView:", true);
+		UpdateTouch(touch, view, x, y, phase);
+		return touch;
+	}
+
+	protected static void UpdateTouch(UITouch touch, UIView view, double x, double y, UITouchPhase phase)
+	{
+		var pointInWindow = view.ConvertPointToView(new CGPoint(x, y), null);
+		SendMessage(touch, "setPhase:", (nint)(long)phase);
+		SendMessage(touch, "_setLocationInWindow:resetPrevious:", pointInWindow, false);
+	}
+
+	protected static T CreateObject<T>(string className) where T : NSObject
+	{
+		var allocated = MessageReturningIntPtr(Class.GetHandle(className), Selector.GetHandle("alloc"));
+		var initialized = MessageReturningIntPtr(allocated, Selector.GetHandle("init"));
+		var instance = Runtime.GetNSObject<T>(initialized) ?? throw new InvalidOperationException($"Could not create {className}");
+
+		// The managed wrapper took its own reference; give back the one alloc/init returned.
+		MessageVoid(initialized, Selector.GetHandle("release"));
+		return instance;
+	}
+
+	protected static void SendMessage(NSObject target, string selector, IntPtr argument)
+	{
+		RequireSelector(target, selector);
+		MessageIntPtr(target.Handle, Selector.GetHandle(selector), argument);
+	}
+
+	protected static void SendMessage(NSObject target, string selector, double argument)
+	{
+		RequireSelector(target, selector);
+		MessageDouble(target.Handle, Selector.GetHandle(selector), argument);
+	}
+
+	protected static void SendMessage(NSObject target, string selector, bool argument)
+	{
+		RequireSelector(target, selector);
+		MessageBool(target.Handle, Selector.GetHandle(selector), argument);
+	}
+
+	protected static void SendMessage(NSObject target, string selector, CGPoint point, bool flag)
+	{
+		RequireSelector(target, selector);
+		MessagePointBool(target.Handle, Selector.GetHandle(selector), point, flag);
+	}
+
+	protected static void DisposeWhileAttached(DirectTouchBehavior behavior) => behavior.DisposeDirect(true);
+
+	// With Reduce Motion on, MAUI 11 jumps to the end of every animation, so no timing or intermediate step could be observed.
+	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
+	{
+		string? error = null;
+		await InvokeOnMainThreadAsync(() => error = reduceMotionOverride.TryEnable(handler));
+
+		Skip.If(error is not null, $"Reduce Motion is on and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
+
+		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
+		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
+	}
+
 	// UIKit cannot be handed a touch from the outside, so the tests build UITouch/UIEvent objects the way UIKit would (alloc/init plus
 	// the private setters UIKit itself uses) and send them to the recognizer through its public touchesBegan/Moved/Ended/Cancelled
 	// entry points. The recognizer therefore runs exactly the code a real touch runs.
@@ -185,38 +285,22 @@ public abstract partial class TouchBehaviorTestBase
 		ReleaseTouch();
 	}
 
-	protected static Task NativeTapAsync(IPlatformViewHandler handler) => TapThroughUIKitAsync(GetPlatformView(handler));
+	// UIHoverGestureRecognizer reports through its target/action pair; UIKit delivers the action after the state was set.
+	protected async Task NativeHoverEnterAsync(IPlatformViewHandler handler) =>
+		await SetHoverStateAsync(handler, UIGestureRecognizerState.Began);
 
-	// Unlike NativePress and NativeRelease, which only reach the behavior's recognizer, this tap goes through UIKit's own event delivery, as a
-	// finger's does, so a UIButton tracks it and sends its control events. That takes private API (an IOHIDEvent digitizer event sent through
-	// UIApplication.sendEvent:), which the UI test frameworks for UIKit use the same way.
-	protected static async Task TapThroughUIKitAsync(UIView view)
+	protected async Task NativeHoverMoveAsync(IPlatformViewHandler handler) =>
+		await SetHoverStateAsync(handler, UIGestureRecognizerState.Changed);
+
+	protected async Task NativeHoverExitAsync(IPlatformViewHandler handler) =>
+		await SetHoverStateAsync(handler, UIGestureRecognizerState.Ended);
+
+	protected void ReleaseTouch()
 	{
-		var window = view.Window ?? throw new InvalidOperationException("The view is not in a window.");
-		var pointInWindow = view.ConvertPointToView(new CGPoint(view.Bounds.Width / 2, view.Bounds.Height / 2), null);
-		var hitView = window.HitTest(pointInWindow, null) ?? throw new InvalidOperationException("Nothing in the window takes the touch.");
-		var application = UIApplication.SharedApplication;
-		RequireSelector(application, "_touchesEvent");
-
-		using var touch = CreateObject<UITouch>("UITouch");
-		SendMessage(touch, "setWindow:", window.Handle);
-		SendMessage(touch, "setTapCount:", 1);
-		SendMessage(touch, "_setLocationInWindow:resetPrevious:", pointInWindow, true);
-		SendMessage(touch, "setView:", hitView.Handle);
-		SendMessage(touch, "_setIsFirstTouchForView:", true);
-
-		if (touch.RespondsToSelector(new Selector("setGestureView:")))
-		{
-			SendMessage(touch, "setGestureView:", hitView.Handle);
-		}
-
-		SendThroughUIKit(application, touch, pointInWindow, UITouchPhase.Began);
-
-		// A finger rests on the screen for a moment; UIKit reports the touch's end in a later turn of the run loop.
-		await Task.Delay(50);
-
-		SendThroughUIKit(application, touch, pointInWindow, UITouchPhase.Ended);
-		await Task.Yield();
+		activeTouch?.Dispose();
+		activeTouch = null;
+		activeEvent?.Dispose();
+		activeEvent = null;
 	}
 
 	static void SendThroughUIKit(UIApplication application, UITouch touch, CGPoint pointInWindow, UITouchPhase phase)
@@ -270,8 +354,6 @@ public abstract partial class TouchBehaviorTestBase
 		return hand;
 	}
 
-	const string ioKitLibrary = "/System/Library/Frameworks/IOKit.framework/IOKit";
-
 	[DllImport(ioKitLibrary)]
 	static extern IntPtr IOHIDEventCreateDigitizerEvent(IntPtr allocator, ulong timeStamp, uint transducerType, uint index, uint identity, uint eventMask, uint buttonMask, double x, double y, double z, double tipPressure, double barrelPressure, byte range, byte touch, uint options);
 
@@ -293,94 +375,8 @@ public abstract partial class TouchBehaviorTestBase
 	[DllImport(objCLibrary, EntryPoint = "objc_msgSend")]
 	static extern void MessageIntPtrBool(IntPtr receiver, IntPtr selector, IntPtr argument, [MarshalAs(UnmanagedType.I1)] bool flag);
 
-	// UIHoverGestureRecognizer reports through its target/action pair; UIKit delivers the action after the state was set.
-	protected async Task NativeHoverEnterAsync(IPlatformViewHandler handler) =>
-		await SetHoverStateAsync(handler, UIGestureRecognizerState.Began);
-
-	protected async Task NativeHoverMoveAsync(IPlatformViewHandler handler) =>
-		await SetHoverStateAsync(handler, UIGestureRecognizerState.Changed);
-
-	protected async Task NativeHoverExitAsync(IPlatformViewHandler handler) =>
-		await SetHoverStateAsync(handler, UIGestureRecognizerState.Ended);
-
-	protected static async Task SetHoverStateAsync(IPlatformViewHandler handler, UIGestureRecognizerState state)
-	{
-		var hover = GetHoverRecognizer(GetPlatformView(handler));
-		await WaitUntilAsync(() => hover.State is UIGestureRecognizerState.Possible or UIGestureRecognizerState.Began or UIGestureRecognizerState.Changed, "The hover recognizer is not ready for a new state.");
-		hover.State = state;
-	}
-
-	protected void ReleaseTouch()
-	{
-		activeTouch?.Dispose();
-		activeTouch = null;
-		activeEvent?.Dispose();
-		activeEvent = null;
-	}
-
-	ValueTask PlatformDisposeAsync()
-	{
-		ReleaseTouch();
-		return new ValueTask(InvokeOnMainThreadAsync(reduceMotionOverride.Restore));
-	}
-
-	protected static UITouch CreateTouch(UIView view, double x, double y, UITouchPhase phase)
-	{
-		var touch = CreateObject<UITouch>("UITouch");
-		var window = view.Window;
-		SendMessage(touch, "setWindow:", window?.Handle ?? IntPtr.Zero);
-		SendMessage(touch, "setView:", view.Handle);
-		SendMessage(touch, "setTapCount:", 1);
-		SendMessage(touch, "setTimestamp:", NSProcessInfo.ProcessInfo.SystemUptime);
-		SendMessage(touch, "_setIsFirstTouchForView:", true);
-		UpdateTouch(touch, view, x, y, phase);
-		return touch;
-	}
-
-	protected static void UpdateTouch(UITouch touch, UIView view, double x, double y, UITouchPhase phase)
-	{
-		var pointInWindow = view.ConvertPointToView(new CGPoint(x, y), null);
-		SendMessage(touch, "setPhase:", (nint)(long)phase);
-		SendMessage(touch, "_setLocationInWindow:resetPrevious:", pointInWindow, false);
-	}
-
-	protected static T CreateObject<T>(string className) where T : NSObject
-	{
-		var allocated = MessageReturningIntPtr(Class.GetHandle(className), Selector.GetHandle("alloc"));
-		var initialized = MessageReturningIntPtr(allocated, Selector.GetHandle("init"));
-		var instance = Runtime.GetNSObject<T>(initialized) ?? throw new InvalidOperationException($"Could not create {className}");
-
-		// The managed wrapper took its own reference; give back the one alloc/init returned.
-		MessageVoid(initialized, Selector.GetHandle("release"));
-		return instance;
-	}
-
 	static void RequireSelector(NSObject target, string selector) =>
 		Skip.IfNot(target.RespondsToSelector(new Selector(selector)), $"This OS version no longer has UIKit's private {selector}; the touch cannot be built.");
-
-	protected static void SendMessage(NSObject target, string selector, IntPtr argument)
-	{
-		RequireSelector(target, selector);
-		MessageIntPtr(target.Handle, Selector.GetHandle(selector), argument);
-	}
-
-	protected static void SendMessage(NSObject target, string selector, double argument)
-	{
-		RequireSelector(target, selector);
-		MessageDouble(target.Handle, Selector.GetHandle(selector), argument);
-	}
-
-	protected static void SendMessage(NSObject target, string selector, bool argument)
-	{
-		RequireSelector(target, selector);
-		MessageBool(target.Handle, Selector.GetHandle(selector), argument);
-	}
-
-	protected static void SendMessage(NSObject target, string selector, CGPoint point, bool flag)
-	{
-		RequireSelector(target, selector);
-		MessagePointBool(target.Handle, Selector.GetHandle(selector), point, flag);
-	}
 
 	[DllImport(objCLibrary, EntryPoint = "objc_msgSend")]
 	static extern IntPtr MessageReturningIntPtr(IntPtr receiver, IntPtr selector);
@@ -400,7 +396,11 @@ public abstract partial class TouchBehaviorTestBase
 	[DllImport(objCLibrary, EntryPoint = "objc_msgSend")]
 	static extern void MessagePointBool(IntPtr receiver, IntPtr selector, CGPoint point, [MarshalAs(UnmanagedType.I1)] bool flag);
 
-	protected static void DisposeWhileAttached(DirectTouchBehavior behavior) => behavior.DisposeDirect(true);
+	ValueTask PlatformDisposeAsync()
+	{
+		ReleaseTouch();
+		return new ValueTask(InvokeOnMainThreadAsync(reduceMotionOverride.Restore));
+	}
 
 	// The native hierarchy is built by the test, so the test controls the parents and the lifetime of the platform view.
 	protected sealed class DirectTouchBehavior : TouchBehavior

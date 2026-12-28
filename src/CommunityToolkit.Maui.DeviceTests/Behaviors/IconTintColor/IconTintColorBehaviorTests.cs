@@ -522,33 +522,6 @@ public partial class IconTintColorBehaviorTests : CommunityToolkitHandlerTestBas
 		GC.KeepAlive(behavior);
 	}
 
-	async Task<(WeakReference View, WeakReference Behavior, WeakReference PlatformView)> HostTintedImageAndReleaseItAsync(IconTintColorBehavior behavior)
-	{
-		var image = CreateIconView(IconKind.Image);
-		image.Behaviors.Add(behavior);
-		WeakReference? platformViewReference = null;
-
-		await AttachAndRun(image, async handler =>
-		{
-			await image.OnLoadedAsync();
-			await WaitForNativeImageAsync(handler);
-			await AssertTintedAsync(handler, IconKind.Image, Colors.Blue);
-			platformViewReference = new WeakReference(handler.PlatformView);
-		});
-
-		await image.OnUnloadedAsync();
-
-		await InvokeOnMainThreadAsync(() =>
-		{
-			image.Behaviors.Remove(behavior);
-			((IElementHandler?)image.Handler)?.DisconnectHandler();
-			image.Handler = null;
-		});
-
-		Assert.NotNull(platformViewReference);
-		return (new WeakReference(image), new WeakReference(behavior), platformViewReference);
-	}
-
 	static View CreateIconView(IconKind kind) => kind switch
 	{
 		IconKind.Image => new Image { Source = iconSource, WidthRequest = 40, HeightRequest = 40 },
@@ -627,6 +600,35 @@ public partial class IconTintColorBehaviorTests : CommunityToolkitHandlerTestBas
 	static Task WaitForNativeImageAsync(IPlatformViewHandler handler) =>
 		AssertEventually(() => HasNativeImage(handler.PlatformView!), timeout: 3000, message: $"The platform view never showed its image: {DescribeNativeTint(handler.PlatformView!)}");
 
+	static Task WaitForGCAsync(params WeakReference[] references) => VisualBehaviorHelpers.WaitForGCAsync(references);
+
+	async Task<(WeakReference View, WeakReference Behavior, WeakReference PlatformView)> HostTintedImageAndReleaseItAsync(IconTintColorBehavior behavior)
+	{
+		var image = CreateIconView(IconKind.Image);
+		image.Behaviors.Add(behavior);
+		WeakReference? platformViewReference = null;
+
+		await AttachAndRun(image, async handler =>
+		{
+			await image.OnLoadedAsync();
+			await WaitForNativeImageAsync(handler);
+			await AssertTintedAsync(handler, IconKind.Image, Colors.Blue);
+			platformViewReference = new WeakReference(handler.PlatformView);
+		});
+
+		await image.OnUnloadedAsync();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			image.Behaviors.Remove(behavior);
+			((IElementHandler?)image.Handler)?.DisconnectHandler();
+			image.Handler = null;
+		});
+
+		Assert.NotNull(platformViewReference);
+		return (new WeakReference(image), new WeakReference(behavior), platformViewReference);
+	}
+
 	// With checkPixels the rendered pixels must also show the tint instead of the icon's own color: the native state of an Android ImageView
 	// does not tell which color the filter has.
 	async Task AssertTintedAsync(IPlatformViewHandler handler, IconKind kind, Color tint, bool checkPixels = false)
@@ -651,8 +653,6 @@ public partial class IconTintColorBehaviorTests : CommunityToolkitHandlerTestBas
 
 	Task WaitForPixelsAsync(PlatformView platformView, Color expected, params Color[] unexpected) =>
 		VisualBehaviorHelpers.WaitForPixelsAsync(platformView, MauiContext, expected, unexpected);
-
-	static Task WaitForGCAsync(params WeakReference[] references) => VisualBehaviorHelpers.WaitForGCAsync(references);
 
 	sealed class CountingIconTintColorBehavior : IconTintColorBehavior
 	{

@@ -20,6 +20,9 @@ partial class CameraManager
 	// TODO: Check if we really need this
 	readonly NSDictionary<NSString, NSObject> codecSettings = new([AVVideo.CodecKey], [new NSString("jpeg")]);
 	readonly Lock photoSubmissionLock = new();
+	// A start must not release the recording that a stop still waits for AVFoundation to finish (and delete its movie), like on Android
+	readonly SemaphoreSlim videoRecordingSemaphoreSlim = new(1, 1);
+
 	AVCaptureDeviceInput? audioInput;
 	AVCaptureDevice? captureDevice;
 	AVCaptureDeviceInput? captureInput;
@@ -63,9 +66,6 @@ partial class CameraManager
 
 	// The restart of a camera switch keeps a camera that only a recording turned on: it is off again once the recording ends
 	bool isCameraSwitchOfARecordingCamera;
-
-	// A start must not release the recording that a stop still waits for AVFoundation to finish (and delete its movie), like on Android
-	readonly SemaphoreSlim videoRecordingSemaphoreSlim = new(1, 1);
 	CMMotionManager? motionManager;
 	bool isDisposed;
 	bool isPreviewViewInAViewOfTheApp;
@@ -258,6 +258,86 @@ partial class CameraManager
 		return ValueTask.CompletedTask;
 	}
 
+	public partial void UpdatePreviewEffect()
+	{
+		if (!isInitialized || captureSession?.Running is not true)
+		{
+			return;
+		}
+
+		var session = captureSession;
+		if (previewEffectRenderer is not null && cameraView.PreviewEffect is CameraPreviewEffect newEffect)
+		{
+			var failureReporter = new CameraPreviewEffectFailureReporter(newEffect, cameraView.ReportPreviewEffectFailure);
+			previewEffectFailureReporter?.StopReporting();
+			previewEffectFailureReporter = failureReporter;
+			previewEffectRenderer.SwapEffect(newEffect, failureReporter);
+			return;
+		}
+
+		// A configuration block makes the running session reconfigure, so an effect that only taps the scenario's frames skips it
+		var willSessionOutputsChange = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !CanPreviewEffectShareTheFrameAnalysisOutput());
+		if (willSessionOutputsChange && videoOutput is not null)
+		{
+			PausePreviewEffectUntilTheRecordingEnds();
+			return;
+		}
+
+		if (willSessionOutputsChange)
+		{
+			session.BeginConfiguration();
+		}
+
+		try
+		{
+			DetachPreviewEffect();
+			AttachPreviewEffect(session);
+		}
+		finally
+		{
+			if (willSessionOutputsChange)
+			{
+				session.CommitConfiguration();
+			}
+		}
+
+		DropPreviewEffectOutputOverHardwareBudget();
+		ReportPendingPreviewEffectFailure();
+	}
+
+	// The frames' Rotation is the coordinator's angle minus the connection's angle, which holds only while the connection doesn't mirror
+	internal static int PinConnectionUnmirroredAndGetItsAngle(AVCaptureVideoDataOutput output)
+	{
+		if (AVMediaTypes.Video.GetConstant() is not NSString videoMediaType
+			|| output.ConnectionFromMediaType(videoMediaType) is not AVCaptureConnection connection)
+		{
+			return 0;
+		}
+
+		if (connection.SupportsVideoMirroring)
+		{
+			connection.AutomaticallyAdjustsVideoMirroring = false;
+			connection.VideoMirrored = false;
+		}
+
+		if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
+		{
+			return (int)Math.Round((double)connection.VideoRotationAngle);
+		}
+
+		return GetRotationAngle(connection.VideoOrientation);
+	}
+
+	// Apple documents these orientations as equal to the rotation angles of iOS 17
+	internal static int GetRotationAngle(AVCaptureVideoOrientation orientation) => orientation switch
+	{
+		AVCaptureVideoOrientation.LandscapeRight => 0,
+		AVCaptureVideoOrientation.Portrait => 90,
+		AVCaptureVideoOrientation.LandscapeLeft => 180,
+		AVCaptureVideoOrientation.PortraitUpsideDown => 270,
+		_ => 0
+	};
+
 	static AVCaptureVideoOrientation GetVideoOrientationFromAccelerometer(double x, double y)
 	{
 		// Absolute values help determine which axis is dominant
@@ -313,6 +393,23 @@ partial class CameraManager
 		error is not null
 		&& error.Code == (nint)(long)AVError.ApplicationIsNotAuthorizedToUseDevice
 		&& error.Domain == AVErrorKeys.ErrorDomain.ToString();
+
+	// Older iOS sessions cannot keep both the video-data and movie-file output connections active.
+	static bool IsAnalysisIncompatibleWithRecording(AVCaptureOutput? output) =>
+		OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16) && output is AVCaptureVideoDataOutput;
+
+	// The effect's own video data output has the same limit as the scenario's
+	static bool IsVideoDataIncompatibleWithRecording(AVCaptureMovieFileOutput? movieOutput) =>
+		movieOutput is not null && OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+
+	private static partial void PlatformDisconnect()
+	{
+	}
+
+	private partial void PlatformUpdatePreviewAspect()
+	{
+		previewView?.PreviewLayer.VideoGravity = IsPreviewCropped ? AVLayerVideoGravity.ResizeAspectFill : AVLayerVideoGravity.ResizeAspect;
+	}
 
 	private async partial Task PlatformConnectCamera(CancellationToken token)
 	{
@@ -490,37 +587,6 @@ partial class CameraManager
 		pending?.Reporter.ReportAttachFailure(pending.Value.Failure);
 	}
 
-	// Older iOS sessions cannot keep both the video-data and movie-file output connections active.
-	static bool IsAnalysisIncompatibleWithRecording(AVCaptureOutput? output) =>
-		OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16) && output is AVCaptureVideoDataOutput;
-
-	// The effect's own video data output has the same limit as the scenario's
-	static bool IsVideoDataIncompatibleWithRecording(AVCaptureMovieFileOutput? movieOutput) =>
-		movieOutput is not null && OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
-
-	// The frames' Rotation is the coordinator's angle minus the connection's angle, which holds only while the connection doesn't mirror
-	internal static int PinConnectionUnmirroredAndGetItsAngle(AVCaptureVideoDataOutput output)
-	{
-		if (AVMediaTypes.Video.GetConstant() is not NSString videoMediaType
-			|| output.ConnectionFromMediaType(videoMediaType) is not AVCaptureConnection connection)
-		{
-			return 0;
-		}
-
-		if (connection.SupportsVideoMirroring)
-		{
-			connection.AutomaticallyAdjustsVideoMirroring = false;
-			connection.VideoMirrored = false;
-		}
-
-		if (OperatingSystem.IsIOSVersionAtLeast(17) || OperatingSystem.IsMacCatalystVersionAtLeast(17))
-		{
-			return (int)Math.Round((double)connection.VideoRotationAngle);
-		}
-
-		return GetRotationAngle(connection.VideoOrientation);
-	}
-
 	void DetachScenario()
 	{
 		// An effect that shows the frames of the scenario's output would freeze on its last frame above the live preview
@@ -605,7 +671,7 @@ partial class CameraManager
 				connectionAngle = PinConnectionUnmirroredAndGetItsAngle(frameOutput.Output);
 			}
 
-			var renderer = new PreviewEffectRenderer(device, receiver, previewEffect, failureReporter, connectionAngle, () => previewView?.PreviewConnection);
+			var renderer = new PreviewEffectRenderer(device, receiver, previewEffect, failureReporter, connectionAngle, () => previewView?.PreviewLayer);
 			previewEffectRenderer = renderer;
 			renderer.Attach(previewView);
 			previewFrameOutput?.Start();
@@ -702,53 +768,6 @@ partial class CameraManager
 
 	bool CanPreviewEffectShareTheFrameAnalysisOutput() => activeScenario is FrameAnalysisAdapter && scenarioOutput is not null;
 
-	public partial void UpdatePreviewEffect()
-	{
-		if (!isInitialized || captureSession?.Running is not true)
-		{
-			return;
-		}
-
-		var session = captureSession;
-		if (previewEffectRenderer is not null && cameraView.PreviewEffect is CameraPreviewEffect newEffect)
-		{
-			var failureReporter = new CameraPreviewEffectFailureReporter(newEffect, cameraView.ReportPreviewEffectFailure);
-			previewEffectFailureReporter?.StopReporting();
-			previewEffectFailureReporter = failureReporter;
-			previewEffectRenderer.SwapEffect(newEffect, failureReporter);
-			return;
-		}
-
-		// A configuration block makes the running session reconfigure, so an effect that only taps the scenario's frames skips it
-		var willSessionOutputsChange = previewFrameOutput is not null || (cameraView.PreviewEffect is not null && !CanPreviewEffectShareTheFrameAnalysisOutput());
-		if (willSessionOutputsChange && videoOutput is not null)
-		{
-			PausePreviewEffectUntilTheRecordingEnds();
-			return;
-		}
-
-		if (willSessionOutputsChange)
-		{
-			session.BeginConfiguration();
-		}
-
-		try
-		{
-			DetachPreviewEffect();
-			AttachPreviewEffect(session);
-		}
-		finally
-		{
-			if (willSessionOutputsChange)
-			{
-				session.CommitConfiguration();
-			}
-		}
-
-		DropPreviewEffectOutputOverHardwareBudget();
-		ReportPendingPreviewEffectFailure();
-	}
-
 	// Runs on the analysis queue, while a camera switch or Dispose can release the coordinator or the motion manager on the main thread
 	int GetHorizonLevelRotationAngle(int fallbackAngle)
 	{
@@ -771,16 +790,6 @@ partial class CameraManager
 			return fallbackAngle;
 		}
 	}
-
-	// Apple documents these orientations as equal to the rotation angles of iOS 17
-	internal static int GetRotationAngle(AVCaptureVideoOrientation orientation) => orientation switch
-	{
-		AVCaptureVideoOrientation.LandscapeRight => 0,
-		AVCaptureVideoOrientation.Portrait => 90,
-		AVCaptureVideoOrientation.LandscapeLeft => 180,
-		AVCaptureVideoOrientation.PortraitUpsideDown => 270,
-		_ => 0
-	};
 
 	private partial void PlatformStopCameraPreviewForCameraSwitch()
 	{
@@ -807,10 +816,6 @@ partial class CameraManager
 		DetachPreviewEffect();
 		DetachScenario();
 		isInitialized = false;
-	}
-
-	private static partial void PlatformDisconnect()
-	{
 	}
 
 	private async partial Task PlatformStartVideoRecording(Stream stream, CancellationToken token)
@@ -1465,18 +1470,17 @@ partial class CameraManager
 	{
 		public PreviewView()
 		{
-			PreviewLayer.VideoGravity = AVLayerVideoGravity.ResizeAspectFill;
+			// Without a color, the page behind the view would show through the bars. CameraX's PreviewView is black by default too
+			BackgroundColor = UIColor.Black;
 		}
+
+		public AVCaptureVideoPreviewLayer PreviewLayer => (AVCaptureVideoPreviewLayer)Layer;
 
 		public AVCaptureSession? Session
 		{
 			get => PreviewLayer.Session;
 			set => PreviewLayer.Session = value;
 		}
-
-		public AVCaptureConnection? PreviewConnection => PreviewLayer.Connection;
-
-		AVCaptureVideoPreviewLayer PreviewLayer => (AVCaptureVideoPreviewLayer)Layer;
 
 		[Export("layerClass")]
 		public static Class GetLayerClass()

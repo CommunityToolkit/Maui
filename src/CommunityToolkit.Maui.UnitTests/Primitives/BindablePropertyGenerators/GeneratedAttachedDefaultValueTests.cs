@@ -2,6 +2,12 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
+public enum Signed
+{
+	Neg = -1,
+	Pos = 1
+}
+
 public class GeneratedAttachedDefaultValueTests : BaseTest
 {
 	[Fact]
@@ -48,12 +54,6 @@ public class GeneratedAttachedDefaultValueTests : BaseTest
 		Assert.Equal([1, 2], Assert.IsType<int[]>(defaultValue[0]));
 		Assert.Equal("s", defaultValue[1]);
 	}
-}
-
-public enum Signed
-{
-	Neg = -1,
-	Pos = 1
 }
 
 [AttachedBindableProperty<object[]>("Boxed", DefaultValue = new object[] { (byte)1, (short)2, 3.0, (sbyte)-5, 'c', 4.5f, 7L, 8u, Signed.Pos })]

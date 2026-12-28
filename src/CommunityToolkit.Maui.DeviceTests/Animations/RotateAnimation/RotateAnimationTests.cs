@@ -12,6 +12,9 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 	const double originalRotation = 10;
 	const double rotation = 180;
 
+	// A 180-degree turn shows a whole degree, which an int view model leaves unchanged, every 50 ms: at 20 frames a second, as a slow emulator draws, in nearly every frame. This turn never does
+	const double rotationWithoutAWholeDegree = 180.5;
+
 	protected override IReadOnlyList<(BindableProperty Property, double Value)> OriginalValues { get; } = [(VisualElement.RotationProperty, originalRotation)];
 
 	protected override BindableProperty PeakProperty => VisualElement.RotationProperty;
@@ -109,7 +112,7 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 					}, () => $"the view model never changed two turned values in a row before the run's end (its values: {converter.DescribeTheNestedWrites()})");
 				}
 
-				Assert.True(runStartedInTheRestoreTask is not null, $"The run's restore raised no Rotation PropertyChanged (the view model's values: {converter.DescribeTheNestedWrites()}).");
+				Assert.True(runStartedInTheRestoreTask is not null, $"The run did not return the view to {originalRotation}: its rotation is {view.Rotation} (the view model's values: {converter.DescribeTheNestedWrites()}).");
 				await runStartedInTheRestoreTask.WaitAsync(waitTimeout);
 			}
 			finally
@@ -131,7 +134,7 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 			hasTheRunLeftTheOriginalRotation = false;
 			viewModel.Angle = (int)originalRotation;
 
-			return CreateAnimation().Animate(view, token);
+			return CreateAnimationWithoutAWholeDegree().Animate(view, token);
 		}
 
 		void StartARunInTheRestore(object? sender, PropertyChangedEventArgs e)
@@ -148,7 +151,7 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 
 			if (isTheRestoreArmed && hasTheRunLeftTheOriginalRotation && view.Rotation.Equals(originalRotation) && runStartedInTheRestoreTask is null)
 			{
-				runStartedInTheRestoreTask = CreateAnimation().Animate(view);
+				runStartedInTheRestoreTask = CreateAnimationWithoutAWholeDegree().Animate(view);
 			}
 		}
 	}
@@ -185,7 +188,7 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 					});
 				await stoppedRunTask.WaitAsync(waitTimeout);
 
-				Assert.True(runStartedInTheRestoreTask is not null, $"The stopped run's restore raised no Rotation PropertyChanged (the view model's values: {converter.DescribeTheNestedWrites()}).");
+				Assert.True(runStartedInTheRestoreTask is not null, $"The stopped run did not return the view to {originalRotation}: its rotation is {view.Rotation} (the view model's values: {converter.DescribeTheNestedWrites()}).");
 				await runStartedInTheRestoreTask.WaitAsync(waitTimeout);
 			}
 			finally
@@ -208,7 +211,7 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 			hasTheRunLeftTheOriginalRotation = false;
 			viewModel.Angle = (int)originalRotation;
 
-			return CreateAnimation().Animate(view);
+			return CreateAnimationWithoutAWholeDegree().Animate(view);
 		}
 
 		void StartARunInTheRestoreAndStopItAtItsFirstRoundedValue(object? sender, PropertyChangedEventArgs e)
@@ -223,7 +226,7 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 			if (runStartedInTheRestoreTask is null && hasTheTestStoppedTheFirstRun && hasTheRunLeftTheOriginalRotation && view.Rotation.Equals(originalRotation))
 			{
 				nestedWritesBeforeTheRunStartedInTheRestore = converter.NestedWritesOfAnotherValue;
-				runStartedInTheRestoreTask = CreateAnimation().Animate(view);
+				runStartedInTheRestoreTask = CreateAnimationWithoutAWholeDegree().Animate(view);
 			}
 			else if (runStartedInTheRestoreTask is not null && !hasTheTestStoppedTheRunStartedInTheRestore && converter.NestedWritesOfAnotherValue > nestedWritesBeforeTheRunStartedInTheRestore)
 			{
@@ -237,6 +240,8 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 	protected override RotateAnimation CreateAnimation() => new() { Rotation = rotation, Length = runLength };
 
 	protected override Task<bool> StartAppsMauiAnimation(VisualElement view, double target) => view.RotateToAsync(target, runLength, Easing.Linear);
+
+	static RotateAnimation CreateAnimationWithoutAWholeDegree() => new() { Rotation = rotationWithoutAWholeDegree, Length = runLength };
 
 	sealed class IntViewModel : INotifyPropertyChanged
 	{
@@ -258,9 +263,9 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 	{
 		readonly ConcurrentQueue<(double Pushed, int NestedValue)> nestedWrites = new();
 
-		public bool HasChangedTwoValuesInARow => nestedWrites.Zip(nestedWrites.Skip(1)).Any(pair => pair.First.NestedValue != pair.First.Pushed && pair.Second.NestedValue != pair.Second.Pushed);
+		public bool HasChangedTwoValuesInARow => nestedWrites.Zip(nestedWrites.Skip(1)).Any(pair => IsAnotherValue(pair.First) && IsAnotherValue(pair.Second));
 
-		public int NestedWritesOfAnotherValue => nestedWrites.Count(nestedWrite => nestedWrite.NestedValue != nestedWrite.Pushed);
+		public int NestedWritesOfAnotherValue => nestedWrites.Count(IsAnotherValue);
 
 		public string DescribeTheNestedWrites() => string.Join(", ", nestedWrites.Select(nestedWrite => string.Create(CultureInfo.InvariantCulture, $"{nestedWrite.Pushed}->{nestedWrite.NestedValue}")));
 
@@ -280,5 +285,8 @@ public class RotateAnimationTests : FadeScaleOrRotateAnimationTestBase<RotateAni
 
 			return nestedWrite;
 		}
+
+		// One rounding step off, as 109 for 109.00000000000001, is the run's own value written back (AnimationWriteContract.md L2)
+		static bool IsAnotherValue((double Pushed, int NestedValue) nestedWrite) => Math.Abs(nestedWrite.NestedValue - nestedWrite.Pushed) > 1e-12 * Math.Max(1, Math.Abs(nestedWrite.Pushed));
 	}
 }

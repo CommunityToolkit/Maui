@@ -9,12 +9,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // anything else.
 public partial class MaskedBehaviorTests
 {
-	static void SetPlatformText(PlatformView platformView, string text) => ((UITextField)platformView).Text = text;
-
-	static string? GetPlatformText(PlatformView platformView) => ((UITextField)platformView).Text;
-
-	static int GetCaretPosition(UITextField textField) => textField.SelectedTextRange is UITextRange selectedTextRange ? (int)textField.GetOffsetFromPosition(textField.BeginningOfDocument, selectedTextRange.Start) : -1;
-
 	// UITextInput.InsertText inserts at the caret and raises EditingChanged, as a keystroke of the keyboard does.
 	[Fact]
 	public async Task TextTypedIntoTheTextFieldIsMaskedBeforeTheNextKeystroke()
@@ -186,4 +180,10 @@ public partial class MaskedBehaviorTests
 			Assert.Equal("ab-cd-ef", entry.Text);
 		});
 	}
+
+	static void SetPlatformText(PlatformView platformView, string text) => ((UITextField)platformView).Text = text;
+
+	static string? GetPlatformText(PlatformView platformView) => ((UITextField)platformView).Text;
+
+	static int GetCaretPosition(UITextField textField) => textField.SelectedTextRange is UITextRange selectedTextRange ? (int)textField.GetOffsetFromPosition(textField.BeginningOfDocument, selectedTextRange.Start) : -1;
 }

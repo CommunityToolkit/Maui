@@ -44,6 +44,10 @@ public class ResolvedDefaultValueConversionTests
 		{ "object", "unchecked((short)-1)", "(short)(-1)" },
 	};
 
+	public static TheoryData<string, string, string> FoldedNarrowIntegerCompileCases { get; } = CreateFoldedNarrowIntegerCompileCases();
+
+	public static TheoryData<string, string, string, bool> ConvertedInitializerCompileCases { get; } = CreateCompileCases();
+
 	[Theory]
 	[MemberData(nameof(FoldedNarrowIntegerCases))]
 	public void FoldedNarrowIntegerInitializer_IsCastToItsOwnType(string propertyType, string initializer, string expectedCastText)
@@ -53,27 +57,11 @@ public class ResolvedDefaultValueConversionTests
 		Assert.Contains(expectedCastText, generatedSource, StringComparison.Ordinal);
 	}
 
-	public static TheoryData<string, string, string> FoldedNarrowIntegerCompileCases { get; } = CreateFoldedNarrowIntegerCompileCases();
-
 	[Theory]
 	[MemberData(nameof(FoldedNarrowIntegerCompileCases))]
 	public void FoldedNarrowIntegerInitializers_CompileWithoutErrors(string cultureName, string propertyType, string initializer)
 	{
 		GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource(propertyType, initializer, isReadOnly: false), cultureName, hostFileName);
-	}
-
-	static TheoryData<string, string, string> CreateFoldedNarrowIntegerCompileCases()
-	{
-		var cases = new TheoryData<string, string, string>();
-		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
-		{
-			foreach (var row in FoldedNarrowIntegerCases)
-			{
-				cases.Add(cultureName, row.Data.Item1, row.Data.Item2);
-			}
-		}
-
-		return cases;
 	}
 
 	[Theory]
@@ -93,8 +81,6 @@ public class ResolvedDefaultValueConversionTests
 
 		Assert.Contains(expectedCastText, generatedSource, StringComparison.Ordinal);
 	}
-
-	public static TheoryData<string, string, string, bool> ConvertedInitializerCompileCases { get; } = CreateCompileCases();
 
 	[Theory]
 	[MemberData(nameof(ConvertedInitializerCompileCases))]
@@ -205,6 +191,20 @@ public class ResolvedDefaultValueConversionTests
 		GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource("Brush", "Colors.Red", isReadOnly: false), cultureName, hostFileName);
 		GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource("ImageSource", "\"a.png\"", isReadOnly: true), cultureName, hostFileName);
 		GeneratedCodeCompilation.AssertCompilesCleanly(CreateSource("Thickness", "10", isReadOnly: false), cultureName, hostFileName);
+	}
+
+	static TheoryData<string, string, string> CreateFoldedNarrowIntegerCompileCases()
+	{
+		var cases = new TheoryData<string, string, string>();
+		foreach (var cultureName in GeneratedCodeCompilation.CultureNames)
+		{
+			foreach (var row in FoldedNarrowIntegerCases)
+			{
+				cases.Add(cultureName, row.Data.Item1, row.Data.Item2);
+			}
+		}
+
+		return cases;
 	}
 
 	static TheoryData<string, string, string, bool> CreateCompileCases()

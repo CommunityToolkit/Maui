@@ -15,8 +15,6 @@ public partial class PlatformSpecificBarcodeScanningPage : BasePage<PlatformSpec
 		Camera.Scenario = new PlatformBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand };
 	}
 
-	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
-
 	/// <inheritdoc/>
 	protected override async void OnAppearing()
 	{
@@ -42,4 +40,6 @@ public partial class PlatformSpecificBarcodeScanningPage : BasePage<PlatformSpec
 			System.Diagnostics.Trace.TraceError($"Unable to initialize barcode scanning: {exception}");
 		}
 	}
+
+	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
 }

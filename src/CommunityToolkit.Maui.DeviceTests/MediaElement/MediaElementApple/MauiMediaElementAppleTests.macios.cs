@@ -11,54 +11,6 @@ public class MauiMediaElementAppleTests : AppleMediaElementTestBase
 {
 	static readonly UIEdgeInsets parentInsets = new(10, 20, 30, 40);
 
-	static UIViewController? TopMostViewController()
-	{
-		var controller = KeyWindow().RootViewController;
-
-		while (controller?.PresentedViewController is not null)
-		{
-			controller = controller.PresentedViewController;
-		}
-
-		return controller;
-	}
-
-	static UIWindow KeyWindow() =>
-		UIApplication.SharedApplication.ConnectedScenes
-			.OfType<UIWindowScene>()
-			.SelectMany(static scene => scene.Windows)
-			.First(static window => window.IsKeyWindow);
-
-	// UIKit's own containment calls instead of DetachFromParentViewController, so that a test that is not about it does not depend on it.
-	static void Cleanup(MauiMediaElement? view, AVPlayerViewController controller)
-	{
-		view?.RemoveFromSuperview();
-		controller.WillMoveToParentViewController(null);
-		controller.RemoveFromParentViewController();
-		view?.Dispose();
-		controller.Dispose();
-	}
-
-	// Hosts a view controller the way Shell hosts a page: its view gets the content, then it becomes a child of the root and enters the window.
-	static void ShowInRoot(UIViewController root, UIViewController child, UIView? content = null)
-	{
-		if (content is not null)
-		{
-			child.View!.AddSubview(content);
-		}
-
-		root.AddChildViewController(child);
-		root.View!.AddSubview(child.View!);
-		child.DidMoveToParentViewController(root);
-	}
-
-	static void RemoveFromRoot(UIViewController child)
-	{
-		child.WillMoveToParentViewController(null);
-		child.View?.RemoveFromSuperview();
-		child.RemoveFromParentViewController();
-	}
-
 	[Fact]
 	public async Task ConstructorAddsThePlayerViewAsSubview()
 	{
@@ -685,5 +637,53 @@ public class MauiMediaElementAppleTests : AppleMediaElementTestBase
 		});
 
 		await AssertionExtensions.WaitForGC(viewReference, controllerReference, parentControllerReference, mediaElementReference);
+	}
+
+	static UIViewController? TopMostViewController()
+	{
+		var controller = KeyWindow().RootViewController;
+
+		while (controller?.PresentedViewController is not null)
+		{
+			controller = controller.PresentedViewController;
+		}
+
+		return controller;
+	}
+
+	static UIWindow KeyWindow() =>
+		UIApplication.SharedApplication.ConnectedScenes
+			.OfType<UIWindowScene>()
+			.SelectMany(static scene => scene.Windows)
+			.First(static window => window.IsKeyWindow);
+
+	// UIKit's own containment calls instead of DetachFromParentViewController, so that a test that is not about it does not depend on it.
+	static void Cleanup(MauiMediaElement? view, AVPlayerViewController controller)
+	{
+		view?.RemoveFromSuperview();
+		controller.WillMoveToParentViewController(null);
+		controller.RemoveFromParentViewController();
+		view?.Dispose();
+		controller.Dispose();
+	}
+
+	// Hosts a view controller the way Shell hosts a page: its view gets the content, then it becomes a child of the root and enters the window.
+	static void ShowInRoot(UIViewController root, UIViewController child, UIView? content = null)
+	{
+		if (content is not null)
+		{
+			child.View!.AddSubview(content);
+		}
+
+		root.AddChildViewController(child);
+		root.View!.AddSubview(child.View!);
+		child.DidMoveToParentViewController(root);
+	}
+
+	static void RemoveFromRoot(UIViewController child)
+	{
+		child.WillMoveToParentViewController(null);
+		child.View?.RemoveFromSuperview();
+		child.RemoveFromParentViewController();
 	}
 }

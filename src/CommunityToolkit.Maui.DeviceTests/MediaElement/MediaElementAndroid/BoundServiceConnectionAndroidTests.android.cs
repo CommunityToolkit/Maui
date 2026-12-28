@@ -15,15 +15,6 @@ public class BoundServiceConnectionAndroidTests
 	// Skipped below API 26 in the visual runner too (see MediaElementAndroidTestBase).
 	public BoundServiceConnectionAndroidTests() => MediaElementSupport.SkipIfUnsupported();
 
-	static IServiceConnection AsServiceConnection(BoundServiceConnection connection) => connection;
-
-	static BoundServiceConnection CreateConnectedConnection(MediaControlsService service)
-	{
-		var connection = new BoundServiceConnection(null!);
-		AsServiceConnection(connection).OnServiceConnected(null, new BoundServiceBinder(service));
-		return connection;
-	}
-
 	[Fact]
 	public void NewConnectionIsNotConnected()
 	{
@@ -201,6 +192,15 @@ public class BoundServiceConnectionAndroidTests
 		var binder = new BoundServiceBinder(service);
 
 		Assert.Same(service, binder.Service);
+	}
+
+	static IServiceConnection AsServiceConnection(BoundServiceConnection connection) => connection;
+
+	static BoundServiceConnection CreateConnectedConnection(MediaControlsService service)
+	{
+		var connection = new BoundServiceConnection(null!);
+		AsServiceConnection(connection).OnServiceConnected(null, new BoundServiceBinder(service));
+		return connection;
 	}
 
 	// The connection keeps subscribers weakly (WeakEventManager): a lambda would be collected, so the subscriber is an object that the

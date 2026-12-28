@@ -464,6 +464,55 @@ class RefusalTests(unittest.TestCase):
             description='', source='').to_json()]
         self.assert_refused(scenario, 'levels-rise')
 
+    def sixteen_kb_removal(self, level: str = '37.2', line: int = 415) -> SafeChange:
+        return SafeChange(family='android', kind='remove-android-leg', file=DEVICE_TESTS, line=line, old=level, new='removed',
+                          inserted_lines=[], pin='android-leg:google_apis_ps16k:37', description='', source='')
+
+    def four_kb_move(self) -> SafeChange:
+        return SafeChange(family='android', kind='replace-api-level', file=DEVICE_TESTS, line=411, old='37.0', new='37.2',
+                          inserted_lines=[], pin='android-leg:google_apis:37', description='', source='')
+
+    def test_approves_the_removal_of_a_sixteen_kb_leg_with_the_four_kb_leg_taking_its_level(self) -> None:
+        # Arrange
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+
+        # Act
+        result, _ = scenario.check()
+
+        # Assert
+        self.assertEqual(result.refusals, [])
+
+    def test_refuses_a_removal_of_a_sixteen_kb_leg_that_leaves_the_major_without_a_four_kb_leg_at_its_level(self) -> None:
+        self.assert_refused(scenario_with([self.sixteen_kb_removal()]), 'validator')
+
+    def test_refuses_a_removal_of_a_four_kb_leg(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        lines = SHA_PINNED_TEXT[DEVICE_TESTS].split('\n')
+        scenario.head_texts[DEVICE_TESTS] = '\n'.join(lines[:407] + lines[412:])
+        scenario.plan = {'safe_changes': [self.sixteen_kb_removal('37.0', 411).to_json()]}
+        scenario.compare['files'] = [{'filename': DEVICE_TESTS, 'status': 'modified'}]
+
+        approval, _ = scenario.run('created')
+
+        self.assertTrue({'exact-changes', 'validator', 'levels-rise'} <= set(approval['refusals']), approval['refusals'])
+
+    def test_refuses_a_removal_at_another_level_than_the_one_the_plan_states(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        scenario.plan = {'safe_changes': [self.four_kb_move().to_json(), self.sixteen_kb_removal('37.1').to_json()]}
+        self.assert_refused(scenario, 'exact-changes')
+        self.assert_refused(scenario, 'levels-rise')
+
+    def test_refuses_a_head_that_removes_more_lines_than_the_planned_leg(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        lines = scenario.head_texts[DEVICE_TESTS].split('\n')
+        scenario.head_texts[DEVICE_TESTS] = '\n'.join(lines[:412] + lines[413:])
+        self.assert_refused(scenario, 'exact-changes')
+
+    def test_refuses_a_head_that_removes_a_leg_the_plan_does_not_list(self) -> None:
+        scenario = scenario_with([self.four_kb_move(), self.sixteen_kb_removal()])
+        scenario.plan = {'safe_changes': [self.four_kb_move().to_json()]}
+        self.assert_refused(scenario, 'exact-changes')
+
     def test_refuses_threads_with_text_that_leads_with_what_to_do(self) -> None:
         scenario = Scenario()
         scenario.facts = graphql_facts(threads=[True, False, False])

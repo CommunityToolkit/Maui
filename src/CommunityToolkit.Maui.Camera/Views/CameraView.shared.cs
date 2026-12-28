@@ -11,9 +11,6 @@ namespace CommunityToolkit.Maui.Views;
 /// </summary>
 public partial class CameraView : View, ICameraView, IDisposable
 {
-	static readonly BindablePropertyKey isAvailablePropertyKey =
-		BindableProperty.CreateReadOnly(nameof(IsAvailable), typeof(bool), typeof(CameraView), CameraViewDefaults.IsAvailable);
-
 	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="Scenario"/> property.</summary>
 	public static readonly BindableProperty ScenarioProperty =
 		BindableProperty.Create(nameof(Scenario), typeof(CameraScenario), typeof(CameraView), propertyChanged: OnScenarioPropertyChanged);
@@ -21,6 +18,10 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PreviewEffect"/> property.</summary>
 	public static readonly BindableProperty PreviewEffectProperty =
 		BindableProperty.Create(nameof(PreviewEffect), typeof(CameraPreviewEffect), typeof(CameraView), propertyChanged: OnPreviewEffectPropertyChanged);
+
+	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PreviewAspect"/> property.</summary>
+	public static readonly BindableProperty PreviewAspectProperty =
+		BindableProperty.Create(nameof(PreviewAspect), typeof(Aspect), typeof(CameraView), CameraViewDefaults.PreviewAspect);
 
 	/// <summary>Backing <see cref="BindableProperty"/> for the <see cref="PhotoEffect"/> property.</summary>
 	public static readonly BindableProperty PhotoEffectProperty =
@@ -37,6 +38,9 @@ public partial class CameraView : View, ICameraView, IDisposable
 	/// </summary>
 	public static readonly BindableProperty IsTorchOnProperty =
 		BindableProperty.Create(nameof(IsTorchOn), typeof(bool), typeof(CameraView), CameraViewDefaults.IsTorchOn);
+
+	static readonly BindablePropertyKey isAvailablePropertyKey =
+		BindableProperty.CreateReadOnly(nameof(IsAvailable), typeof(bool), typeof(CameraView), CameraViewDefaults.IsAvailable);
 
 	/// <summary>
 	/// Backing <see cref="BindableProperty"/> for the <see cref="IsAvailable"/> property.
@@ -277,6 +281,29 @@ public partial class CameraView : View, ICameraView, IDisposable
 	}
 
 	/// <summary>
+	/// Gets or sets how the live preview (the viewfinder) fits this view when the camera picture has another shape: <see cref="Aspect.AspectFit"/> shows the
+	/// whole picture with bars next to it, and <see cref="Aspect.AspectFill"/> fills the view and cuts off the edges that don't fit.
+	/// The default is <see cref="Aspect.AspectFit"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// <para>It changes only the preview, not photos, videos or the frames that <see cref="Scenario"/> analyzes: with <see cref="Aspect.AspectFill"/>, a photo
+	/// contains more than the preview shows. A change applies at once, also while the preview runs, without restarting the camera.</para>
+	/// <para>The preview is never stretched out of shape, because Android can't do that: <see cref="Aspect.Fill"/> works like <see cref="Aspect.AspectFill"/>,
+	/// and <see cref="Aspect.Center"/> works like <see cref="Aspect.AspectFit"/>.</para>
+	/// <para>On Android, iOS and Mac Catalyst the bars are black, or have this view's <see cref="VisualElement.BackgroundColor"/> when you set it. While a
+	/// <see cref="PreviewEffect"/> runs on iOS or Mac Catalyst, a transparent or gradient background shows as black bars.</para>
+	/// <para>On Windows, some cameras use different shapes for the preview and for photos. A photo can then contain more than the preview shows, also with
+	/// <see cref="Aspect.AspectFit"/>.</para>
+	/// <para>Scaling that your app sets on the native preview itself, for example in its own <c>CameraViewHandler</c> or in <c>CameraViewHandler.PlatformViewFactory</c>,
+	/// stays until you set this property.</para>
+	/// </remarks>
+	public Aspect PreviewAspect
+	{
+		get => (Aspect)GetValue(PreviewAspectProperty);
+		set => SetValue(PreviewAspectProperty, value);
+	}
+
+	/// <summary>
 	/// Gets or sets the effect that changes each captured still photo before the app receives it, for example to resize it or add a watermark.
 	/// The default is <see langword="null"/>: photos are delivered as captured. This is a bindable property.
 	/// </summary>
@@ -448,12 +475,201 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void ICameraView.OnMediaCapturedFailed(string failureReason) => FailCapture(Volatile.Read(ref pendingPicture), failureReason);
 
+	void ICameraView.OnErrorOccurred(Exception ex)
+	{
+		weakEventManager.HandleEvent(this, new ErrorOccurredEventArgs(ex), nameof(ErrorOccurred));
+	}
+
+	// Frame failures arrive on the analysis thread, attach and detach failures on the main thread
+	void ICameraView.ReportScenarioFailure(CameraScenarioException exception) => ReportFailureOnMainThread(exception, "a scenario failure");
+
+	void ICameraView.ReportPreviewEffectFailure(CameraPreviewEffectException exception) => ReportFailureOnMainThread(exception, "a preview effect failure");
+
 	internal (Action<Stream> Complete, Action<string> Fail)? GetPictureCallbacks()
 	{
 		return Volatile.Read(ref pendingPicture) is PendingPicture picture
 			? (image => CompleteCapture(picture, image), reason => FailCapture(picture, reason))
 			: null;
 	}
+
+	// The platform's capture is a parameter so that unit tests can answer a capture the way each platform does
+	internal async Task<Stream> CaptureImage(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
+	{
+		var picture = await TakePicture(takePlatformPicture, returnsImage: true, token);
+
+		return picture.Image ?? throw new CameraException(picture.FailureReason, picture.Failure);
+	}
+
+	/// <inheritdoc/>
+	protected override void OnBindingContextChanged()
+	{
+		if (Scenario is CameraScenario scenario)
+		{
+			SetInheritedBindingContext(scenario, BindingContext);
+		}
+
+		if (PreviewEffect is CameraPreviewEffect previewEffect)
+		{
+			SetInheritedBindingContext(previewEffect, BindingContext);
+		}
+
+		if (PhotoEffect is CameraPhotoEffect photoEffect)
+		{
+			SetInheritedBindingContext(photoEffect, BindingContext);
+		}
+
+		base.OnBindingContextChanged();
+	}
+
+	/// <inheritdoc/>
+	protected virtual void Dispose(bool disposing)
+	{
+		if (!isDisposed)
+		{
+			if (disposing)
+			{
+				captureImageSemaphoreSlim.Dispose();
+				photoEffectSemaphoreSlim.Dispose();
+			}
+
+			isDisposed = true;
+		}
+	}
+
+	static void OnScenarioPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		if (oldValue is CameraScenario previous)
+		{
+			SetInheritedBindingContext(previous, null);
+		}
+
+		if (newValue is CameraScenario scenario)
+		{
+			SetInheritedBindingContext(scenario, bindable.BindingContext);
+		}
+	}
+
+	static void OnPreviewEffectPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		if (oldValue is CameraPreviewEffect previous)
+		{
+			SetInheritedBindingContext(previous, null);
+		}
+
+		if (newValue is CameraPreviewEffect previewEffect)
+		{
+			SetInheritedBindingContext(previewEffect, bindable.BindingContext);
+		}
+	}
+
+	static void OnPhotoEffectPropertyChanged(BindableObject bindable, object oldValue, object newValue)
+	{
+		if (oldValue is CameraPhotoEffect previous)
+		{
+			SetInheritedBindingContext(previous, null);
+		}
+
+		if (newValue is CameraPhotoEffect photoEffect)
+		{
+			SetInheritedBindingContext(photoEffect, bindable.BindingContext);
+		}
+	}
+
+	static Command<CancellationToken> CreateCaptureImageCommand(BindableObject bindable)
+	{
+		var cameraView = (CameraView)bindable;
+
+		// MediaCaptured and MediaCaptureFailed report what the platform answered: the command reports only what failed before
+		return new(async token => await ExecuteCommand(() => cameraView.TakePicture(cameraView.TakePlatformPicture, returnsImage: false, token), cameraView.ReportMediaCaptureFailure, token));
+	}
+
+	static Command<CancellationToken> CreateStartCameraPreviewCommand(BindableObject bindable)
+	{
+		var cameraView = (CameraView)bindable;
+
+		// StartCameraPreview reports a preview that cannot start through ErrorOccurred itself, except for a failure that the connection reported
+		// already, which it throws instead
+		return new(async token => await ExecuteCommand(() => cameraView.StartCameraPreview(token), ex =>
+		{
+			if (!ex.Data.Contains(CameraManager.ReportedByTheConnectionKey))
+			{
+				cameraView.ReportError(ex);
+			}
+		}, token));
+	}
+
+	static ICommand CreateStopCameraPreviewCommand(BindableObject bindable)
+	{
+		var cameraView = (CameraView)bindable;
+		return new Command(() =>
+		{
+			// An exception would escape to the caller of ICommand.Execute, which is MAUI when the command is bound in XAML
+			try
+			{
+				cameraView.StopCameraPreview();
+			}
+			catch (Exception ex)
+			{
+				cameraView.ReportError(ex);
+			}
+		});
+	}
+
+	static Command<Stream> CreateStartVideoRecordingCommand(BindableObject bindable)
+	{
+		var cameraView = (CameraView)bindable;
+		return new(async stream => await ExecuteCommand(() => cameraView.StartVideoRecording(stream), cameraView.ReportMediaCaptureFailure));
+	}
+
+	static Command<CancellationToken> CreateStopVideoRecordingCommand(BindableObject bindable)
+	{
+		var cameraView = (CameraView)bindable;
+		return new(async token => await ExecuteCommand(() => cameraView.StopVideoRecording(token), cameraView.ReportMediaCaptureFailure, token));
+	}
+
+	static object CoerceZoom(BindableObject bindable, object value)
+	{
+		var cameraView = (CameraView)bindable;
+		var input = (float)value;
+
+		if (cameraView.SelectedCamera is null)
+		{
+			return input;
+		}
+
+		if (input < cameraView.SelectedCamera.MinimumZoomFactor)
+		{
+			input = cameraView.SelectedCamera.MinimumZoomFactor;
+		}
+		else if (input > cameraView.SelectedCamera.MaximumZoomFactor)
+		{
+			input = cameraView.SelectedCamera.MaximumZoomFactor;
+		}
+
+		return input;
+	}
+
+	// ICommand.Execute cannot return the task of the work that a command starts: an exception that escaped the command would reach no caller
+	// and end the app, and an app that binds the command in XAML cannot catch it
+	static async Task ExecuteCommand(Func<Task> work, Action<Exception> reportFailure, CancellationToken token = default)
+	{
+		try
+		{
+			await work();
+		}
+		catch (OperationCanceledException exception) when (token.IsCancellationRequested || exception.CancellationToken.IsCancellationRequested)
+		{
+			// StopCameraPreview cancels a start through a token of its own, which the command does not know
+		}
+		catch (Exception ex)
+		{
+			reportFailure(ex);
+		}
+	}
+
+	// MAUI's WeakEventManager invokes handlers by reflection: a handler's own exception arrives wrapped in a TargetInvocationException
+	static Exception GetHandlerException(Exception exception) =>
+		exception is TargetInvocationException { InnerException: Exception handlerException } ? handlerException : exception;
 
 	void CompleteCapture(PendingPicture? picture, Stream imageData)
 	{
@@ -624,16 +840,6 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
-	void ICameraView.OnErrorOccurred(Exception ex)
-	{
-		weakEventManager.HandleEvent(this, new ErrorOccurredEventArgs(ex), nameof(ErrorOccurred));
-	}
-
-	// Frame failures arrive on the analysis thread, attach and detach failures on the main thread
-	void ICameraView.ReportScenarioFailure(CameraScenarioException exception) => ReportFailureOnMainThread(exception, "a scenario failure");
-
-	void ICameraView.ReportPreviewEffectFailure(CameraPreviewEffectException exception) => ReportFailureOnMainThread(exception, "a preview effect failure");
-
 	void ReportFailureOnMainThread(CameraException exception, string failureDescription)
 	{
 		if (!Dispatcher.IsDispatchRequired)
@@ -665,190 +871,11 @@ public partial class CameraView : View, ICameraView, IDisposable
 		}
 	}
 
-	// The platform's capture is a parameter so that unit tests can answer a capture the way each platform does
-	internal async Task<Stream> CaptureImage(Func<CancellationToken, ValueTask> takePlatformPicture, CancellationToken token)
-	{
-		var picture = await TakePicture(takePlatformPicture, returnsImage: true, token);
-
-		return picture.Image ?? throw new CameraException(picture.FailureReason, picture.Failure);
-	}
-
-	/// <inheritdoc/>
-	protected override void OnBindingContextChanged()
-	{
-		if (Scenario is CameraScenario scenario)
-		{
-			SetInheritedBindingContext(scenario, BindingContext);
-		}
-
-		if (PreviewEffect is CameraPreviewEffect previewEffect)
-		{
-			SetInheritedBindingContext(previewEffect, BindingContext);
-		}
-
-		if (PhotoEffect is CameraPhotoEffect photoEffect)
-		{
-			SetInheritedBindingContext(photoEffect, BindingContext);
-		}
-
-		base.OnBindingContextChanged();
-	}
-
-	static void OnScenarioPropertyChanged(BindableObject bindable, object oldValue, object newValue)
-	{
-		if (oldValue is CameraScenario previous)
-		{
-			SetInheritedBindingContext(previous, null);
-		}
-
-		if (newValue is CameraScenario scenario)
-		{
-			SetInheritedBindingContext(scenario, bindable.BindingContext);
-		}
-	}
-
-	static void OnPreviewEffectPropertyChanged(BindableObject bindable, object oldValue, object newValue)
-	{
-		if (oldValue is CameraPreviewEffect previous)
-		{
-			SetInheritedBindingContext(previous, null);
-		}
-
-		if (newValue is CameraPreviewEffect previewEffect)
-		{
-			SetInheritedBindingContext(previewEffect, bindable.BindingContext);
-		}
-	}
-
-	static void OnPhotoEffectPropertyChanged(BindableObject bindable, object oldValue, object newValue)
-	{
-		if (oldValue is CameraPhotoEffect previous)
-		{
-			SetInheritedBindingContext(previous, null);
-		}
-
-		if (newValue is CameraPhotoEffect photoEffect)
-		{
-			SetInheritedBindingContext(photoEffect, bindable.BindingContext);
-		}
-	}
-
-	/// <inheritdoc/>
-	protected virtual void Dispose(bool disposing)
-	{
-		if (!isDisposed)
-		{
-			if (disposing)
-			{
-				captureImageSemaphoreSlim.Dispose();
-				photoEffectSemaphoreSlim.Dispose();
-			}
-
-			isDisposed = true;
-		}
-	}
-
-	static Command<CancellationToken> CreateCaptureImageCommand(BindableObject bindable)
-	{
-		var cameraView = (CameraView)bindable;
-
-		// MediaCaptured and MediaCaptureFailed report what the platform answered: the command reports only what failed before
-		return new(async token => await ExecuteCommand(() => cameraView.TakePicture(cameraView.TakePlatformPicture, returnsImage: false, token), cameraView.ReportMediaCaptureFailure, token));
-	}
-
-	static Command<CancellationToken> CreateStartCameraPreviewCommand(BindableObject bindable)
-	{
-		var cameraView = (CameraView)bindable;
-
-		// StartCameraPreview reports a preview that cannot start through ErrorOccurred itself, except for a failure that the connection reported
-		// already, which it throws instead
-		return new(async token => await ExecuteCommand(() => cameraView.StartCameraPreview(token), ex =>
-		{
-			if (!ex.Data.Contains(CameraManager.ReportedByTheConnectionKey))
-			{
-				cameraView.ReportError(ex);
-			}
-		}, token));
-	}
-
-	static ICommand CreateStopCameraPreviewCommand(BindableObject bindable)
-	{
-		var cameraView = (CameraView)bindable;
-		return new Command(() =>
-		{
-			// An exception would escape to the caller of ICommand.Execute, which is MAUI when the command is bound in XAML
-			try
-			{
-				cameraView.StopCameraPreview();
-			}
-			catch (Exception ex)
-			{
-				cameraView.ReportError(ex);
-			}
-		});
-	}
-
-	static Command<Stream> CreateStartVideoRecordingCommand(BindableObject bindable)
-	{
-		var cameraView = (CameraView)bindable;
-		return new(async stream => await ExecuteCommand(() => cameraView.StartVideoRecording(stream), cameraView.ReportMediaCaptureFailure));
-	}
-
-	static Command<CancellationToken> CreateStopVideoRecordingCommand(BindableObject bindable)
-	{
-		var cameraView = (CameraView)bindable;
-		return new(async token => await ExecuteCommand(() => cameraView.StopVideoRecording(token), cameraView.ReportMediaCaptureFailure, token));
-	}
-
-	static object CoerceZoom(BindableObject bindable, object value)
-	{
-		var cameraView = (CameraView)bindable;
-		var input = (float)value;
-
-		if (cameraView.SelectedCamera is null)
-		{
-			return input;
-		}
-
-		if (input < cameraView.SelectedCamera.MinimumZoomFactor)
-		{
-			input = cameraView.SelectedCamera.MinimumZoomFactor;
-		}
-		else if (input > cameraView.SelectedCamera.MaximumZoomFactor)
-		{
-			input = cameraView.SelectedCamera.MaximumZoomFactor;
-		}
-
-		return input;
-	}
-
-	// ICommand.Execute cannot return the task of the work that a command starts: an exception that escaped the command would reach no caller
-	// and end the app, and an app that binds the command in XAML cannot catch it
-	static async Task ExecuteCommand(Func<Task> work, Action<Exception> reportFailure, CancellationToken token = default)
-	{
-		try
-		{
-			await work();
-		}
-		catch (OperationCanceledException exception) when (token.IsCancellationRequested || exception.CancellationToken.IsCancellationRequested)
-		{
-			// StopCameraPreview cancels a start through a token of its own, which the command does not know
-		}
-		catch (Exception ex)
-		{
-			reportFailure(ex);
-		}
-	}
-
-	// MAUI's WeakEventManager invokes handlers by reflection: a handler's own exception arrives wrapped in a TargetInvocationException
-	static Exception GetHandlerException(Exception exception) =>
-		exception is TargetInvocationException { InnerException: Exception handlerException } ? handlerException : exception;
-
 	// What fails before the platform answered, for example a view without a handler, throws
 	async Task<PictureOutcome> TakePicture(Func<CancellationToken, ValueTask> takePlatformPicture, bool returnsImage, CancellationToken token)
 	{
 		// Capture the lifetime before queuing: an old request must not run on a newly attached handler.
-		var handlerToken = (base.Handler as CameraViewHandler)?.PhotoCaptureLifetimeToken ?? default;
+		var handlerToken = (base.Handler as CameraViewHandler)?.HandlerLifetimeToken ?? default;
 		using var linkedSource = handlerToken.CanBeCanceled && token.CanBeCanceled
 			? CancellationTokenSource.CreateLinkedTokenSource(token, handlerToken)
 			: null;
@@ -927,10 +954,12 @@ public partial class CameraView : View, ICameraView, IDisposable
 
 	void ReportError(Exception exception) => ((ICameraView)this).OnErrorOccurred(exception);
 
+	readonly record struct PictureOutcome(Stream? Image, string FailureReason, Exception? Failure);
+
 	sealed class PendingPicture(CameraPhotoEffect? effect, bool returnsImage, CancellationToken token)
 	{
-		enum CompletionState { Unclaimed, Buffering, Completed }
 		CompletionState state;
+		enum CompletionState { Unclaimed, Buffering, Completed }
 
 		public CameraPhotoEffect? Effect { get; } = effect;
 		public bool ReturnsImage { get; } = returnsImage;
@@ -951,6 +980,4 @@ public partial class CameraView : View, ICameraView, IDisposable
 			}
 		}
 	}
-
-	readonly record struct PictureOutcome(Stream? Image, string FailureReason, Exception? Failure);
 }
