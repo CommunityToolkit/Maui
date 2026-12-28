@@ -9,15 +9,6 @@ public class DeclaredMemberDiagnosticPropertiesTests
 {
 	const string hostHeader = "using CommunityToolkit.Maui;\nusing Microsoft.Maui.Controls;\n\nnamespace Shared;\n\n";
 
-	static string CreateRegularHost(string members) =>
-		$"{hostHeader}public partial class Host : View\n{{\n{members}\n\t[BindableProperty]\n\tpublic partial string Caption {{ get; set; }}\n}}\n";
-
-	static string CreateIconHost(string members) =>
-		$"{hostHeader}public partial class Host : View\n{{\n{members}\n\t[BindableProperty]\n\tpublic partial string Icon {{ get; set; }}\n}}\n";
-
-	static string CreateAttachedHost(string attribute, string members) =>
-		$"{hostHeader}{attribute}\npublic static partial class Host\n{{\n{members}}}\n";
-
 	public static TheoryData<string, string, string> AdditionalLocationRows => new()
 	{
 		{ "MCTSG030", CreateRegularHost("\tpublic static BindableProperty CaptionProperty;\n"), "CaptionProperty" },
@@ -39,6 +30,30 @@ public class DeclaredMemberDiagnosticPropertiesTests
 		{ "MCTSG041", CreateRegularHost("\tpublic static readonly BindableProperty CaptionProperty = CreateCaptionProperty();\n\tstatic BindableProperty CreateCaptionProperty() => null!;\n"), "CreateCaptionProperty" },
 		{ "MCTSG041", CreateRegularHost("\tpublic static readonly BindableProperty CaptionProperty;\n\tstatic int CreateCaptionProperty => 1;\n"), "CreateCaptionProperty" },
 		{ "MCTSG041", CreateIconHost("\tpublic static readonly BindableProperty IconProperty;\n\tstatic BindableProperty CreateIconProperty() => null!;\n"), "CreateIconProperty" },
+	};
+
+	public static TheoryData<string, string, string, string> IgnoredSettingRows => new()
+	{
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", BindablePropertyAccessibility = AccessModifier.Internal)]", "\tpublic static readonly BindableProperty LevelProperty;\n"), "BindablePropertyAccessibility", "LevelProperty", "MCTSG033" },
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", BindablePropertyXmlDocumentation = \"/// <summary>Level.</summary>\")]", "\tpublic static readonly BindableProperty LevelProperty;\n"), "BindablePropertyXmlDocumentation", "LevelProperty", "MCTSG033" },
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.Internal)]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetterAccessibility", "GetLevel", "MCTSG033" },
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Icon\", GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")]", "\tpublic static int GetIcon(BindableObject bindable) => 0;\n"), "GetterMethodXmlDocumentation", "GetIcon", "MCTSG033" },
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")]", "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetterMethodXmlDocumentation", "SetLevel", "MCTSG033" },
+	};
+
+	public static TheoryData<string, string> ExpectedAccessorTypeRows => new()
+	{
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\")]", "\tpublic static partial string GetLevel(BindableObject bindable);\n"), "int" },
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", IsNullable = true)]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "int?" },
+		{ CreateAttachedHost("[AttachedBindableProperty<int?>(\"Level\")]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "int?" },
+		{ CreateAttachedHost("[AttachedBindableProperty<string>(\"Icon\")]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string" },
+		{ CreateAttachedHost("[AttachedBindableProperty<string>(\"Icon\", IsNullable = true)]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string" },
+		{ CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<int>>(\"Items\")]", "\tpublic static partial void SetItems(BindableObject bindable, int value);\n"), "System.Collections.Generic.List<int>" },
+	};
+
+	public static TheoryData<string> BothAccessorsMismatchedRows => new()
+	{
+		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\")]", "\tpublic static partial string GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, string value);\n") },
 	};
 
 	[Theory]
@@ -72,15 +87,6 @@ public class DeclaredMemberDiagnosticPropertiesTests
 		Assert.Equal("LevelProperty", fieldSource.Text.Split('\n')[fieldLocation.Start.Line][fieldLocation.Start.Character..fieldLocation.End.Character]);
 	}
 
-	public static TheoryData<string, string, string, string> IgnoredSettingRows => new()
-	{
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", BindablePropertyAccessibility = AccessModifier.Internal)]", "\tpublic static readonly BindableProperty LevelProperty;\n"), "BindablePropertyAccessibility", "LevelProperty", "MCTSG033" },
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", BindablePropertyXmlDocumentation = \"/// <summary>Level.</summary>\")]", "\tpublic static readonly BindableProperty LevelProperty;\n"), "BindablePropertyXmlDocumentation", "LevelProperty", "MCTSG033" },
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", GetterAccessibility = AccessModifier.Internal)]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "GetterAccessibility", "GetLevel", "MCTSG033" },
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Icon\", GetterMethodXmlDocumentation = \"/// <summary>Gets.</summary>\")]", "\tpublic static int GetIcon(BindableObject bindable) => 0;\n"), "GetterMethodXmlDocumentation", "GetIcon", "MCTSG033" },
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", SetterMethodXmlDocumentation = \"/// <summary>Sets.</summary>\")]", "\tpublic static partial void SetLevel(BindableObject bindable, int value);\n"), "SetterMethodXmlDocumentation", "SetLevel", "MCTSG033" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(IgnoredSettingRows))]
 	public void IgnoredSetting_NamesTheSettingAndTheDeclaredMember(string cultureName, string source, string expectedSettingName, string expectedMemberName, string id)
@@ -92,16 +98,6 @@ public class DeclaredMemberDiagnosticPropertiesTests
 		Assert.Equal(expectedSettingName, diagnostic.Properties[DiagnosticPropertyNames.SettingName]);
 		Assert.Equal(expectedMemberName, diagnostic.Properties[DiagnosticPropertyNames.MemberName]);
 	}
-
-	public static TheoryData<string, string> ExpectedAccessorTypeRows => new()
-	{
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\")]", "\tpublic static partial string GetLevel(BindableObject bindable);\n"), "int" },
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\", IsNullable = true)]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "int?" },
-		{ CreateAttachedHost("[AttachedBindableProperty<int?>(\"Level\")]", "\tpublic static partial int GetLevel(BindableObject bindable);\n"), "int?" },
-		{ CreateAttachedHost("[AttachedBindableProperty<string>(\"Icon\")]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string" },
-		{ CreateAttachedHost("[AttachedBindableProperty<string>(\"Icon\", IsNullable = true)]", "\tpublic static partial void SetIcon(BindableObject bindable, int value);\n"), "string" },
-		{ CreateAttachedHost("[AttachedBindableProperty<System.Collections.Generic.List<int>>(\"Items\")]", "\tpublic static partial void SetItems(BindableObject bindable, int value);\n"), "System.Collections.Generic.List<int>" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(ExpectedAccessorTypeRows))]
@@ -137,8 +133,12 @@ public class DeclaredMemberDiagnosticPropertiesTests
 		Assert.Equal(["GetLevel", "SetLevel"], accessorNames);
 	}
 
-	public static TheoryData<string> BothAccessorsMismatchedRows => new()
-	{
-		{ CreateAttachedHost("[AttachedBindableProperty<int>(\"Level\")]", "\tpublic static partial string GetLevel(BindableObject bindable);\n\tpublic static partial void SetLevel(BindableObject bindable, string value);\n") },
-	};
+	static string CreateRegularHost(string members) =>
+		$"{hostHeader}public partial class Host : View\n{{\n{members}\n\t[BindableProperty]\n\tpublic partial string Caption {{ get; set; }}\n}}\n";
+
+	static string CreateIconHost(string members) =>
+		$"{hostHeader}public partial class Host : View\n{{\n{members}\n\t[BindableProperty]\n\tpublic partial string Icon {{ get; set; }}\n}}\n";
+
+	static string CreateAttachedHost(string attribute, string members) =>
+		$"{hostHeader}{attribute}\npublic static partial class Host\n{{\n{members}}}\n";
 }

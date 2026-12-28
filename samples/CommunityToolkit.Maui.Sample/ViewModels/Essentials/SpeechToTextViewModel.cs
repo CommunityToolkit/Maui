@@ -48,6 +48,15 @@ public partial class SpeechToTextViewModel : BaseViewModel
 	[ObservableProperty, NotifyCanExecuteChangedFor(nameof(StopListenCommand)), NotifyCanExecuteChangedFor(nameof(StopListenWithCanceledTokenCommand))]
 	public partial bool CanStopListenExecute { get; set; } = false;
 
+	// RecognizeAsync decodes audio files only, so the picker lists audio files. Recognition from a stream requires Android 13 (API 33) or later.
+	internal static FilePickerFileType AudioFileTypes { get; } = new(new Dictionary<DevicePlatform, IEnumerable<string>>
+	{
+		[DevicePlatform.Android] = ["audio/*"],
+		[DevicePlatform.iOS] = ["public.audio"],
+		[DevicePlatform.MacCatalyst] = ["public.audio"],
+		[DevicePlatform.WinUI] = [".wav", ".mp3", ".m4a", ".aac", ".flac"]
+	});
+
 	public void SubscribeToSpeechToText()
 	{
 		isPageShown = true;
@@ -91,15 +100,6 @@ public partial class SpeechToTextViewModel : BaseViewModel
 
 	// The culture of a text-to-speech locale: Android names its language and region in Language and Country ("en", "US"), iOS, Mac Catalyst and Windows in Language ("en-US")
 	static string GetCultureName(Locale locale) => string.IsNullOrEmpty(locale.Country) ? locale.Language : $"{locale.Language}-{locale.Country}";
-
-	// RecognizeAsync decodes audio files only, so the picker lists audio files. Recognition from a stream requires Android 13 (API 33) or later.
-	internal static FilePickerFileType AudioFileTypes { get; } = new(new Dictionary<DevicePlatform, IEnumerable<string>>
-	{
-		[DevicePlatform.Android] = ["audio/*"],
-		[DevicePlatform.iOS] = ["public.audio"],
-		[DevicePlatform.MacCatalyst] = ["public.audio"],
-		[DevicePlatform.WinUI] = [".wav", ".mp3", ".m4a", ".aac", ".flac"]
-	});
 
 	[RelayCommand(CanExecute = nameof(CanStartListenExecute))]
 	async Task RecognizeFile(CancellationToken cancellationToken)

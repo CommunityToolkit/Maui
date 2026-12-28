@@ -7,19 +7,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // A ContentPage is the root page of the Window: PopupTryMethodsTests hosts that Window. The Shell scenarios never reach the Page and INavigation overloads of TryShowPopupAsync.
 static partial class PopupTryMethodsOnPageScenarios
 {
-	// IPopupService creates the popup from the service provider, so its type must be registered: PopupTryMethodsTests does it with RegisterPopup.
-	public sealed partial class RegisteredPopup : Popup
-	{
-		public RegisteredPopup()
-		{
-			Padding = 0;
-			Content = new Label { Text = "Popup" };
-		}
-	}
+	const int timeout = 5000;
 
 	public static void RegisterPopup(MauiAppBuilder builder) => builder.Services.AddTransientPopup<RegisteredPopup>();
-
-	const int timeout = 5000;
 
 	public static async Task TryShowPopupAsyncOnAPageReturnsTheResultOfTryClosePopupAsync(ContentPage page)
 	{
@@ -228,4 +218,14 @@ static partial class PopupTryMethodsOnPageScenarios
 	};
 
 	static PopupOptions CreateOptions() => new() { Shape = null };
+
+	// IPopupService creates the popup from the service provider, so its type must be registered: PopupTryMethodsTests does it with RegisterPopup.
+	public sealed partial class RegisteredPopup : Popup
+	{
+		public RegisteredPopup()
+		{
+			Padding = 0;
+			Content = new Label { Text = "Popup" };
+		}
+	}
 }

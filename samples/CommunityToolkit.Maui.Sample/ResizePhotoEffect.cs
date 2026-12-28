@@ -10,13 +10,13 @@ namespace CommunityToolkit.Maui.Sample;
 /// </summary>
 public sealed partial class ResizePhotoEffect : CameraPhotoEffect
 {
-	const int upright = 1;
-
 	/// <summary>
 	/// Backing BindableProperty for the <see cref="MaximumSize"/> property.
 	/// </summary>
 	public static readonly BindableProperty MaximumSizeProperty =
 		BindableProperty.Create(nameof(MaximumSize), typeof(float), typeof(ResizePhotoEffect), 1024f);
+
+	const int upright = 1;
 
 	/// <summary>
 	/// The longest side, in pixels, that a shrunk photo keeps.
@@ -25,28 +25,6 @@ public sealed partial class ResizePhotoEffect : CameraPhotoEffect
 	{
 		get => (float)GetValue(MaximumSizeProperty);
 		set => SetValue(MaximumSizeProperty, value);
-	}
-
-	/// <inheritdoc/>
-	public override async ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default)
-	{
-		var original = new MemoryStream();
-		await photo.Stream.CopyToAsync(original, token);
-
-		// Decoding drops the EXIF orientation on some platforms, so a photo that is not stored upright would come out sideways.
-		// A real app rotates the pixels first.
-		if (ReadExifOrientation(original.GetBuffer().AsSpan(0, (int)original.Length)) is not upright)
-		{
-			original.Position = 0;
-			return original;
-		}
-
-		original.Position = 0;
-		using var image = PlatformImage.FromStream(original);
-		var shrunk = new MemoryStream();
-		image.Downsize(MaximumSize).Save(shrunk, ImageFormat.Jpeg);
-		shrunk.Position = 0;
-		return shrunk;
 	}
 
 	/// <summary>
@@ -86,6 +64,28 @@ public sealed partial class ResizePhotoEffect : CameraPhotoEffect
 		}
 
 		return upright;
+	}
+
+	/// <inheritdoc/>
+	public override async ValueTask<Stream> ApplyPhotoEffect(CameraPhoto photo, CancellationToken token = default)
+	{
+		var original = new MemoryStream();
+		await photo.Stream.CopyToAsync(original, token);
+
+		// Decoding drops the EXIF orientation on some platforms, so a photo that is not stored upright would come out sideways.
+		// A real app rotates the pixels first.
+		if (ReadExifOrientation(original.GetBuffer().AsSpan(0, (int)original.Length)) is not upright)
+		{
+			original.Position = 0;
+			return original;
+		}
+
+		original.Position = 0;
+		using var image = PlatformImage.FromStream(original);
+		var shrunk = new MemoryStream();
+		image.Downsize(MaximumSize).Save(shrunk, ImageFormat.Jpeg);
+		shrunk.Position = 0;
+		return shrunk;
 	}
 
 	static int ReadOrientationFromTiff(ReadOnlySpan<byte> tiff, int orientationTag)

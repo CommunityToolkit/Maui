@@ -163,13 +163,6 @@ public partial class MauiMediaElement : Grid, IDisposable
 		isDisposed = true;
 	}
 
-	// The window that hosts the element, not the foreground one: another window of the app (or of another app) is in front when the button is
-	// pressed from the keyboard or by assistive technology. The XamlRoot stays set once the element has been in a window, also after it left it.
-	AppWindow? GetAppWindowOfThisElement() =>
-		XamlRoot?.ContentIslandEnvironment is Microsoft.UI.Content.ContentIslandEnvironment environment && environment.AppWindowId.Value is not 0
-			? AppWindow.GetFromWindowId(environment.AppWindowId)
-			: null;
-
 	static Microsoft.Maui.Controls.Window? GetMauiWindow(AppWindow appWindow) =>
 		Application.Current?.Windows.FirstOrDefault(window => window.Handler?.PlatformView is Microsoft.UI.Xaml.Window platformWindow && platformWindow.AppWindow.Id == appWindow.Id);
 
@@ -177,6 +170,13 @@ public partial class MauiMediaElement : Grid, IDisposable
 		GetMauiWindow(appWindow)?.Page is Page page
 			? PageExtensions.GetCurrentPage(page)
 			: CurrentPage;
+
+	// The window that hosts the element, not the foreground one: another window of the app (or of another app) is in front when the button is
+	// pressed from the keyboard or by assistive technology. The XamlRoot stays set once the element has been in a window, also after it left it.
+	AppWindow? GetAppWindowOfThisElement() =>
+		XamlRoot?.ContentIslandEnvironment is Microsoft.UI.Content.ContentIslandEnvironment environment && environment.AppWindowId.Value is not 0
+			? AppWindow.GetFromWindowId(environment.AppWindowId)
+			: null;
 
 	void LoadResourceDictionary()
 	{

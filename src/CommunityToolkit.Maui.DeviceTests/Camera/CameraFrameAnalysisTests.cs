@@ -374,6 +374,8 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 		Assert.Equal((frame.Height - 1) * frame.RowStride + frame.RowLength, frame.PixelLength);
 	}
 
+	readonly record struct ScenarioReport(Exception Exception, bool IsMainThread);
+
 	sealed record ScenarioRun(CameraManager Manager, CameraView View, RecordingScenario Scenario, Task PreviewStartedTask, ScenarioReports Reports, CancellationToken Token);
 
 	sealed class ScenarioReports
@@ -396,8 +398,6 @@ public partial class CameraFrameAnalysisTests : CameraHandlerTestBase
 			}
 		}
 	}
-
-	readonly record struct ScenarioReport(Exception Exception, bool IsMainThread);
 
 	sealed partial class RecordingScenario : FrameAnalysisCameraScenario
 	{

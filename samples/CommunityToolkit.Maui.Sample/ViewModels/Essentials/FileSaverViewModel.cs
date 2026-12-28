@@ -27,6 +27,26 @@ public partial class FileSaverViewModel(IFileSaver fileSaver) : BaseViewModel
 	}
 
 	[RelayCommand]
+	static async Task SaveFileStatic(CancellationToken cancellationToken)
+	{
+		if (!await ArePermissionsGranted())
+		{
+			return;
+		}
+
+		using var stream = new MemoryStream(Encoding.Default.GetBytes("Hello from the Community Toolkit!"));
+		var fileSaveResult = await FileSaver.SaveAsync("DCIM", "test.txt", stream, cancellationToken);
+		if (fileSaveResult.IsSuccessful)
+		{
+			await Toast.Make($"File is saved: {fileSaveResult.FilePath}").Show(cancellationToken);
+		}
+		else
+		{
+			await Toast.Make($"File is not saved, {fileSaveResult.Exception.Message}").Show(cancellationToken);
+		}
+	}
+
+	[RelayCommand]
 	async Task SaveFile(CancellationToken cancellationToken)
 	{
 		if (!await ArePermissionsGranted())
@@ -61,26 +81,6 @@ public partial class FileSaverViewModel(IFileSaver fileSaver) : BaseViewModel
 		catch (Exception ex)
 		{
 			await Toast.Make($"File is not saved, {ex.Message}").Show(cancellationToken);
-		}
-	}
-
-	[RelayCommand]
-	static async Task SaveFileStatic(CancellationToken cancellationToken)
-	{
-		if (!await ArePermissionsGranted())
-		{
-			return;
-		}
-
-		using var stream = new MemoryStream(Encoding.Default.GetBytes("Hello from the Community Toolkit!"));
-		var fileSaveResult = await FileSaver.SaveAsync("DCIM", "test.txt", stream, cancellationToken);
-		if (fileSaveResult.IsSuccessful)
-		{
-			await Toast.Make($"File is saved: {fileSaveResult.FilePath}").Show(cancellationToken);
-		}
-		else
-		{
-			await Toast.Make($"File is not saved, {fileSaveResult.Exception.Message}").Show(cancellationToken);
 		}
 	}
 

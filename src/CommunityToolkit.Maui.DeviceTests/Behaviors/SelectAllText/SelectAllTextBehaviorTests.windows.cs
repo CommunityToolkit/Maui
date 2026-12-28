@@ -8,10 +8,27 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class SelectAllTextBehaviorTests
 {
+	public static TheoryData<InputKind> InputKinds => [InputKind.Entry, InputKind.Editor, InputKind.SearchBar];
+
 	// Not verified on a device: the WinUI element is only reachable through COM wrappers, so the toolkit-owned managed objects are what the leak tests require.
 	static bool CanAssertPlatformViewIsCollected => false;
 
-	public static TheoryData<InputKind> InputKinds => [InputKind.Entry, InputKind.Editor, InputKind.SearchBar];
+	[Fact]
+	public async Task AttachingAndDetachingDoNothingForAPlatformViewWithoutATextBox()
+	{
+		SetupBuilder();
+
+		var probe = new SelectAllTextBehaviorProbe();
+		var entry = new Entry { Text = text };
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var border = new Microsoft.UI.Xaml.Controls.Border();
+
+			Assert.Null(Record.Exception(() => probe.AttachTo(entry, border)));
+			Assert.Null(Record.Exception(() => probe.DetachFrom(entry, border)));
+		});
+	}
 
 	// WinUI's AutoSuggestBox starts a 150 ms timer when its Text is set and crashes the app (0xC0000005 in AutoSuggestBox::OnTextChangedEventTimerTick)
 	// if it is destroyed before the timer fires, so the leak tests must let TextChanged arrive before they release a SearchBar.
@@ -84,23 +101,6 @@ public partial class SelectAllTextBehaviorTests
 		}
 
 		return null;
-	}
-
-	[Fact]
-	public async Task AttachingAndDetachingDoNothingForAPlatformViewWithoutATextBox()
-	{
-		SetupBuilder();
-
-		var probe = new SelectAllTextBehaviorProbe();
-		var entry = new Entry { Text = text };
-
-		await InvokeOnMainThreadAsync(() =>
-		{
-			var border = new Microsoft.UI.Xaml.Controls.Border();
-
-			Assert.Null(Record.Exception(() => probe.AttachTo(entry, border)));
-			Assert.Null(Record.Exception(() => probe.DetachFrom(entry, border)));
-		});
 	}
 
 	[Fact]

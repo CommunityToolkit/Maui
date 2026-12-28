@@ -58,6 +58,10 @@ sealed partial class Metadata : IDisposable
 		systemMediaControls?.ButtonPressed -= OnSystemMediaControlsButtonPressed;
 	}
 
+	// RandomAccessStreamReference.CreateFromUri supports these schemes only. System.Uri lowercases the scheme.
+	internal static bool IsSupportedThumbnailUri(Uri artworkUri) =>
+		artworkUri.IsAbsoluteUri && artworkUri.Scheme is "http" or "https" or "ms-appx" or "ms-appdata";
+
 	// Null clears the thumbnail: the controls are the player's own and outlive the media, so a thumbnail left in place would show the artwork
 	// of the previous media.
 	// A source with HttpHeaders is downloaded with them (MediaManager.LoadMetadataArtwork): the thumbnail never downloads it without them.
@@ -65,10 +69,6 @@ sealed partial class Metadata : IDisposable
 		artworkSource is UriMediaSource { Uri: Uri artworkUri, HttpHeaders.Count: 0 } && IsSupportedThumbnailUri(artworkUri)
 			? RandomAccessStreamReference.CreateFromUri(artworkUri)
 			: null;
-
-	// RandomAccessStreamReference.CreateFromUri supports these schemes only. System.Uri lowercases the scheme.
-	internal static bool IsSupportedThumbnailUri(Uri artworkUri) =>
-		artworkUri.IsAbsoluteUri && artworkUri.Scheme is "http" or "https" or "ms-appx" or "ms-appdata";
 
 	static bool HasMetadata(IMediaElement mediaElement) =>
 		!string.IsNullOrWhiteSpace(mediaElement.MetadataTitle)

@@ -24,6 +24,16 @@ static class AccessibilityDomain
 		return (memberDomain & ~GetDomain(exposedType)) is Domain.None;
 	}
 
+	internal static Domain GetDomain(Accessibility accessibility) => accessibility switch
+	{
+		Accessibility.Private => Domain.None,
+		Accessibility.ProtectedAndInternal => Domain.DerivedTypesInAssembly,
+		Accessibility.Protected => Domain.DerivedTypesInAssembly | Domain.DerivedTypesOutsideAssembly,
+		Accessibility.Internal => Domain.DerivedTypesInAssembly | Domain.OtherTypesInAssembly,
+		Accessibility.ProtectedOrInternal => Domain.DerivedTypesInAssembly | Domain.DerivedTypesOutsideAssembly | Domain.OtherTypesInAssembly,
+		_ => Domain.Everywhere
+	};
+
 	static Domain GetDomain(ITypeSymbol type) => type switch
 	{
 		INamedTypeSymbol namedType => GetDomain(namedType),
@@ -47,14 +57,4 @@ static class AccessibilityDomain
 
 		return domain;
 	}
-
-	internal static Domain GetDomain(Accessibility accessibility) => accessibility switch
-	{
-		Accessibility.Private => Domain.None,
-		Accessibility.ProtectedAndInternal => Domain.DerivedTypesInAssembly,
-		Accessibility.Protected => Domain.DerivedTypesInAssembly | Domain.DerivedTypesOutsideAssembly,
-		Accessibility.Internal => Domain.DerivedTypesInAssembly | Domain.OtherTypesInAssembly,
-		Accessibility.ProtectedOrInternal => Domain.DerivedTypesInAssembly | Domain.DerivedTypesOutsideAssembly | Domain.OtherTypesInAssembly,
-		_ => Domain.Everywhere
-	};
 }

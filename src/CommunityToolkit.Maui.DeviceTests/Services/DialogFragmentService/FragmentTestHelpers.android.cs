@@ -431,6 +431,22 @@ public sealed class SpyWindow : AWindow
 
 	public override IWindowInsetsController? InsetsController => ReportedInsetsController;
 
+	public override AView? CurrentFocus => throw new NotSupportedException();
+
+	public override AView DecorView => ReportedDecorView ?? throw new NotSupportedException();
+
+	public override bool IsFloating => throw new NotSupportedException();
+
+	public override LayoutInflater LayoutInflater => throw new NotSupportedException();
+
+	public override int NavigationBarColor => throw new NotSupportedException();
+
+	public override Android.Media.Stream VolumeControlStream
+	{
+		get => throw new NotSupportedException();
+		set => throw new NotSupportedException();
+	}
+
 	public override void SetStatusBarColor(AColor color)
 	{
 		lock (statusBarColorCalls)
@@ -465,22 +481,6 @@ public sealed class SpyWindow : AWindow
 		}
 	}
 
-	public override AView? CurrentFocus => throw new NotSupportedException();
-
-	public override AView DecorView => ReportedDecorView ?? throw new NotSupportedException();
-
-	public override bool IsFloating => throw new NotSupportedException();
-
-	public override LayoutInflater LayoutInflater => throw new NotSupportedException();
-
-	public override int NavigationBarColor => throw new NotSupportedException();
-
-	public override Android.Media.Stream VolumeControlStream
-	{
-		get => throw new NotSupportedException();
-		set => throw new NotSupportedException();
-	}
-
 	public override void AddContentView(AView? view, ViewGroup.LayoutParams? @params) => throw new NotSupportedException();
 
 	public override void CloseAllPanels() => throw new NotSupportedException();
@@ -490,8 +490,6 @@ public sealed class SpyWindow : AWindow
 	public override void InvalidatePanelMenu(WindowFeatures featureId) => throw new NotSupportedException();
 
 	public override bool IsShortcutKey(Keycode keyCode, KeyEvent? e) => throw new NotSupportedException();
-
-	protected override void OnActive() => throw new NotSupportedException();
 
 	public override void OnConfigurationChanged(Android.Content.Res.Configuration? newConfig) => throw new NotSupportedException();
 
@@ -558,6 +556,8 @@ public sealed class SpyWindow : AWindow
 	public override void TakeSurface(ISurfaceHolderCallback2? callback) => throw new NotSupportedException();
 
 	public override void TogglePanel(int featureId, KeyEvent? e) => throw new NotSupportedException();
+
+	protected override void OnActive() => throw new NotSupportedException();
 
 	static IReadOnlyList<T> Snapshot<T>(List<T> list)
 	{
@@ -633,16 +633,6 @@ public abstract class FragmentTestBase : CommunityToolkitHandlerTestBase
 		}
 	}
 
-	protected readonly record struct WindowState(int StatusBarColor, WindowManagerFlags Flags, int Appearance)
-	{
-		public const int AppearanceUnavailable = -1;
-
-		public bool HasFlag(WindowManagerFlags flag) => (Flags & flag) == flag;
-
-		public bool HasLightStatusBars => Appearance != AppearanceUnavailable
-			&& (Appearance & (int)WindowInsetsControllerAppearance.LightStatusBars) != 0;
-	}
-
 	protected static WindowState Capture(AWindow window) =>
 		new(window.StatusBarColor, window.Attributes!.Flags, ReadAppearance(window));
 
@@ -654,40 +644,6 @@ public abstract class FragmentTestBase : CommunityToolkitHandlerTestBase
 	// Needs an insets controller, which exists from Android 11 on.
 	protected static void SetAppearance(AWindow window, int appearance, int mask) =>
 		window.InsetsController!.SetSystemBarsAppearance(appearance, mask);
-
-	// A safety net for the tests that run afterwards: puts back the activity the test started with if anything left Platform.CurrentActivity
-	// null (the listener of the ActivityStateManager replaced; GetToolkitOnCreateDelegates undoes that itself).
-	protected override async ValueTask DisposeAsyncCore()
-	{
-		try
-		{
-			await base.DisposeAsyncCore();
-		}
-		finally
-		{
-			if (Platform.CurrentActivity is null && currentActivityAtStart is not null)
-			{
-				CurrentActivityScope.Set(currentActivityAtStart);
-			}
-		}
-	}
-
-	// The lifecycle service also holds MAUI's own (Essentials) OnCreate delegates, which must not be invoked with activities that are not
-	// attached. The toolkit's lambdas are compiled into Core.AppBuilderExtensions, which is how they are told apart.
-	protected IReadOnlyList<AndroidLifecycle.OnCreate> GetToolkitOnCreateDelegates()
-	{
-		ILifecycleEventService? lifecycle;
-
-		// Creating the lifecycle service runs every lifecycle registration of the test's MauiApp, MAUI's Essentials one included, which calls
-		// Platform.Init(Application) on the runner's Application (see ActivityStateListenerScope).
-		using (new ActivityStateListenerScope())
-		{
-			lifecycle = ApplicationServices.GetService<ILifecycleEventService>();
-		}
-
-		return [.. (lifecycle?.GetEventDelegates<AndroidLifecycle.OnCreate>(nameof(AndroidLifecycle.OnCreate)) ?? [])
-			.Where(onCreate => onCreate.Method.DeclaringType?.DeclaringType == typeof(Core.AppBuilderExtensions))];
-	}
 
 	// Expects the activity's status bar from WithActivityStatusBarAsync(distinctOpaqueColor).
 	protected static void AssertDialogTookOverTheStatusBarOfTheActivity(AWindow dialogWindow)
@@ -749,5 +705,49 @@ public abstract class FragmentTestBase : CommunityToolkitHandlerTestBase
 				}
 			});
 		}
+	}
+
+	// A safety net for the tests that run afterwards: puts back the activity the test started with if anything left Platform.CurrentActivity
+	// null (the listener of the ActivityStateManager replaced; GetToolkitOnCreateDelegates undoes that itself).
+	protected override async ValueTask DisposeAsyncCore()
+	{
+		try
+		{
+			await base.DisposeAsyncCore();
+		}
+		finally
+		{
+			if (Platform.CurrentActivity is null && currentActivityAtStart is not null)
+			{
+				CurrentActivityScope.Set(currentActivityAtStart);
+			}
+		}
+	}
+
+	// The lifecycle service also holds MAUI's own (Essentials) OnCreate delegates, which must not be invoked with activities that are not
+	// attached. The toolkit's lambdas are compiled into Core.AppBuilderExtensions, which is how they are told apart.
+	protected IReadOnlyList<AndroidLifecycle.OnCreate> GetToolkitOnCreateDelegates()
+	{
+		ILifecycleEventService? lifecycle;
+
+		// Creating the lifecycle service runs every lifecycle registration of the test's MauiApp, MAUI's Essentials one included, which calls
+		// Platform.Init(Application) on the runner's Application (see ActivityStateListenerScope).
+		using (new ActivityStateListenerScope())
+		{
+			lifecycle = ApplicationServices.GetService<ILifecycleEventService>();
+		}
+
+		return [.. (lifecycle?.GetEventDelegates<AndroidLifecycle.OnCreate>(nameof(AndroidLifecycle.OnCreate)) ?? [])
+			.Where(onCreate => onCreate.Method.DeclaringType?.DeclaringType == typeof(Core.AppBuilderExtensions))];
+	}
+
+	protected readonly record struct WindowState(int StatusBarColor, WindowManagerFlags Flags, int Appearance)
+	{
+		public const int AppearanceUnavailable = -1;
+
+		public bool HasLightStatusBars => Appearance != AppearanceUnavailable
+			&& (Appearance & (int)WindowInsetsControllerAppearance.LightStatusBars) != 0;
+
+		public bool HasFlag(WindowManagerFlags flag) => (Flags & flag) == flag;
 	}
 }

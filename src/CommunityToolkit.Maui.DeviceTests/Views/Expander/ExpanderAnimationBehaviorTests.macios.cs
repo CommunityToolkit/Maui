@@ -5,54 +5,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class ExpanderAnimationBehaviorTests
 {
-	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
-	static UIView? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as UIView;
-
-	static UIView GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
-
-	internal static bool IsPlatformViewVisible(IView view) => !GetOutermostPlatformView(view).Hidden;
-
-	internal static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
-
-	// UIKit draws a subview only inside every ancestor that clips to its bounds
-	static Rect? GetVisibleRect(IView view)
-	{
-		var platformView = GetOutermostPlatformView(view);
-
-		if (platformView.Window is null || platformView.Hidden)
-		{
-			return null;
-		}
-
-		Rect? visibleRect = GetRectInWindow(platformView);
-
-		for (var ancestor = platformView.Superview; ancestor is not null && visibleRect is Rect rect; ancestor = ancestor.Superview)
-		{
-			if (ancestor.ClipsToBounds)
-			{
-				var ancestorRect = GetRectInWindow(ancestor);
-				visibleRect = rect.IntersectsWith(ancestorRect) ? rect.Intersect(ancestorRect) : null;
-			}
-		}
-
-		return visibleRect;
-	}
-
-	static Rect? GetPlatformClip(IView view)
-	{
-		var platformView = GetOutermostPlatformView(view);
-		return platformView.ClipsToBounds ? new Rect(0, 0, platformView.Bounds.Width, platformView.Bounds.Height) : null;
-	}
-
-	static bool IsDirectPlatformChild(IView child, IView parent) =>
-		FindOutermostPlatformView(child) is UIView childView && FindOutermostPlatformView(parent) is UIView parentView && childView.Superview?.Equals(parentView) is true;
-
-	static Rect GetRectInWindow(UIView platformView)
-	{
-		var rect = platformView.ConvertRectToView(platformView.Bounds, null);
-		return new Rect(rect.X, rect.Y, rect.Width, rect.Height);
-	}
-
 	[Fact]
 	public async Task TwoTapsMidRunInAListViewReloadTheTableOnceAfterTheLastTransition()
 	{
@@ -105,5 +57,53 @@ public partial class ExpanderAnimationBehaviorTests
 			// Assert
 			AotSafeAssert.Equal(reloadCountAtTheSecondTap + 1, table.ReloadCount);
 		});
+	}
+
+	internal static bool IsPlatformViewVisible(IView view) => !GetOutermostPlatformView(view).Hidden;
+
+	internal static Rect GetPlatformRect(IView view) => GetRectInWindow(GetOutermostPlatformView(view));
+
+	// The view that .NET MAUI positions: the container when the handler has one, as for a view with a Shadow
+	static UIView? FindOutermostPlatformView(IView view) => (view.Handler?.ContainerView ?? view.Handler?.PlatformView) as UIView;
+
+	static UIView GetOutermostPlatformView(IView view) => FindOutermostPlatformView(view) ?? throw new InvalidOperationException($"{view.GetType().Name} has no platform view.");
+
+	// UIKit draws a subview only inside every ancestor that clips to its bounds
+	static Rect? GetVisibleRect(IView view)
+	{
+		var platformView = GetOutermostPlatformView(view);
+
+		if (platformView.Window is null || platformView.Hidden)
+		{
+			return null;
+		}
+
+		Rect? visibleRect = GetRectInWindow(platformView);
+
+		for (var ancestor = platformView.Superview; ancestor is not null && visibleRect is Rect rect; ancestor = ancestor.Superview)
+		{
+			if (ancestor.ClipsToBounds)
+			{
+				var ancestorRect = GetRectInWindow(ancestor);
+				visibleRect = rect.IntersectsWith(ancestorRect) ? rect.Intersect(ancestorRect) : null;
+			}
+		}
+
+		return visibleRect;
+	}
+
+	static Rect? GetPlatformClip(IView view)
+	{
+		var platformView = GetOutermostPlatformView(view);
+		return platformView.ClipsToBounds ? new Rect(0, 0, platformView.Bounds.Width, platformView.Bounds.Height) : null;
+	}
+
+	static bool IsDirectPlatformChild(IView child, IView parent) =>
+		FindOutermostPlatformView(child) is UIView childView && FindOutermostPlatformView(parent) is UIView parentView && childView.Superview?.Equals(parentView) is true;
+
+	static Rect GetRectInWindow(UIView platformView)
+	{
+		var rect = platformView.ConvertRectToView(platformView.Bounds, null);
+		return new Rect(rect.X, rect.Y, rect.Width, rect.Height);
 	}
 }

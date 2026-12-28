@@ -423,8 +423,9 @@ jobs:
             contents: read
         # Pinned, not ubuntu-latest: a new Ubuntu reaches this job only through the nightly bump pull request, whose CI tests it first.
         runs-on: ubuntu-26.04
-        # Room for the one retry of a known platform crash: two attempts of up to 93 minutes each (90 plus the evidence grace), plus setup.
-        timeout-minutes: 200
+        # Room for the retries of known platform crashes: attempts of up to 93 minutes each (90 plus the evidence grace), plus setup. A leg gets
+        # two attempts, or three on API 33, the only level with two different known crashes (eng/devices/README.md, "Known Android platform crashes").
+        timeout-minutes: ${{ matrix.api-level == '33' && 300 || 200 }}
         strategy:
             fail-fast: false
             matrix:

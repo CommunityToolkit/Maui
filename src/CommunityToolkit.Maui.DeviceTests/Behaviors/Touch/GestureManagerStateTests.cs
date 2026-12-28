@@ -10,7 +10,20 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class GestureManagerStateTests : TouchBehaviorTestBase
 {
+	const string appColorKey = "AppBackground";
+
+	const string mauiAppThemeResourceKey = "__MAUI_ApplicationTheme__";
+
 	static readonly BindingFlags anyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+
+	public enum AppColorSource
+	{
+		Binding,
+		DynamicResource,
+		AppThemeBinding,
+		LocalValue,
+		Style
+	}
 
 	[Fact]
 	public async Task BackgroundColorFollowsEachState()
@@ -1991,41 +2004,6 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 		});
 	}
 
-	static Task<bool> RunAnimationTaskAsync(GestureManager manager, TouchBehavior behavior, TouchState touchState, double? durationMultiplier)
-	{
-		var runAnimationTask = typeof(GestureManager).GetMethod("RunAnimationTask", anyMember) ?? throw new MissingMethodException(nameof(GestureManager), "RunAnimationTask");
-		return (Task<bool>)runAnimationTask.Invoke(manager, [behavior, touchState, HoverState.Default, CancellationToken.None, durationMultiplier])!;
-	}
-
-	static async Task AssertAnimatesAsync(Func<double> read, double start, double target, string what)
-	{
-		// The effect starts moving a moment after the change (a pending animation of the previous state is aborted first).
-		await WaitUntilAsync(() => Math.Abs(read() - start) > 0.01, $"{what}: the value never left {start}.");
-
-		var first = read();
-		Assert.True(Math.Abs(first - target) > 0.03, $"{what}: the value jumped to {first} (target {target}) instead of animating.");
-
-		await AssertNativeValueAsync(read, target, $"{what} after the animation", 0.02, 6000);
-	}
-
-	static async Task AssertBackgroundAsync(IPlatformViewHandler handler, Color expected, string step, int timeoutMilliseconds = 3000)
-	{
-		Color? last = null;
-
-		try
-		{
-			await WaitUntilAsync(() =>
-			{
-				last = GetNativeBackgroundColor(handler);
-				return last is not null && IsClose(last, expected);
-			}, $"{step}: expected {expected} but the platform view paints {last?.ToString() ?? "nothing"}.", timeoutMilliseconds);
-		}
-		catch (XunitException ex)
-		{
-			throw new XunitException($"Background {step}: expected {expected.ToArgbHex()} but the platform view paints {last?.ToArgbHex() ?? "nothing"}. {ex.Message}");
-		}
-	}
-
 	// Catches: a state colour written to BackgroundColor: MAUI 10.0.120+ and 11.0.10+ drop a DynamicResource set on the element as soon as
 	// anything else sets the property (dotnet/maui#38063), so the element stopped following its resource after the first state colour.
 	[Theory]
@@ -2080,6 +2058,41 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 		});
 	}
 
+	static Task<bool> RunAnimationTaskAsync(GestureManager manager, TouchBehavior behavior, TouchState touchState, double? durationMultiplier)
+	{
+		var runAnimationTask = typeof(GestureManager).GetMethod("RunAnimationTask", anyMember) ?? throw new MissingMethodException(nameof(GestureManager), "RunAnimationTask");
+		return (Task<bool>)runAnimationTask.Invoke(manager, [behavior, touchState, HoverState.Default, CancellationToken.None, durationMultiplier])!;
+	}
+
+	static async Task AssertAnimatesAsync(Func<double> read, double start, double target, string what)
+	{
+		// The effect starts moving a moment after the change (a pending animation of the previous state is aborted first).
+		await WaitUntilAsync(() => Math.Abs(read() - start) > 0.01, $"{what}: the value never left {start}.");
+
+		var first = read();
+		Assert.True(Math.Abs(first - target) > 0.03, $"{what}: the value jumped to {first} (target {target}) instead of animating.");
+
+		await AssertNativeValueAsync(read, target, $"{what} after the animation", 0.02, 6000);
+	}
+
+	static async Task AssertBackgroundAsync(IPlatformViewHandler handler, Color expected, string step, int timeoutMilliseconds = 3000)
+	{
+		Color? last = null;
+
+		try
+		{
+			await WaitUntilAsync(() =>
+			{
+				last = GetNativeBackgroundColor(handler);
+				return last is not null && IsClose(last, expected);
+			}, $"{step}: expected {expected} but the platform view paints {last?.ToString() ?? "nothing"}.", timeoutMilliseconds);
+		}
+		catch (XunitException ex)
+		{
+			throw new XunitException($"Background {step}: expected {expected.ToArgbHex()} but the platform view paints {last?.ToArgbHex() ?? "nothing"}. {ex.Message}");
+		}
+	}
+
 	static Color? ShownBackgroundColor(VisualElement element) => ((IView)element).Background is SolidPaint solidPaint ? solidPaint.Color : null;
 
 	static bool IsClose(Color actual, Color expected) =>
@@ -2113,36 +2126,6 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 		await WaitUntilAsync(() => group.CurrentState?.Name == expectedState, $"{step}: expected the visual state {expectedState} but it is {group.CurrentState?.Name}.");
 		await AssertNativeValueAsync(() => GetNativeScale(handler), expectedScale, $"Scale {step}");
 	}
-
-	sealed class RecordingEasing
-	{
-		int calls;
-
-		public RecordingEasing() => Easing = new(value =>
-		{
-			Interlocked.Increment(ref calls);
-			return value;
-		});
-
-		public int Calls => Volatile.Read(ref calls);
-
-		public Easing Easing { get; }
-
-		public void Reset() => Interlocked.Exchange(ref calls, 0);
-	}
-
-	public enum AppColorSource
-	{
-		Binding,
-		DynamicResource,
-		AppThemeBinding,
-		LocalValue,
-		Style
-	}
-
-	const string appColorKey = "AppBackground";
-
-	const string mauiAppThemeResourceKey = "__MAUI_ApplicationTheme__";
 
 	// Unlike CreateHost, which always sets BackgroundColor (even to null), this leaves the background colour without a value of the element.
 	static Grid CreateUnpaintedHost() => new() { WidthRequest = HostSize, HeightRequest = HostSize };
@@ -2247,5 +2230,22 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Color)));
 			}
 		}
+	}
+
+	sealed class RecordingEasing
+	{
+		int calls;
+
+		public RecordingEasing() => Easing = new(value =>
+		{
+			Interlocked.Increment(ref calls);
+			return value;
+		});
+
+		public int Calls => Volatile.Read(ref calls);
+
+		public Easing Easing { get; }
+
+		public void Reset() => Interlocked.Exchange(ref calls, 0);
 	}
 }

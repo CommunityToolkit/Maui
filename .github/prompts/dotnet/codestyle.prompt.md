@@ -614,37 +614,4 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 
 ### Element Positioning
 
-Please adhere to the following Style Cop rules for organizing code in a file:
-- [Style Cop SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md)
-- [Style Cop SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md)
-- [Style Cop SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md)
-- [Style Cop SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md)
-- [Style Cop SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md)
-
-Elements at the file root level or within a namespace should be positioned in the following order:
-
-Extern Alias Directives
-Using Directives
-Namespaces
-Delegates
-Enums
-Interfaces
-Records
-Structs
-Classes
-
-Within a class, struct, or interface, elements should be positioned in the following order:
-
-Fields
-Constructors
-Finalizers (Destructors)
-Delegates
-Events
-Enums
-Interfaces
-Properties
-Indexers
-Methods
-Records
-Structs
-Classes
+Write new and modified code in the member order of [Element Positioning](../../instructions/codestyle.instructions.md#element-positioning) (StyleCop rules SA1201, SA1202, SA1204, SA1214 and SA1215). Don't comment on member order or formatting in a review: the nightly formatting bot fixes them.

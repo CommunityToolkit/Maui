@@ -67,6 +67,12 @@ public class CameraPlatformScenarioAppleTests : CameraHandlerTestBase
 		public int? ConnectionCountInOnDetached { get; private set; }
 		public string? SessionCameraDeviceId { get; private set; }
 
+		public void Dispose()
+		{
+			output?.Dispose();
+			output = null;
+		}
+
 		protected override AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session)
 		{
 			CreateCount++;
@@ -85,12 +91,6 @@ public class CameraPlatformScenarioAppleTests : CameraHandlerTestBase
 			DetachCount++;
 			ConnectionCountInOnDetached = output?.Connections.Length;
 			Dispose();
-		}
-
-		public void Dispose()
-		{
-			output?.Dispose();
-			output = null;
 		}
 	}
 }

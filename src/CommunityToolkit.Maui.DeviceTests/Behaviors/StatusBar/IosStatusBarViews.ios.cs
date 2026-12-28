@@ -40,6 +40,10 @@ static class IosStatusBarViews
 	// windows.
 	public static UIWindow[] Windows => UIApplication.SharedApplication.Windows;
 
+	public static UIWindow RunnerWindow => Windows.FirstOrDefault(static window => window.WindowScene is not null) ?? throw new InvalidOperationException("The runner has no window with a scene.");
+
+	public static UIWindowScene RunnerScene => RunnerWindow.WindowScene ?? throw new InvalidOperationException("The runner's window has no scene.");
+
 	public static List<UIView> TaggedSubviews(UIWindow window) => window.Subviews.Where(static view => view.Tag == StatusBarTag).ToList();
 
 	public static List<UIView> AllTaggedSubviews() => Windows.SelectMany(TaggedSubviews).ToList();
@@ -47,10 +51,6 @@ static class IosStatusBarViews
 	public static CGRect? SceneStatusBarFrame(UIWindow window) => window.WindowScene?.StatusBarManager?.StatusBarFrame;
 
 	public static List<UIWindow> WindowsWithStatusBar() => Windows.Where(static window => SceneStatusBarFrame(window) is not null).ToList();
-
-	public static UIWindow RunnerWindow => Windows.FirstOrDefault(static window => window.WindowScene is not null) ?? throw new InvalidOperationException("The runner has no window with a scene.");
-
-	public static UIWindowScene RunnerScene => RunnerWindow.WindowScene ?? throw new InvalidOperationException("The runner's window has no scene.");
 
 	public static UIWindow AddWindow(UIViewController? rootViewController = null) =>
 		new(RunnerScene) { Frame = new CGRect(0, 0, 100, 100), RootViewController = rootViewController, Hidden = false };

@@ -12,49 +12,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class CustomTransportControlsWindowsTests : WinMediaTestBase
 {
-	sealed record ControlsFixture(MediaPlayerElement Element, CustomTransportControls Controls, Microsoft.UI.Xaml.Controls.AppBarButton InitialButton);
-
-	// Mirrors how MauiMediaElement loads it, so that the controls get exactly the template that ships with the toolkit.
-	static WinStyle LoadToolkitStyle()
-	{
-		using var stream = typeof(MauiMediaElement).Assembly.GetManifestResourceStream("ResourceDictionary.windows.xaml")
-			?? throw new InvalidOperationException("ResourceDictionary.windows.xaml is not embedded in the MediaElement assembly.");
-		using var reader = new StreamReader(stream);
-		var dictionary = (Microsoft.UI.Xaml.ResourceDictionary)Microsoft.UI.Xaml.Markup.XamlReader.Load(reader.ReadToEnd());
-
-		return (WinStyle)dictionary["customTransportcontrols"];
-	}
-
-	static WinStyle StyleWithTemplate(string templateContent) =>
-		(WinStyle)Microsoft.UI.Xaml.Markup.XamlReader.Load($$"""
-			<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MediaTransportControls">
-				<Setter Property="Template">
-					<Setter.Value>
-						<ControlTemplate TargetType="MediaTransportControls">
-							<Grid x:Name="RootGrid">{{templateContent}}</Grid>
-						</ControlTemplate>
-					</Setter.Value>
-				</Setter>
-			</Style>
-			""");
-
-	Task<ControlsFixture> CreateControlsAsync(Func<WinStyle> createStyle) =>
-		InvokeOnMainThreadAsync(() =>
-		{
-			var player = new MediaPlayer();
-			var element = new MediaPlayerElement { AreTransportControlsEnabled = true, Width = 480, Height = 270 };
-			element.SetMediaPlayer(player);
-			RegisterCleanup(() => ReleasePlayer(player, element));
-
-			var controls = new CustomTransportControls { Style = createStyle() };
-			var initialButton = controls.FullScreenButton;
-			element.TransportControls = controls;
-
-			return new ControlsFixture(element, controls, initialButton);
-		});
-
-	static bool HasTemplate(CustomTransportControls controls) => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(controls) > 0;
-
 	[Fact]
 	public async Task ConstructorStartsWithAnUnattachedFullScreenButtonAndTheOwnDefaultStyleKey()
 	{
@@ -280,4 +237,47 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 		// WinUI's string table has no string with this id
 		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("Microsoft.ui.xaml.dll", ushort.MaxValue, "Default"));
 	}
+
+	// Mirrors how MauiMediaElement loads it, so that the controls get exactly the template that ships with the toolkit.
+	static WinStyle LoadToolkitStyle()
+	{
+		using var stream = typeof(MauiMediaElement).Assembly.GetManifestResourceStream("ResourceDictionary.windows.xaml")
+			?? throw new InvalidOperationException("ResourceDictionary.windows.xaml is not embedded in the MediaElement assembly.");
+		using var reader = new StreamReader(stream);
+		var dictionary = (Microsoft.UI.Xaml.ResourceDictionary)Microsoft.UI.Xaml.Markup.XamlReader.Load(reader.ReadToEnd());
+
+		return (WinStyle)dictionary["customTransportcontrols"];
+	}
+
+	static WinStyle StyleWithTemplate(string templateContent) =>
+		(WinStyle)Microsoft.UI.Xaml.Markup.XamlReader.Load($$"""
+			<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MediaTransportControls">
+				<Setter Property="Template">
+					<Setter.Value>
+						<ControlTemplate TargetType="MediaTransportControls">
+							<Grid x:Name="RootGrid">{{templateContent}}</Grid>
+						</ControlTemplate>
+					</Setter.Value>
+				</Setter>
+			</Style>
+			""");
+
+	static bool HasTemplate(CustomTransportControls controls) => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(controls) > 0;
+
+	Task<ControlsFixture> CreateControlsAsync(Func<WinStyle> createStyle) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var player = new MediaPlayer();
+			var element = new MediaPlayerElement { AreTransportControlsEnabled = true, Width = 480, Height = 270 };
+			element.SetMediaPlayer(player);
+			RegisterCleanup(() => ReleasePlayer(player, element));
+
+			var controls = new CustomTransportControls { Style = createStyle() };
+			var initialButton = controls.FullScreenButton;
+			element.TransportControls = controls;
+
+			return new ControlsFixture(element, controls, initialButton);
+		});
+
+	sealed record ControlsFixture(MediaPlayerElement Element, CustomTransportControls Controls, Microsoft.UI.Xaml.Controls.AppBarButton InitialButton);
 }

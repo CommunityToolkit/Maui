@@ -33,9 +33,6 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	protected const string videoAsset = "exoplayer/video.mp4";
 	protected const string artworkAsset = "exoplayer/art.png";
 
-	protected static readonly TimeSpan toneDuration = TimeSpan.FromSeconds(3);
-	protected static readonly TimeSpan shortToneDuration = TimeSpan.FromSeconds(0.6);
-
 	protected const int waitTimeout = 8000;
 
 	// On a loaded emulator host the software H.264 decoder can take far longer than 8 s to start.
@@ -48,14 +45,69 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	// while: the estimator has no observable state, so there is no event to wait for, only time.
 	protected const int notificationRatePause = 1500;
 
-	// The visual runner ignores TestOptions.SkipCategories, which skips this category below API 26 only in the headless runners.
-	protected MediaElementAndroidTestBase() => MediaElementSupport.SkipIfUnsupported();
+	/// <summary>The class name that the manifest gives the service ([Service(Name = ...)] on MediaControlsService).</summary>
+	protected const string mediaControlsServiceName = "communityToolkit.maui.media.services";
+
+	/// <summary>The id that MediaControlsService gives its notification (foreground service and media notification share it).</summary>
+	protected const int serviceNotificationId = 1;
+
+	protected static readonly TimeSpan toneDuration = TimeSpan.FromSeconds(3);
+	protected static readonly TimeSpan shortToneDuration = TimeSpan.FromSeconds(0.6);
+
+	const string mediaStyleTemplate = "android.app.Notification$MediaStyle";
 
 	readonly List<MediaElement> hostedElements = [];
 	readonly List<string> temporaryFiles = [];
 	bool usesForegroundService;
 	// Only hosting or disconnecting an element can start the service and post again, so both reset this.
 	bool isTheNotificationRateSettled;
+
+	// The visual runner ignores TestOptions.SkipCategories, which skips this category below API 26 only in the headless runners.
+	protected MediaElementAndroidTestBase() => MediaElementSupport.SkipIfUnsupported();
+
+	/// <summary>Creates the element on the UI thread, which its properties belong to.</summary>
+	protected static Task<MediaElement> CreateMediaElementAsync(Action<MediaElement>? configure = null) =>
+		CreateMediaElementAsync(() => new MediaElement { WidthRequest = 200, HeightRequest = 100 }, configure);
+
+	/// <summary>For options that are init-only (AndroidViewType), which can only be set while the element is created.</summary>
+	protected static Task<MediaElement> CreateMediaElementAsync(Func<MediaElement> create, Action<MediaElement>? configure = null) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var mediaElement = create();
+			configure?.Invoke(mediaElement);
+			return mediaElement;
+		});
+
+	protected static Task DisconnectAsync(MediaElement mediaElement) =>
+		InvokeOnMainThreadAsync(() => mediaElement.Handler?.DisconnectHandler());
+
+	protected static void SetCurrentState(MediaElement mediaElement, MediaElementState state) =>
+		((IMediaElement)mediaElement).CurrentStateChanged(state);
+
+	protected static void SkipWhereTheVideoDecoderIsUnreliable() => MediaElementSupport.SkipWhereTheVideoDecoderIsUnreliable();
+
+	/// <summary>
+	/// For tests of the platform view without a handler: it shows the video in the view type that the handler uses by default on this Android version.
+	/// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
+	/// </summary>
+	protected static MauiMediaElement CreateMauiMediaElementWithAPlayer(AActivity activity, out PlayerView playerView)
+	{
+		playerView = MediaElementOptions.DefaultAndroidViewType is AndroidViewType.TextureView ? InflateTextureViewPlayerView(activity) : new PlayerView(activity);
+		playerView.Player = new ExoPlayerBuilder(activity).Build();
+
+		return new MauiMediaElement(activity, playerView);
+	}
+
+	protected static MauiMediaElement GetMauiMediaElement(MediaElement mediaElement) =>
+		(MauiMediaElement)(mediaElement.Handler?.PlatformView ?? throw new InvalidOperationException("The MediaElement has no handler."));
+
+	// MauiMediaElement (CoordinatorLayout) > RelativeLayout > PlayerView
+	protected static PlayerView GetPlayerView(MauiMediaElement platformView) =>
+		(PlayerView)((AViewGroup)platformView.GetChildAt(0)!).GetChildAt(0)!;
+
+	protected static PlayerView GetPlayerView(MediaElement mediaElement) => GetPlayerView(GetMauiMediaElement(mediaElement));
+
+	protected static IExoPlayer GetPlayer(MediaElement mediaElement) => (IExoPlayer)GetPlayerView(mediaElement).Player!;
 
 	// The manager logs artwork that it cannot load as a warning, which is how the failure branch becomes observable
 	protected void SetupProbeBuilder(CapturingLoggerFactory loggerFactory) =>
@@ -130,69 +182,17 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		isTheNotificationRateSettled = true;
 	}
 
-	/// <summary>Creates the element on the UI thread, which its properties belong to.</summary>
-	protected static Task<MediaElement> CreateMediaElementAsync(Action<MediaElement>? configure = null) =>
-		CreateMediaElementAsync(() => new MediaElement { WidthRequest = 200, HeightRequest = 100 }, configure);
-
-	/// <summary>For options that are init-only (AndroidViewType), which can only be set while the element is created.</summary>
-	protected static Task<MediaElement> CreateMediaElementAsync(Func<MediaElement> create, Action<MediaElement>? configure = null) =>
-		InvokeOnMainThreadAsync(() =>
-		{
-			var mediaElement = create();
-			configure?.Invoke(mediaElement);
-			return mediaElement;
-		});
-
-	protected static Task DisconnectAsync(MediaElement mediaElement) =>
-		InvokeOnMainThreadAsync(() => mediaElement.Handler?.DisconnectHandler());
-
 	/// <summary>
 	/// For an element that is used without HostAsync/WithHandlerAsync: its handler is disconnected and the element is disposed when the
 	/// test ends, also when the test fails.
 	/// </summary>
 	protected void DisposeWhenTheTestEnds(MediaElement mediaElement) => hostedElements.Add(mediaElement);
 
-	protected static void SetCurrentState(MediaElement mediaElement, MediaElementState state) =>
-		((IMediaElement)mediaElement).CurrentStateChanged(state);
-
-	protected static void SkipWhereTheVideoDecoderIsUnreliable() => MediaElementSupport.SkipWhereTheVideoDecoderIsUnreliable();
-
-	/// <summary>
-	/// For tests of the platform view without a handler: it shows the video in the view type that the handler uses by default on this Android version.
-	/// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
-	/// </summary>
-	protected static MauiMediaElement CreateMauiMediaElementWithAPlayer(AActivity activity, out PlayerView playerView)
-	{
-		playerView = MediaElementOptions.DefaultAndroidViewType is AndroidViewType.TextureView ? InflateTextureViewPlayerView(activity) : new PlayerView(activity);
-		playerView.Player = new ExoPlayerBuilder(activity).Build();
-
-		return new MauiMediaElement(activity, playerView);
-	}
-
 	static PlayerView InflateTextureViewPlayerView(AActivity activity)
 	{
 		var layoutId = activity.Resources?.GetIdentifier("textureview", "layout", activity.PackageName) ?? throw new InvalidOperationException("The activity has no resources.");
 		return Assert.IsType<PlayerView>(activity.LayoutInflater.Inflate(layoutId, null));
 	}
-
-	protected static MauiMediaElement GetMauiMediaElement(MediaElement mediaElement) =>
-		(MauiMediaElement)(mediaElement.Handler?.PlatformView ?? throw new InvalidOperationException("The MediaElement has no handler."));
-
-	// MauiMediaElement (CoordinatorLayout) > RelativeLayout > PlayerView
-	protected static PlayerView GetPlayerView(MauiMediaElement platformView) =>
-		(PlayerView)((AViewGroup)platformView.GetChildAt(0)!).GetChildAt(0)!;
-
-	protected static PlayerView GetPlayerView(MediaElement mediaElement) => GetPlayerView(GetMauiMediaElement(mediaElement));
-
-	protected static IExoPlayer GetPlayer(MediaElement mediaElement) => (IExoPlayer)GetPlayerView(mediaElement).Player!;
-
-	/// <summary>The class name that the manifest gives the service ([Service(Name = ...)] on MediaControlsService).</summary>
-	protected const string mediaControlsServiceName = "communityToolkit.maui.media.services";
-
-	/// <summary>The id that MediaControlsService gives its notification (foreground service and media notification share it).</summary>
-	protected const int serviceNotificationId = 1;
-
-	const string mediaStyleTemplate = "android.app.Notification$MediaStyle";
 
 	protected static ActivityManager.RunningServiceInfo? FindMediaControlsService()
 	{
@@ -221,9 +221,6 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 	protected static Task WaitForMediaControlsServiceToStopAsync(int timeout = waitTimeout) =>
 		WaitUntilAsync(() => FindMediaControlsService() is null && GetActiveNotifications().Length == 0, "MediaControlsService was never stopped (or its notification stayed).", timeout);
 
-	private protected static BoundServiceConnection? GetServiceConnection(MediaManager manager) =>
-		(BoundServiceConnection?)typeof(MediaManager).GetField("connection", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
-
 	protected static MediaSession? GetMediaSession(MediaManager manager) =>
 		(MediaSession?)typeof(MediaManager).GetField("session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
 
@@ -245,6 +242,9 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		temporaryFiles.Add(path);
 		return path;
 	}
+
+	private protected static BoundServiceConnection? GetServiceConnection(MediaManager manager) =>
+		(BoundServiceConnection?)typeof(MediaManager).GetField("connection", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager);
 
 	protected const string unableToLoadArtwork = "Unable to load the metadata artwork";
 
@@ -315,8 +315,6 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		var notification = statusBarNotification?.Notification;
 		return FormattableString.Invariant($"title: '{GetNotificationExtra(notification, Notification.ExtraTitle)}', text: '{GetNotificationExtra(notification, Notification.ExtraText)}', IsMediaStyle: {IsMediaStyle(notification)}, Flags: {notification?.Flags}, PostTime: {statusBarNotification?.PostTime}");
 	}
-
-	static string? GetNotificationExtra(Notification? notification, string key) => notification?.Extras?.GetCharSequence(key)?.ToString();
 
 	// IsPlaying, because media that ends reports its end position even when the position never followed the playback. The media has to loop, so that
 	// a stalled UI thread cannot let the short tone end before the wait is met.
@@ -403,9 +401,6 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 		}
 	}
 
-	static void AssertNoMediaFailure(MediaElementRecorder recorder) =>
-		Assert.True(recorder.FailureMessages.Count == 0, $"The media failed to load: {string.Join(" | ", recorder.FailureMessages)}");
-
 	// Handlers are disconnected before the base class disposes the MauiApp, so a test that failed half way never leaves a player or
 	// the foreground service running for the next test.
 	protected override async ValueTask DisposeAsyncCore()
@@ -464,6 +459,11 @@ public abstract class MediaElementAndroidTestBase : MediaElementHandlerTestBase
 			}
 		}
 	}
+
+	static string? GetNotificationExtra(Notification? notification, string key) => notification?.Extras?.GetCharSequence(key)?.ToString();
+
+	static void AssertNoMediaFailure(MediaElementRecorder recorder) =>
+		Assert.True(recorder.FailureMessages.Count == 0, $"The media failed to load: {string.Join(" | ", recorder.FailureMessages)}");
 }
 
 public sealed class MediaElementRecorder : IDisposable

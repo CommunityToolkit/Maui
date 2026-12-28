@@ -40,10 +40,6 @@ public abstract partial class AlertsTestBase
 		}
 	}
 
-	static Android.Views.Accessibility.AccessibilityManager GetAccessibilityManager() =>
-		Android.App.Application.Context.GetSystemService(Android.Content.Context.AccessibilityService) as Android.Views.Accessibility.AccessibilityManager
-			?? throw new InvalidOperationException("The app has no AccessibilityManager.");
-
 	protected TestAlertsApplication InstallTestApplication(Page? mainPage, bool createWindow = true, bool installHandler = true)
 	{
 		previousApplication ??= Application.Current;
@@ -64,6 +60,10 @@ public abstract partial class AlertsTestBase
 
 	// Application.Current can also be set to null (or to the runner's application) by a test.
 	protected void RememberApplicationToRestore() => previousApplication ??= Application.Current;
+
+	static Android.Views.Accessibility.AccessibilityManager GetAccessibilityManager() =>
+		Android.App.Application.Context.GetSystemService(Android.Content.Context.AccessibilityService) as Android.Views.Accessibility.AccessibilityManager
+			?? throw new InvalidOperationException("The app has no AccessibilityManager.");
 
 	// An alert that cannot be taken away (a test disposed its Java peer while it was shown, so neither Dismiss nor Cancel reaches it any
 	// more) would leak into the next test: a stray Snackbar.Dismissed event, or a toast that the system displays before the next test's toast.

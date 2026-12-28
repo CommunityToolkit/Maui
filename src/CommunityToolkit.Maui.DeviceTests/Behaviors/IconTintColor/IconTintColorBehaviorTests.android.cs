@@ -22,64 +22,6 @@ public partial class IconTintColorBehaviorTests
 
 	static bool CanAssertPlatformViewIsCollected => false;
 
-	// A new image source gives a new drawable.
-	static object? GetNativeImageIdentity(PlatformView platformView) => platformView switch
-	{
-		AImageView imageView => imageView.Drawable,
-		MaterialButton button => button.Icon,
-		_ => null
-	};
-
-	static bool HasNativeImage(PlatformView platformView) => platformView switch
-	{
-		AImageView imageView => imageView.Drawable is not null,
-		MaterialButton button => button.Icon is not null,
-		_ => false
-	};
-
-	// The binding does not expose the color of a PorterDuffColorFilter, so the shared tests verify the color of an ImageView through the
-	// rendered pixels.
-	static bool IsNativeTinted(PlatformView platformView, Color color) => platformView switch
-	{
-		AImageView imageView => imageView.ColorFilter is PorterDuffColorFilter,
-		MaterialButton button => button.IconTint is Android.Content.Res.ColorStateList tint
-			&& tint.DefaultColor == color.ToPlatform().ToArgb()
-			&& button.IconTintMode is Android.Graphics.PorterDuff.Mode mode
-			&& mode.Equals(PorterDuff.Mode.SrcIn),
-		_ => false
-	};
-
-	// A MaterialButton always has an IconTint from MAUI (transparent, PorterDuff.Mode.Add), so "untinted" means: none of the colors
-	// these tests tint with.
-	static bool IsNativeUntinted(PlatformView platformView) => platformView switch
-	{
-		AImageView imageView => imageView.ColorFilter is null,
-		MaterialButton button => button.IconTint is null || (!IsNativeTinted(platformView, Colors.Blue) && !IsNativeTinted(platformView, Colors.Green)),
-		_ => false
-	};
-
-	static void ResetNativeTint(PlatformView platformView)
-	{
-		switch (platformView)
-		{
-			case AImageView imageView:
-				imageView.ClearColorFilter();
-				break;
-			case MaterialButton button:
-				button.IconTint = null;
-				break;
-			default:
-				throw new InvalidOperationException($"{platformView.GetType()} cannot be reset.");
-		}
-	}
-
-	static string DescribeNativeTint(PlatformView platformView) => platformView switch
-	{
-		AImageView imageView => $"{imageView.GetType().Name}: drawable {(imageView.Drawable is null ? "none" : imageView.Drawable.GetType().Name)}, colorFilter {(imageView.ColorFilter is null ? "none" : imageView.ColorFilter.GetType().Name)}",
-		MaterialButton button => $"{button.GetType().Name}: icon {(button.Icon is null ? "none" : button.Icon.GetType().Name)}, iconTint {(button.IconTint is null ? "none" : button.IconTint.DefaultColor.ToString("X8"))}, iconTintMode {button.IconTintMode}",
-		var other => other.GetType().Name
-	};
-
 	[Theory]
 	[InlineData(IconKind.Image)]
 	[InlineData(IconKind.ImageButton)]
@@ -556,30 +498,6 @@ public partial class IconTintColorBehaviorTests
 		});
 	}
 
-	// The middle of the view is inside the disc and its top left corner outside it; both pixels are non-premultiplied ARGB.
-	static (int Center, int Corner) DrawCenterAndCorner(PlatformView platformView)
-	{
-		if (platformView.Width <= 0 || platformView.Height <= 0)
-		{
-			return (0, 0);
-		}
-
-		using var bitmap = Android.Graphics.Bitmap.CreateBitmap(platformView.Width, platformView.Height, Android.Graphics.Bitmap.Config.Argb8888!)!;
-		using (var canvas = new Android.Graphics.Canvas(bitmap))
-		{
-			platformView.Draw(canvas);
-		}
-
-		return (bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2), bitmap.GetPixel(0, 0));
-	}
-
-	// Blending a half-transparent color goes through premultiplied values, which can be one or two steps off per channel.
-	static bool IsCloseTo(int pixel, Android.Graphics.Color expected) =>
-		Math.Abs(Android.Graphics.Color.GetAlphaComponent(pixel) - expected.A) <= 3
-		&& Math.Abs(Android.Graphics.Color.GetRedComponent(pixel) - expected.R) <= 3
-		&& Math.Abs(Android.Graphics.Color.GetGreenComponent(pixel) - expected.G) <= 3
-		&& Math.Abs(Android.Graphics.Color.GetBlueComponent(pixel) - expected.B) <= 3;
-
 	// A detached behavior that is still referenced (a shared instance, a StaticResource, a view model) must not keep its platform view, and
 	// with it the Activity, alive. The behavior's field is read directly: when a Java peer is collected is up to the Java garbage collector,
 	// so waiting for the platform view to be collected proves nothing here.
@@ -607,6 +525,88 @@ public partial class IconTintColorBehaviorTests
 			Assert.Null(nativeViewField.GetValue(behavior));
 		});
 	}
+
+	// A new image source gives a new drawable.
+	static object? GetNativeImageIdentity(PlatformView platformView) => platformView switch
+	{
+		AImageView imageView => imageView.Drawable,
+		MaterialButton button => button.Icon,
+		_ => null
+	};
+
+	static bool HasNativeImage(PlatformView platformView) => platformView switch
+	{
+		AImageView imageView => imageView.Drawable is not null,
+		MaterialButton button => button.Icon is not null,
+		_ => false
+	};
+
+	// The binding does not expose the color of a PorterDuffColorFilter, so the shared tests verify the color of an ImageView through the
+	// rendered pixels.
+	static bool IsNativeTinted(PlatformView platformView, Color color) => platformView switch
+	{
+		AImageView imageView => imageView.ColorFilter is PorterDuffColorFilter,
+		MaterialButton button => button.IconTint is Android.Content.Res.ColorStateList tint
+			&& tint.DefaultColor == color.ToPlatform().ToArgb()
+			&& button.IconTintMode is Android.Graphics.PorterDuff.Mode mode
+			&& mode.Equals(PorterDuff.Mode.SrcIn),
+		_ => false
+	};
+
+	// A MaterialButton always has an IconTint from MAUI (transparent, PorterDuff.Mode.Add), so "untinted" means: none of the colors
+	// these tests tint with.
+	static bool IsNativeUntinted(PlatformView platformView) => platformView switch
+	{
+		AImageView imageView => imageView.ColorFilter is null,
+		MaterialButton button => button.IconTint is null || (!IsNativeTinted(platformView, Colors.Blue) && !IsNativeTinted(platformView, Colors.Green)),
+		_ => false
+	};
+
+	static void ResetNativeTint(PlatformView platformView)
+	{
+		switch (platformView)
+		{
+			case AImageView imageView:
+				imageView.ClearColorFilter();
+				break;
+			case MaterialButton button:
+				button.IconTint = null;
+				break;
+			default:
+				throw new InvalidOperationException($"{platformView.GetType()} cannot be reset.");
+		}
+	}
+
+	static string DescribeNativeTint(PlatformView platformView) => platformView switch
+	{
+		AImageView imageView => $"{imageView.GetType().Name}: drawable {(imageView.Drawable is null ? "none" : imageView.Drawable.GetType().Name)}, colorFilter {(imageView.ColorFilter is null ? "none" : imageView.ColorFilter.GetType().Name)}",
+		MaterialButton button => $"{button.GetType().Name}: icon {(button.Icon is null ? "none" : button.Icon.GetType().Name)}, iconTint {(button.IconTint is null ? "none" : button.IconTint.DefaultColor.ToString("X8"))}, iconTintMode {button.IconTintMode}",
+		var other => other.GetType().Name
+	};
+
+	// The middle of the view is inside the disc and its top left corner outside it; both pixels are non-premultiplied ARGB.
+	static (int Center, int Corner) DrawCenterAndCorner(PlatformView platformView)
+	{
+		if (platformView.Width <= 0 || platformView.Height <= 0)
+		{
+			return (0, 0);
+		}
+
+		using var bitmap = Android.Graphics.Bitmap.CreateBitmap(platformView.Width, platformView.Height, Android.Graphics.Bitmap.Config.Argb8888!)!;
+		using (var canvas = new Android.Graphics.Canvas(bitmap))
+		{
+			platformView.Draw(canvas);
+		}
+
+		return (bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2), bitmap.GetPixel(0, 0));
+	}
+
+	// Blending a half-transparent color goes through premultiplied values, which can be one or two steps off per channel.
+	static bool IsCloseTo(int pixel, Android.Graphics.Color expected) =>
+		Math.Abs(Android.Graphics.Color.GetAlphaComponent(pixel) - expected.A) <= 3
+		&& Math.Abs(Android.Graphics.Color.GetRedComponent(pixel) - expected.R) <= 3
+		&& Math.Abs(Android.Graphics.Color.GetGreenComponent(pixel) - expected.G) <= 3
+		&& Math.Abs(Android.Graphics.Color.GetBlueComponent(pixel) - expected.B) <= 3;
 
 	static void InvokeElementPropertyChanged(IconTintColorBehavior behavior, object? sender, string propertyName)
 	{

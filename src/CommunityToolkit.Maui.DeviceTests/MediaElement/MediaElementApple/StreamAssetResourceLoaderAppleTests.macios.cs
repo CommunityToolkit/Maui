@@ -10,10 +10,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class StreamAssetResourceLoaderAppleTests : AppleMediaElementTestBase
 {
-	static byte[] Bytes(int count) => [.. Enumerable.Range(0, count).Select(static value => (byte)value)];
-
-	static AVAssetResourceLoader CreateResourceLoader() => new AVUrlAsset(new NSUrl("stream://test")).ResourceLoader;
-
 	[Fact]
 	public void ConstructorThrowsForANullStream()
 	{
@@ -345,4 +341,8 @@ public class StreamAssetResourceLoaderAppleTests : AppleMediaElementTestBase
 		Assert.True(stream.CanRead);
 		loader.Dispose();
 	}
+
+	static byte[] Bytes(int count) => [.. Enumerable.Range(0, count).Select(static value => (byte)value)];
+
+	static AVAssetResourceLoader CreateResourceLoader() => new AVUrlAsset(new NSUrl("stream://test")).ResourceLoader;
 }

@@ -9,9 +9,9 @@ namespace CommunityToolkit.Maui.Core;
 
 sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, MediaFrameReader reader, CameraFrameFormat format) : IDisposable
 {
+	const uint fullNominalRange = 1;
 	// MF_MT_VIDEO_NOMINAL_RANGE: 1 is 0-255, 2 is 16-235
 	static readonly Guid nominalRangeKey = new("C21B8EE5-B956-4071-8DAF-325EDF5CAB11");
-	const uint fullNominalRange = 1;
 
 	// IMemoryBufferByteAccess is a native IUnknown interface on the bitmap memory reference.
 	static readonly Guid memoryBufferByteAccess = new("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D");
@@ -24,6 +24,8 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 	int stopped;
 	FrameReceiver? receiveFrame;
 	Func<bool>? hasStopped;
+
+	internal delegate void FrameReceiver(CameraFrame frame);
 
 	public static async Task<FrameAnalysisAdapter> StartAsync(MediaCapture capture, MediaFrameSource source, FrameAnalysisCameraScenario processor, CameraScenarioFailureReporter failureReporter, CancellationToken token)
 	{
@@ -83,13 +85,6 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		}
 	}
 
-	static void ReportUnreleasedReader(Exception exception) => Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
-
-	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> creationTask)
-	{
-		using var reader = await creationTask.ConfigureAwait(false);
-	}
-
 	public void Dispose()
 	{
 		if (TryStopFrameDelivery())
@@ -97,79 +92,6 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 			reader.Dispose();
 		}
 	}
-
-	async Task DisposeAfterStartupAsync(Task<MediaFrameReaderStartStatus> startTask)
-	{
-		if (TryStopFrameDelivery())
-		{
-			using (reader)
-			{
-				await startTask.ConfigureAwait(false);
-			}
-		}
-	}
-
-	bool TryStopFrameDelivery()
-	{
-		if (Interlocked.Exchange(ref stopped, 1) != 0)
-		{
-			return false;
-		}
-
-		reader.FrameArrived -= OnFrameArrived;
-		return true;
-	}
-
-	void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
-	{
-		var receivedTimestamp = Stopwatch.GetTimestamp();
-		if (Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref processing, 1) != 0)
-		{
-			return;
-		}
-
-		try
-		{
-			using var frame = sender.TryAcquireLatestFrame();
-			using var receivedBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
-			if (frame is null || receivedBitmap is null)
-			{
-				return;
-			}
-
-			var frameTimestamp = GetFrameTimestamp(frame.SystemRelativeTime, receivedTimestamp);
-
-			// A recording switches the shared source to its largest format, and a reader created without an output subtype passes that format through.
-			using var convertedBitmap = ConvertToBgra8IfUnreadable(receivedBitmap, format);
-			var bitmap = convertedBitmap ?? receivedBitmap;
-
-			var pixelFormat = bitmap.BitmapPixelFormat;
-			var sourceFormat = GetSourceFormat(pixelFormat, format);
-			if (sourceFormat is CameraFrameFormat.Unknown)
-			{
-				ReportFrameFailure(new CameraException($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis."));
-				return;
-			}
-
-			// Only NV12 can be video range, so BGRA frames skip the per-frame WinRT property reads
-			var isVideoRange = pixelFormat is BitmapPixelFormat.Nv12 && IsVideoRangeLuma(pixelFormat, GetNominalRange(frame));
-			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, isVideoRange, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
-		}
-		catch (Exception exception)
-		{
-			ReportFrameFailure(exception);
-		}
-		finally
-		{
-			Volatile.Write(ref processing, 0);
-		}
-	}
-
-	void ReceiveFrame(CameraFrame frame) => processor.ProcessFrame(frame, failureReporter);
-
-	bool HasStopped() => Volatile.Read(ref stopped) != 0;
-
-	internal delegate void FrameReceiver(CameraFrame frame);
 
 	internal static unsafe bool TryDeliverFrame(SoftwareBitmap bitmap, CameraFrameFormat sourceFormat, CameraFrameFormat analysisFormat, TimeSpan timestamp, bool isVideoRange, ref byte[] grayscale, FrameReceiver receiveFrame, Func<bool> hasStopped)
 	{
@@ -248,12 +170,6 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 	internal static bool IsVideoRangeLuma(BitmapPixelFormat pixelFormat, uint? nominalRange) =>
 		pixelFormat is BitmapPixelFormat.Nv12 && nominalRange is not fullNominalRange;
 
-	static uint? GetNominalRange(MediaFrameReference frame)
-	{
-		var properties = frame.VideoMediaFrame?.VideoFormat?.MediaFrameFormat?.Properties;
-		return properties is not null && properties.TryGetValue(nominalRangeKey, out var value) && value is uint range ? range : null;
-	}
-
 	internal static CameraFrameFormat GetSourceFormat(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat) => pixelFormat switch
 	{
 		BitmapPixelFormat.Bgra8 => CameraFrameFormat.Bgra8888,
@@ -261,12 +177,96 @@ sealed partial class FrameAnalysisAdapter(FrameAnalysisCameraScenario processor,
 		_ => CameraFrameFormat.Unknown
 	};
 
+	static void ReportUnreleasedReader(Exception exception) => Trace.TraceWarning($"Unable to release a canceled camera frame reader: {exception}");
+
+	static async Task DisposeLateReaderAsync(Task<MediaFrameReader> creationTask)
+	{
+		using var reader = await creationTask.ConfigureAwait(false);
+	}
+
+	static uint? GetNominalRange(MediaFrameReference frame)
+	{
+		var properties = frame.VideoMediaFrame?.VideoFormat?.MediaFrameFormat?.Properties;
+		return properties is not null && properties.TryGetValue(nominalRangeKey, out var value) && value is uint range ? range : null;
+	}
+
 	static bool IsReadable(BitmapPixelFormat pixelFormat, CameraFrameFormat analysisFormat) => pixelFormat switch
 	{
 		BitmapPixelFormat.Bgra8 => true,
 		BitmapPixelFormat.Nv12 or BitmapPixelFormat.Gray8 => analysisFormat is CameraFrameFormat.Gray8,
 		_ => false
 	};
+
+	async Task DisposeAfterStartupAsync(Task<MediaFrameReaderStartStatus> startTask)
+	{
+		if (TryStopFrameDelivery())
+		{
+			using (reader)
+			{
+				await startTask.ConfigureAwait(false);
+			}
+		}
+	}
+
+	bool TryStopFrameDelivery()
+	{
+		if (Interlocked.Exchange(ref stopped, 1) != 0)
+		{
+			return false;
+		}
+
+		reader.FrameArrived -= OnFrameArrived;
+		return true;
+	}
+
+	void OnFrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
+	{
+		var receivedTimestamp = Stopwatch.GetTimestamp();
+		if (Volatile.Read(ref stopped) != 0 || Interlocked.Exchange(ref processing, 1) != 0)
+		{
+			return;
+		}
+
+		try
+		{
+			using var frame = sender.TryAcquireLatestFrame();
+			using var receivedBitmap = frame?.VideoMediaFrame?.SoftwareBitmap;
+			if (frame is null || receivedBitmap is null)
+			{
+				return;
+			}
+
+			var frameTimestamp = GetFrameTimestamp(frame.SystemRelativeTime, receivedTimestamp);
+
+			// A recording switches the shared source to its largest format, and a reader created without an output subtype passes that format through.
+			using var convertedBitmap = ConvertToBgra8IfUnreadable(receivedBitmap, format);
+			var bitmap = convertedBitmap ?? receivedBitmap;
+
+			var pixelFormat = bitmap.BitmapPixelFormat;
+			var sourceFormat = GetSourceFormat(pixelFormat, format);
+			if (sourceFormat is CameraFrameFormat.Unknown)
+			{
+				ReportFrameFailure(new CameraException($"Camera delivered {pixelFormat}, which cannot be used for {format} analysis."));
+				return;
+			}
+
+			// Only NV12 can be video range, so BGRA frames skip the per-frame WinRT property reads
+			var isVideoRange = pixelFormat is BitmapPixelFormat.Nv12 && IsVideoRangeLuma(pixelFormat, GetNominalRange(frame));
+			TryDeliverFrame(bitmap, sourceFormat, format, frameTimestamp, isVideoRange, ref grayscale, receiveFrame ??= ReceiveFrame, hasStopped ??= HasStopped);
+		}
+		catch (Exception exception)
+		{
+			ReportFrameFailure(exception);
+		}
+		finally
+		{
+			Volatile.Write(ref processing, 0);
+		}
+	}
+
+	void ReceiveFrame(CameraFrame frame) => processor.ProcessFrame(frame, failureReporter);
+
+	bool HasStopped() => Volatile.Read(ref stopped) != 0;
 
 	// A frame that was still being read when the session ended must not reach ErrorOccurred
 	void ReportFrameFailure(Exception exception)

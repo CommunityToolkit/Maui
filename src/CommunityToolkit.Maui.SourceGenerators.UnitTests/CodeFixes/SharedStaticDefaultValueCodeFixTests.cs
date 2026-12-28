@@ -13,15 +13,6 @@ public class SharedStaticDefaultValueCodeFixTests
 	const string creatorArgument = "DefaultValueCreatorMethodName = nameof(CreateViews)";
 	const string creatorAttribute = $"[BindableProperty({creatorArgument})]";
 
-	static string CreateCreatorHost(string members, string propertyType = "IList<View>", string otherTypes = "") =>
-		$"{header}public partial class Host : View\n{{\n\t{creatorAttribute}\n\tpublic partial {propertyType} Views {{ get; set; }}\n\n{members}\n}}\n{otherTypes}";
-
-	static string CreateAttachedHost(string members, string propertyType = "IList<View>", string otherTypes = "") =>
-		$"{header}[AttachedBindableProperty<{propertyType}>(\"Views\", DefaultValueCreatorMethodName = nameof(CreateViews))]\npublic static partial class Host\n{{\n{members}\n}}\n{otherTypes}";
-
-	static string CreateInitializerHost(string members, string initializer, string propertyType = "IList<View>") =>
-		$"{header}public partial class Host : View\n{{\n{members}\n\t[BindableProperty]\n\tpublic partial {propertyType} Views {{ get; set; }} = {initializer};\n}}\n";
-
 	public static TheoryData<string, string, string> ReturnCopyRows => new()
 	{
 		{
@@ -96,14 +87,6 @@ public class SharedStaticDefaultValueCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(ReturnCopyRows))]
-	public Task ReturnCopy_WrapsTheStaticCollectionInASpread(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<SharedStaticDefaultValueCodeFixProvider>(cultureName, MarkCreatorArguments(source), fixedSource, returnCopyKey, title);
-
-	// The diagnostic sits on the creator argument of the attribute; the expression to copy is its additional location, which the harness cannot mark.
-	static string MarkCreatorArguments(string source) => source.Replace(creatorArgument, "{|MCTSG043:" + creatorArgument + "|}", StringComparison.Ordinal);
-
 	// Each row is a shape where [.. Shared] would not compile, would throw, would build another collection type or would lose the set's comparer, so no fix is offered.
 	public static TheoryData<string> NoFixRows => new()
 	{
@@ -127,6 +110,30 @@ public class SharedStaticDefaultValueCodeFixTests
 		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet = System.Linq.Enumerable.ToHashSet(new[] { \"a\" }, System.StringComparer.OrdinalIgnoreCase);\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
 		CreateInitializerHost("\tstatic readonly HashSet<string> SharedSet;\n\n\tstatic Host()\n\t{\n\t\tSharedSet = new(System.StringComparer.OrdinalIgnoreCase);\n\t}\n", "{|MCTSG043:SharedSet|}", "HashSet<string>"),
 	};
+
+	public static TheoryData<string, string, string> IdeReturnCopyRows => new()
+	{
+		{
+			CreateCreatorHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
+			CreateCreatorHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => [.. SharedViews];"),
+			"Return a copy of 'SharedViews'"
+		},
+		{
+			CreateAttachedHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
+			CreateAttachedHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => [.. SharedViews];"),
+			"Return a copy of 'SharedViews'"
+		},
+		{
+			CreateInitializerHost(sharedList, "SharedViews"),
+			CreateInitializerHost(sharedList, "[.. SharedViews]"),
+			"Return a copy of 'SharedViews'"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(ReturnCopyRows))]
+	public Task ReturnCopy_WrapsTheStaticCollectionInASpread(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<SharedStaticDefaultValueCodeFixProvider>(cultureName, MarkCreatorArguments(source), fixedSource, returnCopyKey, title);
 
 	[Theory]
 	[CultureMemberData(nameof(NoFixRows))]
@@ -159,25 +166,6 @@ public class SharedStaticDefaultValueCodeFixTests
 		return VerifyFixAsync<SharedStaticDefaultValueCodeFixProvider>(cultureName, source, fixedSource, returnCopyKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource), ("Defaults.cs", defaults, defaults)]);
 	}
 
-	public static TheoryData<string, string, string> IdeReturnCopyRows => new()
-	{
-		{
-			CreateCreatorHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
-			CreateCreatorHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => [.. SharedViews];"),
-			"Return a copy of 'SharedViews'"
-		},
-		{
-			CreateAttachedHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => SharedViews;"),
-			CreateAttachedHost(sharedList + "\tstatic IList<View> CreateViews(BindableObject bindable) => [.. SharedViews];"),
-			"Return a copy of 'SharedViews'"
-		},
-		{
-			CreateInitializerHost(sharedList, "SharedViews"),
-			CreateInitializerHost(sharedList, "[.. SharedViews]"),
-			"Return a copy of 'SharedViews'"
-		},
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(IdeReturnCopyRows))]
 	public Task ReturnCopy_InAnIdeCompilationWithGeneratorOutput_OffersTheFixAndTheFixedCodeBuilds(string cultureName, string source, string fixedSource, string expectedTitle) =>
@@ -193,4 +181,16 @@ public class SharedStaticDefaultValueCodeFixTests
 			CreateCreatorHost("\tstatic readonly Style SharedStyle = new(typeof(Label));\n\tstatic Style CreateViews(BindableObject bindable) => SharedStyle;", "Style"),
 			"MCTSG043",
 			returnCopyKey);
+
+	static string CreateCreatorHost(string members, string propertyType = "IList<View>", string otherTypes = "") =>
+		$"{header}public partial class Host : View\n{{\n\t{creatorAttribute}\n\tpublic partial {propertyType} Views {{ get; set; }}\n\n{members}\n}}\n{otherTypes}";
+
+	static string CreateAttachedHost(string members, string propertyType = "IList<View>", string otherTypes = "") =>
+		$"{header}[AttachedBindableProperty<{propertyType}>(\"Views\", DefaultValueCreatorMethodName = nameof(CreateViews))]\npublic static partial class Host\n{{\n{members}\n}}\n{otherTypes}";
+
+	static string CreateInitializerHost(string members, string initializer, string propertyType = "IList<View>") =>
+		$"{header}public partial class Host : View\n{{\n{members}\n\t[BindableProperty]\n\tpublic partial {propertyType} Views {{ get; set; }} = {initializer};\n}}\n";
+
+	// The diagnostic sits on the creator argument of the attribute; the expression to copy is its additional location, which the harness cannot mark.
+	static string MarkCreatorArguments(string source) => source.Replace(creatorArgument, "{|MCTSG043:" + creatorArgument + "|}", StringComparison.Ordinal);
 }

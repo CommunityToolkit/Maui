@@ -15,8 +15,6 @@ public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningV
 		Camera.Scenario = new SharedBarcodeScanningScenario { Command = viewModel.CodeDetectedCommand, FrameInfoCommand = viewModel.ShowFrameInfoCommand };
 	}
 
-	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
-
 	/// <inheritdoc/>
 	protected override async void OnAppearing()
 	{
@@ -42,4 +40,6 @@ public partial class SharedBarcodeScanningPage : BasePage<SharedBarcodeScanningV
 			System.Diagnostics.Trace.TraceError($"Unable to initialize barcode scanning: {exception}");
 		}
 	}
+
+	void OnCameraErrorOccurred(object? sender, ErrorOccurredEventArgs e) => BindingContext.ShowError(e.Exception);
 }

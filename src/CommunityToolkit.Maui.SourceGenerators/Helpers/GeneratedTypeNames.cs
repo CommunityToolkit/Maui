@@ -15,23 +15,6 @@ static class GeneratedTypeNames
 	public static bool CanOtherCodeAddMembers(INamedTypeSymbol type, CancellationToken cancellationToken) =>
 		!type.DeclaringSyntaxReferences.IsEmpty && !HasNonPartialDeclarationOutward(type, cancellationToken);
 
-	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
-	static bool HasNonPartialDeclarationOutward(INamedTypeSymbol type, CancellationToken cancellationToken)
-	{
-		for (var current = type; current is not null; current = current.ContainingType)
-		{
-			foreach (var reference in current.DeclaringSyntaxReferences)
-			{
-				if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
 	public static string GetNameWithTypeParameters(INamedTypeSymbol type) =>
 		type.TypeParameters.IsEmpty ? type.Name : $"{type.Name}<{string.Join(", ", type.TypeParameters.Select(static typeParameter => typeParameter.Name))}>";
 
@@ -122,9 +105,6 @@ static class GeneratedTypeNames
 			StringComparer.Ordinal);
 	}
 
-	static string GetSanitizedHintName(string typeIdentity) =>
-		new(typeIdentity.Select(static character => SyntaxFacts.IsIdentifierPartCharacter(character) || character is '.' or '+' or '-' ? character : '_').ToArray());
-
 	// FNV-1a, because string.GetHashCode is randomized per process and generated names must not change between builds.
 	public static string GetStableHash(string value)
 	{
@@ -146,4 +126,24 @@ static class GeneratedTypeNames
 		TypeKind.Interface => "interface",
 		_ => type.IsRecord ? "record" : "class",
 	};
+
+	// A containing type that is not partial gets a second, partial declaration from the generated file, which is CS0260 on the user's own type.
+	static bool HasNonPartialDeclarationOutward(INamedTypeSymbol type, CancellationToken cancellationToken)
+	{
+		for (var current = type; current is not null; current = current.ContainingType)
+		{
+			foreach (var reference in current.DeclaringSyntaxReferences)
+			{
+				if (reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration && !declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static string GetSanitizedHintName(string typeIdentity) =>
+		new(typeIdentity.Select(static character => SyntaxFacts.IsIdentifierPartCharacter(character) || character is '.' or '+' or '-' ? character : '_').ToArray());
 }

@@ -7,21 +7,6 @@ using AndroidApplication = Android.App.Application;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// Disabled in the manifest, so that by default no receiver is registered for the badge action, as on a launcher without badge support.
-// A test enables it because DefaultBadgeProvider only broadcasts when the package manager lists a receiver. It does nothing itself, because
-// Android 8 and later do not deliver an implicit broadcast to a manifest receiver: FilesBadgeBroadcastCapture observes the broadcast instead.
-[BroadcastReceiver(Name = FilesBadgeReceiver.JavaName, Enabled = false, Exported = false)]
-[IntentFilter([FilesBadgeReceiver.BadgeCountAction])]
-public sealed class FilesBadgeReceiver : BroadcastReceiver
-{
-	public const string JavaName = "com.communitytoolkit.maui.devicetests.files.FilesBadgeReceiver";
-	public const string BadgeCountAction = "android.intent.action.BADGE_COUNT_UPDATE";
-
-	public override void OnReceive(Context? context, Intent? intent)
-	{
-	}
-}
-
 public static class FilesBadgeComponents
 {
 	public static IDisposable EnableBadgeReceiver() => new ComponentStateScope(new ComponentName(AndroidApplication.Context, FilesBadgeReceiver.JavaName), ComponentEnabledState.Enabled);
@@ -52,6 +37,21 @@ public static class FilesBadgeComponents
 		// Resets to the manifest's state (Default), not the state from before the scope, which a run killed halfway may have left changed.
 		public void Dispose() =>
 			AndroidApplication.Context.PackageManager?.SetComponentEnabledSetting(component, ComponentEnabledState.Default, ComponentEnableOption.DontKillApp);
+	}
+}
+
+// Disabled in the manifest, so that by default no receiver is registered for the badge action, as on a launcher without badge support.
+// A test enables it because DefaultBadgeProvider only broadcasts when the package manager lists a receiver. It does nothing itself, because
+// Android 8 and later do not deliver an implicit broadcast to a manifest receiver: FilesBadgeBroadcastCapture observes the broadcast instead.
+[BroadcastReceiver(Name = FilesBadgeReceiver.JavaName, Enabled = false, Exported = false)]
+[IntentFilter([FilesBadgeReceiver.BadgeCountAction])]
+public sealed class FilesBadgeReceiver : BroadcastReceiver
+{
+	public const string JavaName = "com.communitytoolkit.maui.devicetests.files.FilesBadgeReceiver";
+	public const string BadgeCountAction = "android.intent.action.BADGE_COUNT_UPDATE";
+
+	public override void OnReceive(Context? context, Intent? intent)
+	{
 	}
 }
 

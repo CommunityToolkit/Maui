@@ -323,22 +323,6 @@ public class MediaElementTests : BaseViewTest
 		getChangeCount().Should().Be(1);
 	}
 
-	static Func<int> CreateArtworkSourceChangeCounter(MediaElement mediaElement)
-	{
-		var count = 0;
-		mediaElement.PropertyChanged += (_, e) => count += e.PropertyName == nameof(MediaElement.MetadataArtworkSource) ? 1 : 0;
-		return () => count;
-	}
-
-	internal sealed record ArtworkViewModel(Stream Artwork);
-
-	static void SetCurrentCulture(string cultureName)
-	{
-		var culture = CultureInfo.GetCultureInfo(cultureName);
-		CultureInfo.CurrentCulture = culture;
-		CultureInfo.CurrentUICulture = culture;
-	}
-
 	[Fact]
 	public void BindingContextPropagation()
 	{
@@ -647,6 +631,22 @@ public class MediaElementTests : BaseViewTest
 		// Act & Assert
 		Assert.Contains(nameof(MediaElement.ShouldAllowPictureInPicture), CommunityToolkit.Maui.Core.Handlers.MediaElementHandler.PropertyMapper.GetKeys());
 	}
+
+	static Func<int> CreateArtworkSourceChangeCounter(MediaElement mediaElement)
+	{
+		var count = 0;
+		mediaElement.PropertyChanged += (_, e) => count += e.PropertyName == nameof(MediaElement.MetadataArtworkSource) ? 1 : 0;
+		return () => count;
+	}
+
+	static void SetCurrentCulture(string cultureName)
+	{
+		var culture = CultureInfo.GetCultureInfo(cultureName);
+		CultureInfo.CurrentCulture = culture;
+		CultureInfo.CurrentUICulture = culture;
+	}
+
+	internal sealed record ArtworkViewModel(Stream Artwork);
 
 	internal sealed class PictureInPictureSettingSource
 	{

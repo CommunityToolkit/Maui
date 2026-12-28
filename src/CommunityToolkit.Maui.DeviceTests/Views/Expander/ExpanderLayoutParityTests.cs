@@ -21,6 +21,22 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 	const int layoutTimeout = 10_000;
 	const int togglesToTry = 3;
 
+	public enum ParityHost
+	{
+		VerticalStackLayout,
+		GridStarRow,
+		ScrollView,
+		CollectionViewItem,
+		Border
+	}
+
+	public enum ParityState
+	{
+		Expanded,
+		Collapsed,
+		Toggled
+	}
+
 	public static TheoryData<ParityHost, ExpandDirection, ParityState, bool> Rows { get; } = BuildRows();
 
 	[Theory]
@@ -229,22 +245,6 @@ public class ExpanderLayoutParityTests : CommunityToolkitHandlerTestBase
 		}
 
 		return rows;
-	}
-
-	public enum ParityHost
-	{
-		VerticalStackLayout,
-		GridStarRow,
-		ScrollView,
-		CollectionViewItem,
-		Border
-	}
-
-	public enum ParityState
-	{
-		Expanded,
-		Collapsed,
-		Toggled
 	}
 
 	// Lays out exactly like a Grid, because the stock GridLayoutManager does all the work

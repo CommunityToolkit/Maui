@@ -801,13 +801,6 @@ public partial class ImageTouchBehaviorTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	// Activator.CreateInstance(Type) would need NativeAOT to keep the constructor of a type that only an InlineData value names.
-	static VisualElement CreateViewThatIsNotAnImage(Type viewType) =>
-		viewType == typeof(Label) ? new Label()
-		: viewType == typeof(Button) ? new Button()
-		: viewType == typeof(BoxView) ? new BoxView()
-		: throw new NotSupportedException($"{viewType} is not one of the views that this test creates.");
-
 	// The image code also defends against an element that is not an Image or ImageButton. MAUI never attaches the behavior to one (see
 	// AttachingToAViewThatIsNotAnImageThrowsInvalidOperationException), so the internal Element is set directly, while IsEnabled is false:
 	// the Element setter starts a state update that is not awaited, and a disabled behavior returns from it before it reaches the image.
@@ -898,34 +891,12 @@ public partial class ImageTouchBehaviorTests : CommunityToolkitHandlerTestBase
 		await VisualBehaviorHelpers.WaitForGCAsync(CanAssertPlatformViewIsCollected ? [viewReference, behaviorReference, platformViewReference] : [viewReference, behaviorReference]);
 	}
 
-	async Task<(WeakReference View, WeakReference Behavior, WeakReference PlatformView)> HostTouchedImageAndReleaseItAsync(ImageKind kind)
-	{
-		var behavior = CreateBehavior();
-		var view = CreateImageView(kind);
-		view.Behaviors.Add(behavior);
-		WeakReference? platformViewReference = null;
-
-		await AttachAndRun(view, async handler =>
-		{
-			await view.OnLoadedAsync();
-			await AssertShowsAsync(handler, kind, defaultColor, Aspect.AspectFit);
-			await PressAsync(handler, behavior);
-			await ReleaseAsync(handler, behavior);
-			platformViewReference = new WeakReference(handler.PlatformView);
-		});
-
-		await view.OnUnloadedAsync();
-
-		await InvokeOnMainThreadAsync(() =>
-		{
-			view.Behaviors.Remove(behavior);
-			((IElementHandler?)view.Handler)?.DisconnectHandler();
-			view.Handler = null;
-		});
-
-		Assert.NotNull(platformViewReference);
-		return (new WeakReference(view), new WeakReference(behavior), platformViewReference);
-	}
+	// Activator.CreateInstance(Type) would need NativeAOT to keep the constructor of a type that only an InlineData value names.
+	static VisualElement CreateViewThatIsNotAnImage(Type viewType) =>
+		viewType == typeof(Label) ? new Label()
+		: viewType == typeof(Button) ? new Button()
+		: viewType == typeof(BoxView) ? new BoxView()
+		: throw new NotSupportedException($"{viewType} is not one of the views that this test creates.");
 
 	static ImageTouchBehavior CreateBehavior(bool hasHoveredSource = true) => new()
 	{
@@ -992,6 +963,35 @@ public partial class ImageTouchBehaviorTests : CommunityToolkitHandlerTestBase
 		{
 			await PressAsync(handler, behavior);
 		}
+	}
+
+	async Task<(WeakReference View, WeakReference Behavior, WeakReference PlatformView)> HostTouchedImageAndReleaseItAsync(ImageKind kind)
+	{
+		var behavior = CreateBehavior();
+		var view = CreateImageView(kind);
+		view.Behaviors.Add(behavior);
+		WeakReference? platformViewReference = null;
+
+		await AttachAndRun(view, async handler =>
+		{
+			await view.OnLoadedAsync();
+			await AssertShowsAsync(handler, kind, defaultColor, Aspect.AspectFit);
+			await PressAsync(handler, behavior);
+			await ReleaseAsync(handler, behavior);
+			platformViewReference = new WeakReference(handler.PlatformView);
+		});
+
+		await view.OnUnloadedAsync();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.Behaviors.Remove(behavior);
+			((IElementHandler?)view.Handler)?.DisconnectHandler();
+			view.Handler = null;
+		});
+
+		Assert.NotNull(platformViewReference);
+		return (new WeakReference(view), new WeakReference(behavior), platformViewReference);
 	}
 
 	// The images load asynchronously.

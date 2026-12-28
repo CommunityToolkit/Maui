@@ -28,6 +28,106 @@ public class MisuseDiagnosticTests
 	// The analyzers call the same callback resolver as the generators, so a crash there is reported as AD0001 instead of CS8785.
 	const string analyzerCrashedId = "AD0001";
 
+	const string paddedFieldCallbackType = """
+		namespace Callbacks
+		{
+		    public static class Fields
+		    {
+		        public static readonly BindableProperty.BindingPropertyChangedDelegate OnChangedField = static (bindable, oldValue, newValue) => { };
+		    }
+		}
+		""";
+
+	const string elsewhereCallbacksType = """
+		namespace Elsewhere
+		{
+		    public static class ElsewhereCallbacks
+		    {
+		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+
+		    public static class Holder
+		    {
+		        public static Instances Instance { get; } = new();
+		    }
+
+		    public sealed class Instances
+		    {
+		        public void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+		}
+		""";
+
+	const string otherCallbacksWithWrongShapeType = "public static class OtherCallbacks { public static void WrongShape(string text) { } public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
+
+	const string fileLocalCallbacksType = "file static class FileLocalCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
+
+	const string callbackFactoryHostMember = "static BindableProperty.BindingPropertyChangedDelegate Make(string name) => static (b, o, n) => { };";
+
+	const string membersUsedByCallbackStringsThatCannotBeBoundSpeculatively = """
+		static BindableProperty.BindingPropertyChangedDelegate Make(object value) => static (bindable, oldValue, newValue) => { };
+		static bool TryGet(out BindableProperty.BindingPropertyChangedDelegate handler) { handler = static (bindable, oldValue, newValue) => { }; return true; }
+		static int Field;
+		static System.Collections.Generic.List<BindableProperty.BindingPropertyChangedDelegate> Items = new();
+		static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }
+		""";
+
+	const string elsewhereBaseType = """
+		namespace Elsewhere
+		{
+		    public class ElsewhereBase : View
+		    {
+		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+
+		        public static class Nested
+		        {
+		            public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		        }
+		    }
+		}
+		""";
+
+	const string libraryCallbackBody = "public static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }";
+
+	const string otherCallbacksInSameNamespaceType = """
+		public static class OtherCallbacks
+		{
+		    public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		}
+		""";
+
+	const string otherCallbacksInNestedNamespaceType = """
+		namespace Callbacks
+		{
+		    public static class OtherCallbacks
+		    {
+		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+		}
+		""";
+
+	const string importedCallbacksType = """
+		namespace Callbacks
+		{
+		    public static class ImportedCallbacks
+		    {
+		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+		}
+		""";
+
+	const string genericCallbacksType = """
+		namespace Callbacks
+		{
+		    public static class GenericCallbacks
+		    {
+		        public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }
+		    }
+		}
+		""";
+
+	const string globalUsingStaticImport = "global using static Misuse.Callbacks.ImportedCallbacks;";
+
 	static readonly Dictionary<string, (string ReturnType, string Parameters)> callbackShapes = new(StringComparer.Ordinal)
 	{
 		["ValidateValueMethodName"] = ("bool", "BindableObject bindable, object value"),
@@ -37,7 +137,160 @@ public class MisuseDiagnosticTests
 		["DefaultValueCreatorMethodName"] = ("object", "BindableObject bindable"),
 	};
 
+	static readonly IReadOnlyDictionary<string, CallbackScenario> silentCallbackScenarios = new Dictionary<string, CallbackScenario>(StringComparer.Ordinal)
+	{
+		["CovariantReturn"] = new("DefaultValueCreatorMethodName", "nameof(Callback)", "static string Callback(BindableObject bindable) => string.Empty;"),
+		["ContravariantParameters"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(object bindable, object oldValue, object newValue) { }"),
+		["NullableAnnotatedParameters"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(BindableObject bindable, object? oldValue, object? newValue) { }"),
+		["BaseClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, BaseMembers: "protected static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
+		["Overloads"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(string text) { } static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
+		["DelegateTypedStaticField"] = new("PropertyChangedMethodName", "nameof(Callback)", "static readonly BindableProperty.BindingPropertyChangedDelegate Callback = static (bindable, oldValue, newValue) => { };"),
+		["DelegateTypedStaticProperty"] = new("PropertyChangedMethodName", "nameof(Callback)", "static BindableProperty.BindingPropertyChangedDelegate Callback { get; } = static (bindable, oldValue, newValue) => { };"),
+		["GenericStaticMethod"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback<T>(BindableObject bindable, T oldValue, T newValue) { }"),
+		["OuterClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, OuterMembers: "static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
+		["QualifiedStringLiteral"] = new("PropertyChangedMethodName", "\"OtherCallbacks.Callback\"", string.Empty, OtherTypes: otherCallbacksInSameNamespaceType),
+		["QualifiedNameof"] = new("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", string.Empty, OtherTypes: otherCallbacksInNestedNamespaceType, Usings: "using Misuse.Callbacks;"),
+		["StaticFieldLikeEvent"] = new("PropertyChangedMethodName", "nameof(Changed)", "static event BindableProperty.BindingPropertyChangedDelegate? Changed;"),
+		["KeywordNamedCallback"] = new("PropertyChangedMethodName", "nameof(@event)", "static void @event(BindableObject bindable, object oldValue, object newValue) { }"),
+		["KeywordNamedDelegateFieldString"] = new("PropertyChangedMethodName", "\"@event\"", "static readonly BindableProperty.BindingPropertyChangedDelegate @event = static (bindable, oldValue, newValue) => { };"),
+		["NullLiteral"] = new("PropertyChangedMethodName", "null", string.Empty),
+	};
+
+	static readonly CallbackSourceFactory[] callbackSourceFactories = [CreateBindablePropertyCallbackSource, CreateAttachedCallbackSource, CreateAttachedInstanceConstructorCallbackSource, CreateAttachedStaticConstructorCallbackSource];
+
+	// Another source generator may still declare a missing or body-less callback, so the generated code names it and these errors are expected there; a [Conditional] callback can never be fixed that way.
+	static readonly string[] errorIdsOfNamesNoOneDeclared = ["CS0103", "CS0117", "CS0122", "CS0234", "CS0246", "CS0762"];
+
+	// Another source generator may still add a static or matching overload to a partial type, which C# then picks, so the generated code names the callback and these errors are expected there.
+	static readonly string[] errorIdsOfOverloadsNoOneAdded = ["CS0120", "CS0123", "CS0236", "CS0407", "CS1503"];
+
+	delegate string CallbackSourceFactory(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings);
+
 	public static TheoryData<string> CallbackArgumentNames => [.. callbackShapes.Keys];
+
+	public static TheoryData<bool, string> TwoGlobalUsingStaticTypesCases { get; } = CreateTwoGlobalUsingStaticTypesCases();
+
+	public static TheoryData<string, string> NonIdentifierCallbackStringCases => new()
+	{
+		{ "\"Callback \"", "static void Callback(BindableObject bindable, object oldValue, object newValue) { }" },
+		{ "\"Callback<int>\"", "static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }" },
+	};
+
+	public static TheoryData<string> UsingStaticCallbackExpressions => ["nameof(Callback)", "\"Callback\""];
+
+	public static TheoryData<string> PaddedUsingStaticCallbackExpressions => ["\" Callback\"", "\"Callback \"", "\"\\tCallback\\n\""];
+
+	public static TheoryData<string> PaddedUsingStaticFieldCallbackExpressions => ["\" OnChangedField\"", "\"OnChangedField \"", "\"\\tOnChangedField\\n\""];
+
+	public static TheoryData<string, string, string> DottedCallbackStringsFromFileScopedUsings { get; } = new()
+	{
+		{ "\"ElsewhereCallbacks.Callback\"", "using Misuse.Elsewhere;", "global::Misuse.Elsewhere.ElsewhereCallbacks.Callback" },
+		{ "\"Cb.Callback\"", "using Cb = Misuse.Elsewhere.ElsewhereCallbacks;", "global::Misuse.Elsewhere.ElsewhereCallbacks.Callback" },
+		{ "\"Instance.Callback\"", "using static Misuse.Elsewhere.Holder;", "global::Misuse.Elsewhere.Holder.Instance.Callback" },
+	};
+
+	public static TheoryData<string, string, string> DottedCallbackStringsTheGeneratedFileSees { get; } = new()
+	{
+		{ "\"ElsewhereCallbacks.Callback\"", "global using Misuse.Elsewhere;", "ElsewhereCallbacks.Callback" },
+		{ "\"Cb.Callback\"", "global using Cb = Misuse.Elsewhere.ElsewhereCallbacks;", "Cb.Callback" },
+		{ "\"Instance.Callback\"", "global using static Misuse.Elsewhere.Holder;", "Instance.Callback" },
+		{ "\"Elsewhere.ElsewhereCallbacks.Callback\"", string.Empty, "Elsewhere.ElsewhereCallbacks.Callback" },
+		{ "\"global::Misuse.Elsewhere.ElsewhereCallbacks.Callback\"", string.Empty, "global::Misuse.Elsewhere.ElsewhereCallbacks.Callback" },
+	};
+
+	public static TheoryData<string, string, string> DottedCallbackStringsThatDoNotBuild { get; } = new()
+	{
+		{ "\"OtherCallbacks.Misspelled\"", callbackNotFoundId, otherCallbacksWithWrongShapeType },
+		{ "\"MissingType.Callback\"", callbackNotFoundId, otherCallbacksWithWrongShapeType },
+		{ "\"OtherCallbacks.WrongShape\"", callbackSignatureId, otherCallbacksWithWrongShapeType },
+		{ "\"FileLocalCallbacks.Callback\"", fileLocalCallbackTypeId, fileLocalCallbacksType },
+		{ "\"OtherCallbacks.InstanceCallback\"", callbackNotStaticId, "public class OtherCallbacks { public void InstanceCallback(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"OtherCallbacks.Callback\"", callbackNotStaticId, "public class OtherCallbacks { public static void Callback(string text) { } public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"OtherCallbacks.Callback\"", callbackHasNoBodyId, "public static class OtherCallbacks { [System.Diagnostics.Conditional(\"DEBUG\")] public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"OtherCallbacks.Hidden\"", callbackIsInaccessibleId, "public static class OtherCallbacks { static void Hidden(BindableObject bindable, object oldValue, object newValue) { } }" },
+	};
+
+	public static TheoryData<string, string> DottedCallbackStringsThatBuild { get; } = new()
+	{
+		{ "\"OtherCallbacks.Callback\"", "public static class OtherCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
+		{ "\"Singleton.Instance.Callback\"", "public static class Singleton { public static Instances Instance { get; } = new(); } public sealed class Instances { public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
+	};
+
+	public static TheoryData<string> CallbackStringsWithNameofThatBuild { get; } = new()
+	{
+		{ "\"Make(nameof(Host))\"" },
+		{ "\"Host.Make(nameof(Host))\"" },
+		{ "\"Make(nameof(BaseHost))\"" },
+	};
+
+	public static TheoryData<string> CallbackStringsWithNameofThatDoNotBuild { get; } = new()
+	{
+		{ "\"nameof(Host).Length\"" },
+		{ "\"nameof(Host.Make)\"" },
+		{ "\"nameof(OnChanged)\"" },
+	};
+
+	public static TheoryData<string> CallbackStringsThatCannotBeBoundSpeculatively { get; } = new()
+	{
+		{ "\"TryGet(out var handler) ? handler : null\"" },
+		{ "\"Host.TryGet(out var handler) ? handler : null\"" },
+		{ "\"Make(Field is var y ? y : 0)\"" },
+		{ "\"Host.Make(Host.Field is var y ? y : 0)\"" },
+		{ "\"Make(Field is int i ? i : 0)\"" },
+		{ "\"Host.Make(Host.Field is int i ? i : 0)\"" },
+		{ "\"Host.Make(Host.Items is { Count: var c } ? c : 0)\"" },
+		{ "\"Host.Make(Host.Items is [var first, ..] ? first : null)\"" },
+		{ "\"Make(Field switch { _ => 1 })\"" },
+		{ "\"Host.Make(1 switch { _ => 1 })\"" },
+		{ "\"Make(checked(Field + 1))\"" },
+		{ "\"Make(unchecked(Field + 1))\"" },
+		{ "\"Host.Make(checked(Host.Field + 1))\"" },
+		{ "\"Host.Make(unchecked(Host.Field + 1))\"" },
+		{ "\"Host.Make(checked((int)Host.Field))\"" },
+		{ "\"checked(Host.OnChanged)\"" },
+		{ "\"unchecked(OnChanged)\"" },
+	};
+
+	public static TheoryData<string, string> DottedCallbackStringsThroughTheHostsBaseTypes { get; } = new()
+	{
+		{ "\"ElsewhereBase.Callback\"", ", global::Misuse.Elsewhere.ElsewhereBase.Callback," },
+		{ "\"BaseHost.BaseCallback\"", ", BaseHost.BaseCallback," },
+		{ "\"Nested.Callback\"", ", Nested.Callback," },
+	};
+
+	public static TheoryData<string, string, string, string> DottedCallbackStringsOfReferencedLibraryTypes { get; } = new()
+	{
+		{ "hostNamespace", "namespace Misuse { public static class LibCallbacks { " + libraryCallbackBody + " } }", "LibCallbacks.OnChanged", string.Empty },
+		{ "parentNamespace", "namespace Misuse { public static class ParentLibCallbacks { " + libraryCallbackBody + " } }", "ParentLibCallbacks.OnChanged", string.Empty },
+		{ "globalNamespace", "public static class GlobalLibCallbacks { " + libraryCallbackBody + " }", "GlobalLibCallbacks.OnChanged", string.Empty },
+		{ "globalUsingOfNamespaceInSourceAndLibrary", "namespace Probe.Lib { public static class ImportedLibCallbacks { " + libraryCallbackBody + " } }", "ImportedLibCallbacks.OnChanged", "global using Probe.Lib;" },
+	};
+
+	public static TheoryData<string, string, string> CallbacksOnlyTheUserCanFix => new()
+	{
+		{ callbackNotStaticId, "nameof(Callback)", "BindableProperty.BindingPropertyChangedDelegate Callback = static (bindable, oldValue, newValue) => { };" },
+		{ callbackSignatureId, "nameof(Callback)", "static readonly System.Action<string> Callback = static text => { };" },
+		{ callbackSignatureId, "\"System.Math.Abs\"", string.Empty },
+	};
+
+	public static TheoryData<string> SilentCallbackScenarioNames => [.. silentCallbackScenarios.Keys];
+
+	public static TheoryData<string, string> ProtectedFamilyAccessibilities
+	{
+		get
+		{
+			var data = new TheoryData<string, string>();
+			foreach (var argumentName in new[] { "GetterAccessibility", "SetterAccessibility", "BindablePropertyAccessibility" })
+			{
+				foreach (var modifier in new[] { "Protected", "PrivateProtected", "ProtectedInternal" })
+				{
+					data.Add(argumentName, modifier);
+				}
+			}
+
+			return data;
+		}
+	}
 
 	[Theory]
 	[CultureMemberData(nameof(CallbackArgumentNames))]
@@ -104,8 +357,6 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	public static TheoryData<bool, string> TwoGlobalUsingStaticTypesCases { get; } = CreateTwoGlobalUsingStaticTypesCases();
-
 	[Theory]
 	[CultureMemberData(nameof(TwoGlobalUsingStaticTypesCases))]
 	public void CallbackNamedInTwoGlobalUsingStaticTypes_IsCalledThroughTheTypeCSharpPicks(string cultureName, bool isWrongShapeFirst, string expression)
@@ -124,12 +375,6 @@ public class MisuseDiagnosticTests
 			AssertSilentAndCompiles(cultureName, [new UserSourceFile(GeneratedCodeCompilation.DefaultSourceFilePath, source), new UserSourceFile("GlobalUsings.cs", globalUsings)]);
 		}
 	}
-
-	public static TheoryData<string, string> NonIdentifierCallbackStringCases => new()
-	{
-		{ "\"Callback \"", "static void Callback(BindableObject bindable, object oldValue, object newValue) { }" },
-		{ "\"Callback<int>\"", "static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(NonIdentifierCallbackStringCases))]
@@ -187,8 +432,6 @@ public class MisuseDiagnosticTests
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Id.StartsWith("MCTSG", StringComparison.Ordinal));
 		Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error);
 	}
-
-	public static TheoryData<string> UsingStaticCallbackExpressions => ["nameof(Callback)", "\"Callback\""];
 
 	[Theory]
 	[CultureMemberData(nameof(UsingStaticCallbackExpressions))]
@@ -267,8 +510,6 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	public static TheoryData<string> PaddedUsingStaticCallbackExpressions => ["\" Callback\"", "\"Callback \"", "\"\\tCallback\\n\""];
-
 	[Theory]
 	[CultureMemberData(nameof(PaddedUsingStaticCallbackExpressions))]
 	public void CallbackNameWithSurroundingWhitespaceFromUsingStaticImport_IsCalledThroughItsDeclaringType(string cultureName, string expression)
@@ -281,18 +522,6 @@ public class MisuseDiagnosticTests
 			AssertGeneratedCodeContains(cultureName, source, "global::Misuse.Callbacks.ImportedCallbacks.Callback");
 		}
 	}
-
-	const string paddedFieldCallbackType = """
-		namespace Callbacks
-		{
-		    public static class Fields
-		    {
-		        public static readonly BindableProperty.BindingPropertyChangedDelegate OnChangedField = static (bindable, oldValue, newValue) => { };
-		    }
-		}
-		""";
-
-	public static TheoryData<string> PaddedUsingStaticFieldCallbackExpressions => ["\" OnChangedField\"", "\"OnChangedField \"", "\"\\tOnChangedField\\n\""];
 
 	[Theory]
 	[CultureMemberData(nameof(PaddedUsingStaticFieldCallbackExpressions))]
@@ -307,33 +536,6 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	const string elsewhereCallbacksType = """
-		namespace Elsewhere
-		{
-		    public static class ElsewhereCallbacks
-		    {
-		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
-		    }
-
-		    public static class Holder
-		    {
-		        public static Instances Instance { get; } = new();
-		    }
-
-		    public sealed class Instances
-		    {
-		        public void Callback(BindableObject bindable, object oldValue, object newValue) { }
-		    }
-		}
-		""";
-
-	public static TheoryData<string, string, string> DottedCallbackStringsFromFileScopedUsings { get; } = new()
-	{
-		{ "\"ElsewhereCallbacks.Callback\"", "using Misuse.Elsewhere;", "global::Misuse.Elsewhere.ElsewhereCallbacks.Callback" },
-		{ "\"Cb.Callback\"", "using Cb = Misuse.Elsewhere.ElsewhereCallbacks;", "global::Misuse.Elsewhere.ElsewhereCallbacks.Callback" },
-		{ "\"Instance.Callback\"", "using static Misuse.Elsewhere.Holder;", "global::Misuse.Elsewhere.Holder.Instance.Callback" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(DottedCallbackStringsFromFileScopedUsings))]
 	public void DottedCallbackStringWhoseFirstNameComesFromFileScopedUsing_IsQualified(string cultureName, string expression, string usings, string expectedText)
@@ -346,15 +548,6 @@ public class MisuseDiagnosticTests
 			AssertGeneratedCodeContains(cultureName, source, expectedText);
 		}
 	}
-
-	public static TheoryData<string, string, string> DottedCallbackStringsTheGeneratedFileSees { get; } = new()
-	{
-		{ "\"ElsewhereCallbacks.Callback\"", "global using Misuse.Elsewhere;", "ElsewhereCallbacks.Callback" },
-		{ "\"Cb.Callback\"", "global using Cb = Misuse.Elsewhere.ElsewhereCallbacks;", "Cb.Callback" },
-		{ "\"Instance.Callback\"", "global using static Misuse.Elsewhere.Holder;", "Instance.Callback" },
-		{ "\"Elsewhere.ElsewhereCallbacks.Callback\"", string.Empty, "Elsewhere.ElsewhereCallbacks.Callback" },
-		{ "\"global::Misuse.Elsewhere.ElsewhereCallbacks.Callback\"", string.Empty, "global::Misuse.Elsewhere.ElsewhereCallbacks.Callback" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(DottedCallbackStringsTheGeneratedFileSees))]
@@ -458,22 +651,6 @@ public class MisuseDiagnosticTests
 		AssertReportedMessageDoesNotContain(cultureName, source, fileLocalCallbackTypeId, "declared in the file-local type");
 	}
 
-	const string otherCallbacksWithWrongShapeType = "public static class OtherCallbacks { public static void WrongShape(string text) { } public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
-
-	const string fileLocalCallbacksType = "file static class FileLocalCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }";
-
-	public static TheoryData<string, string, string> DottedCallbackStringsThatDoNotBuild { get; } = new()
-	{
-		{ "\"OtherCallbacks.Misspelled\"", callbackNotFoundId, otherCallbacksWithWrongShapeType },
-		{ "\"MissingType.Callback\"", callbackNotFoundId, otherCallbacksWithWrongShapeType },
-		{ "\"OtherCallbacks.WrongShape\"", callbackSignatureId, otherCallbacksWithWrongShapeType },
-		{ "\"FileLocalCallbacks.Callback\"", fileLocalCallbackTypeId, fileLocalCallbacksType },
-		{ "\"OtherCallbacks.InstanceCallback\"", callbackNotStaticId, "public class OtherCallbacks { public void InstanceCallback(BindableObject bindable, object oldValue, object newValue) { } }" },
-		{ "\"OtherCallbacks.Callback\"", callbackNotStaticId, "public class OtherCallbacks { public static void Callback(string text) { } public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
-		{ "\"OtherCallbacks.Callback\"", callbackHasNoBodyId, "public static class OtherCallbacks { [System.Diagnostics.Conditional(\"DEBUG\")] public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
-		{ "\"OtherCallbacks.Hidden\"", callbackIsInaccessibleId, "public static class OtherCallbacks { static void Hidden(BindableObject bindable, object oldValue, object newValue) { } }" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(DottedCallbackStringsThatDoNotBuild))]
 	public void DottedCallbackStringThatDoesNotBuild_IsReportedOnTheAttribute(string cultureName, string expression, string expectedId, string otherTypes)
@@ -500,12 +677,6 @@ public class MisuseDiagnosticTests
 			AssertReportedMessageContains(cultureName, source, callbackNotStaticId, "static method of 'Host'");
 		}
 	}
-
-	public static TheoryData<string, string> DottedCallbackStringsThatBuild { get; } = new()
-	{
-		{ "\"OtherCallbacks.Callback\"", "public static class OtherCallbacks { public static void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
-		{ "\"Singleton.Instance.Callback\"", "public static class Singleton { public static Instances Instance { get; } = new(); } public sealed class Instances { public void Callback(BindableObject bindable, object oldValue, object newValue) { } }" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(DottedCallbackStringsThatBuild))]
@@ -539,15 +710,6 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	const string callbackFactoryHostMember = "static BindableProperty.BindingPropertyChangedDelegate Make(string name) => static (b, o, n) => { };";
-
-	public static TheoryData<string> CallbackStringsWithNameofThatBuild { get; } = new()
-	{
-		{ "\"Make(nameof(Host))\"" },
-		{ "\"Host.Make(nameof(Host))\"" },
-		{ "\"Make(nameof(BaseHost))\"" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(CallbackStringsWithNameofThatBuild))]
 	public void CallbackStringContainingNameofThatBuilds_StaysSilentAndKeepsItsText(string cultureName, string expression)
@@ -560,13 +722,6 @@ public class MisuseDiagnosticTests
 			AssertGeneratedCodeContains(cultureName, source, expression.Trim('"'));
 		}
 	}
-
-	public static TheoryData<string> CallbackStringsWithNameofThatDoNotBuild { get; } = new()
-	{
-		{ "\"nameof(Host).Length\"" },
-		{ "\"nameof(Host.Make)\"" },
-		{ "\"nameof(OnChanged)\"" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(CallbackStringsWithNameofThatDoNotBuild))]
@@ -582,35 +737,6 @@ public class MisuseDiagnosticTests
 		}
 	}
 
-	const string membersUsedByCallbackStringsThatCannotBeBoundSpeculatively = """
-		static BindableProperty.BindingPropertyChangedDelegate Make(object value) => static (bindable, oldValue, newValue) => { };
-		static bool TryGet(out BindableProperty.BindingPropertyChangedDelegate handler) { handler = static (bindable, oldValue, newValue) => { }; return true; }
-		static int Field;
-		static System.Collections.Generic.List<BindableProperty.BindingPropertyChangedDelegate> Items = new();
-		static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }
-		""";
-
-	public static TheoryData<string> CallbackStringsThatCannotBeBoundSpeculatively { get; } = new()
-	{
-		{ "\"TryGet(out var handler) ? handler : null\"" },
-		{ "\"Host.TryGet(out var handler) ? handler : null\"" },
-		{ "\"Make(Field is var y ? y : 0)\"" },
-		{ "\"Host.Make(Host.Field is var y ? y : 0)\"" },
-		{ "\"Make(Field is int i ? i : 0)\"" },
-		{ "\"Host.Make(Host.Field is int i ? i : 0)\"" },
-		{ "\"Host.Make(Host.Items is { Count: var c } ? c : 0)\"" },
-		{ "\"Host.Make(Host.Items is [var first, ..] ? first : null)\"" },
-		{ "\"Make(Field switch { _ => 1 })\"" },
-		{ "\"Host.Make(1 switch { _ => 1 })\"" },
-		{ "\"Make(checked(Field + 1))\"" },
-		{ "\"Make(unchecked(Field + 1))\"" },
-		{ "\"Host.Make(checked(Host.Field + 1))\"" },
-		{ "\"Host.Make(unchecked(Host.Field + 1))\"" },
-		{ "\"Host.Make(checked((int)Host.Field))\"" },
-		{ "\"checked(Host.OnChanged)\"" },
-		{ "\"unchecked(OnChanged)\"" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(CallbackStringsThatCannotBeBoundSpeculatively))]
 	public void CallbackStringThatCannotBeBoundSpeculatively_StaysSilentAndKeepsItsText(string cultureName, string expression)
@@ -623,28 +749,6 @@ public class MisuseDiagnosticTests
 			AssertGeneratedCodeContains(cultureName, source, $"\t{expression.Trim('"')}\n");
 		}
 	}
-
-	const string elsewhereBaseType = """
-		namespace Elsewhere
-		{
-		    public class ElsewhereBase : View
-		    {
-		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
-
-		        public static class Nested
-		        {
-		            public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
-		        }
-		    }
-		}
-		""";
-
-	public static TheoryData<string, string> DottedCallbackStringsThroughTheHostsBaseTypes { get; } = new()
-	{
-		{ "\"ElsewhereBase.Callback\"", ", global::Misuse.Elsewhere.ElsewhereBase.Callback," },
-		{ "\"BaseHost.BaseCallback\"", ", BaseHost.BaseCallback," },
-		{ "\"Nested.Callback\"", ", Nested.Callback," },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(DottedCallbackStringsThroughTheHostsBaseTypes))]
@@ -662,16 +766,6 @@ public class MisuseDiagnosticTests
 			AssertGeneratedCodeContains(cultureName, source, expectedText);
 		}
 	}
-
-	const string libraryCallbackBody = "public static void OnChanged(BindableObject bindable, object oldValue, object newValue) { }";
-
-	public static TheoryData<string, string, string, string> DottedCallbackStringsOfReferencedLibraryTypes { get; } = new()
-	{
-		{ "hostNamespace", "namespace Misuse { public static class LibCallbacks { " + libraryCallbackBody + " } }", "LibCallbacks.OnChanged", string.Empty },
-		{ "parentNamespace", "namespace Misuse { public static class ParentLibCallbacks { " + libraryCallbackBody + " } }", "ParentLibCallbacks.OnChanged", string.Empty },
-		{ "globalNamespace", "public static class GlobalLibCallbacks { " + libraryCallbackBody + " }", "GlobalLibCallbacks.OnChanged", string.Empty },
-		{ "globalUsingOfNamespaceInSourceAndLibrary", "namespace Probe.Lib { public static class ImportedLibCallbacks { " + libraryCallbackBody + " } }", "ImportedLibCallbacks.OnChanged", "global using Probe.Lib;" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(DottedCallbackStringsOfReferencedLibraryTypes))]
@@ -776,13 +870,6 @@ public class MisuseDiagnosticTests
 			AssertReported(cultureName, source, callbackNotStaticId, DiagnosticSeverity.Error, "PropertyChangedMethodName =", allowedGeneratedErrorIds: errorIdsOfOverloadsNoOneAdded);
 		}
 	}
-
-	public static TheoryData<string, string, string> CallbacksOnlyTheUserCanFix => new()
-	{
-		{ callbackNotStaticId, "nameof(Callback)", "BindableProperty.BindingPropertyChangedDelegate Callback = static (bindable, oldValue, newValue) => { };" },
-		{ callbackSignatureId, "nameof(Callback)", "static readonly System.Action<string> Callback = static text => { };" },
-		{ callbackSignatureId, "\"System.Math.Abs\"", string.Empty },
-	};
 
 	// A field already owns the name, or the type comes from another assembly, so no generator can add an overload and nothing may be pasted into the generated code.
 	[Theory]
@@ -1078,8 +1165,6 @@ public class MisuseDiagnosticTests
 		AssertSilentAndCompiles(cultureName, source);
 	}
 
-	public static TheoryData<string> SilentCallbackScenarioNames => [.. silentCallbackScenarios.Keys];
-
 	[Theory]
 	[CultureMemberData(nameof(SilentCallbackScenarioNames))]
 	public void CallbackThatCSharpAccepts_StaysSilentAndCompiles(string cultureName, string scenarioName)
@@ -1109,23 +1194,6 @@ public class MisuseDiagnosticTests
 			var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
 			Assert.Contains(result.Sources.Values, static generated => generated.Contains("global::Misuse.Callbacks.OtherCallbacks.Callback", StringComparison.Ordinal));
-		}
-	}
-
-	public static TheoryData<string, string> ProtectedFamilyAccessibilities
-	{
-		get
-		{
-			var data = new TheoryData<string, string>();
-			foreach (var argumentName in new[] { "GetterAccessibility", "SetterAccessibility", "BindablePropertyAccessibility" })
-			{
-				foreach (var modifier in new[] { "Protected", "PrivateProtected", "ProtectedInternal" })
-				{
-					data.Add(argumentName, modifier);
-				}
-			}
-
-			return data;
 		}
 	}
 
@@ -1582,68 +1650,6 @@ public class MisuseDiagnosticTests
 		AssertSilentAndCompiles(cultureName, source);
 	}
 
-	static readonly IReadOnlyDictionary<string, CallbackScenario> silentCallbackScenarios = new Dictionary<string, CallbackScenario>(StringComparer.Ordinal)
-	{
-		["CovariantReturn"] = new("DefaultValueCreatorMethodName", "nameof(Callback)", "static string Callback(BindableObject bindable) => string.Empty;"),
-		["ContravariantParameters"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(object bindable, object oldValue, object newValue) { }"),
-		["NullableAnnotatedParameters"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(BindableObject bindable, object? oldValue, object? newValue) { }"),
-		["BaseClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, BaseMembers: "protected static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
-		["Overloads"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback(string text) { } static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
-		["DelegateTypedStaticField"] = new("PropertyChangedMethodName", "nameof(Callback)", "static readonly BindableProperty.BindingPropertyChangedDelegate Callback = static (bindable, oldValue, newValue) => { };"),
-		["DelegateTypedStaticProperty"] = new("PropertyChangedMethodName", "nameof(Callback)", "static BindableProperty.BindingPropertyChangedDelegate Callback { get; } = static (bindable, oldValue, newValue) => { };"),
-		["GenericStaticMethod"] = new("PropertyChangedMethodName", "nameof(Callback)", "static void Callback<T>(BindableObject bindable, T oldValue, T newValue) { }"),
-		["OuterClassStatic"] = new("PropertyChangedMethodName", "nameof(Callback)", string.Empty, OuterMembers: "static void Callback(BindableObject bindable, object oldValue, object newValue) { }"),
-		["QualifiedStringLiteral"] = new("PropertyChangedMethodName", "\"OtherCallbacks.Callback\"", string.Empty, OtherTypes: otherCallbacksInSameNamespaceType),
-		["QualifiedNameof"] = new("PropertyChangedMethodName", "nameof(OtherCallbacks.Callback)", string.Empty, OtherTypes: otherCallbacksInNestedNamespaceType, Usings: "using Misuse.Callbacks;"),
-		["StaticFieldLikeEvent"] = new("PropertyChangedMethodName", "nameof(Changed)", "static event BindableProperty.BindingPropertyChangedDelegate? Changed;"),
-		["KeywordNamedCallback"] = new("PropertyChangedMethodName", "nameof(@event)", "static void @event(BindableObject bindable, object oldValue, object newValue) { }"),
-		["KeywordNamedDelegateFieldString"] = new("PropertyChangedMethodName", "\"@event\"", "static readonly BindableProperty.BindingPropertyChangedDelegate @event = static (bindable, oldValue, newValue) => { };"),
-		["NullLiteral"] = new("PropertyChangedMethodName", "null", string.Empty),
-	};
-
-	const string otherCallbacksInSameNamespaceType = """
-		public static class OtherCallbacks
-		{
-		    public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
-		}
-		""";
-
-	const string otherCallbacksInNestedNamespaceType = """
-		namespace Callbacks
-		{
-		    public static class OtherCallbacks
-		    {
-		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
-		    }
-		}
-		""";
-
-	const string importedCallbacksType = """
-		namespace Callbacks
-		{
-		    public static class ImportedCallbacks
-		    {
-		        public static void Callback(BindableObject bindable, object oldValue, object newValue) { }
-		    }
-		}
-		""";
-
-	const string genericCallbacksType = """
-		namespace Callbacks
-		{
-		    public static class GenericCallbacks
-		    {
-		        public static void Callback<T>(BindableObject bindable, object oldValue, object newValue) { }
-		    }
-		}
-		""";
-
-	const string globalUsingStaticImport = "global using static Misuse.Callbacks.ImportedCallbacks;";
-
-	delegate string CallbackSourceFactory(string argumentName, string expression, string hostMembers, string baseMembers, string outerMembers, string otherTypes, string usings);
-
-	static readonly CallbackSourceFactory[] callbackSourceFactories = [CreateBindablePropertyCallbackSource, CreateAttachedCallbackSource, CreateAttachedInstanceConstructorCallbackSource, CreateAttachedStaticConstructorCallbackSource];
-
 	static string CreateCallbackMethod(string argumentName, bool isStatic)
 	{
 		var (returnType, parameters) = callbackShapes[argumentName];
@@ -1756,12 +1762,6 @@ public class MisuseDiagnosticTests
 		    {{hostMembers}}
 		}
 		""";
-
-	// Another source generator may still declare a missing or body-less callback, so the generated code names it and these errors are expected there; a [Conditional] callback can never be fixed that way.
-	static readonly string[] errorIdsOfNamesNoOneDeclared = ["CS0103", "CS0117", "CS0122", "CS0234", "CS0246", "CS0762"];
-
-	// Another source generator may still add a static or matching overload to a partial type, which C# then picks, so the generated code names the callback and these errors are expected there.
-	static readonly string[] errorIdsOfOverloadsNoOneAdded = ["CS0120", "CS0123", "CS0236", "CS0407", "CS1503"];
 
 	static void AssertReported(string cultureName, string source, string expectedId, DiagnosticSeverity expectedSeverity, string lineMarker, LanguageVersion languageVersion = LanguageVersion.Preview, IReadOnlyCollection<string>? allowedGeneratedErrorIds = null)
 	{

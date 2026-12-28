@@ -153,13 +153,22 @@ public partial class MauiMediaElement : CoordinatorLayout
 		}
 	}
 
-	// Only after picture-in-picture: at any other return of the focus, bars that the app or the user has shown in full screen stay
-	void HideSystemBarsAfterPictureInPicture()
+	/// <summary>
+	/// Shows the video on its page again when it's full screen or in picture-in-picture.
+	/// </summary>
+	internal void ReturnToPage()
 	{
-		if (shouldHideSystemBarsOnWindowFocus && fullScreenActivity is Activity activity)
+		if (isPictureInPictureStarting || screenState is MediaElementScreenState.PictureInPicture)
 		{
-			shouldHideSystemBarsOnWindowFocus = false;
-			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
+			LeavePictureInPictureWithoutAndroid();
+		}
+
+		if (fullScreenActivity is Activity activity)
+		{
+			LeaveFullScreen(activity);
+
+			// Full screen was left without the full-screen button, as in OnDetachedFromWindow
+			playerView.SetFullscreenButtonState(false);
 		}
 	}
 
@@ -222,22 +231,13 @@ public partial class MauiMediaElement : CoordinatorLayout
 		base.Dispose(disposing);
 	}
 
-	/// <summary>
-	/// Shows the video on its page again when it's full screen or in picture-in-picture.
-	/// </summary>
-	internal void ReturnToPage()
+	// Only after picture-in-picture: at any other return of the focus, bars that the app or the user has shown in full screen stay
+	void HideSystemBarsAfterPictureInPicture()
 	{
-		if (isPictureInPictureStarting || screenState is MediaElementScreenState.PictureInPicture)
+		if (shouldHideSystemBarsOnWindowFocus && fullScreenActivity is Activity activity)
 		{
-			LeavePictureInPictureWithoutAndroid();
-		}
-
-		if (fullScreenActivity is Activity activity)
-		{
-			LeaveFullScreen(activity);
-
-			// Full screen was left without the full-screen button, as in OnDetachedFromWindow
-			playerView.SetFullscreenButtonState(false);
+			shouldHideSystemBarsOnWindowFocus = false;
+			SetSystemBarsVisibility(CurrentPlatformContext.GetWindow(activity), saveSystemBarsVisibility: false);
 		}
 	}
 
@@ -437,6 +437,25 @@ public partial class MauiMediaElement : CoordinatorLayout
 		}
 	}
 
+	readonly record struct CurrentPlatformContext
+	{
+		public static Activity CurrentActivity
+		{
+			get
+			{
+				if (Platform.CurrentActivity is null)
+				{
+					throw new InvalidOperationException("CurrentActivity cannot be null");
+				}
+
+				return Platform.CurrentActivity;
+			}
+		}
+
+		public static global::Android.Views.Window GetWindow(Activity activity) =>
+			activity.Window ?? throw new InvalidOperationException("Window cannot be null");
+	}
+
 	// Android tears a window down (ViewRootImpl.dispatchDetachedFromWindow) by telling its OnWindowAttachListeners that the window detaches, and
 	// only then detaching the views of the window. A view that is merely removed from the window, or a decor view that Android preserves for the
 	// relaunched activity, raises no such notification.
@@ -489,24 +508,5 @@ public partial class MauiMediaElement : CoordinatorLayout
 				observer.RemoveOnWindowAttachListener(this);
 			}
 		}
-	}
-
-	readonly record struct CurrentPlatformContext
-	{
-		public static Activity CurrentActivity
-		{
-			get
-			{
-				if (Platform.CurrentActivity is null)
-				{
-					throw new InvalidOperationException("CurrentActivity cannot be null");
-				}
-
-				return Platform.CurrentActivity;
-			}
-		}
-
-		public static global::Android.Views.Window GetWindow(Activity activity) =>
-			activity.Window ?? throw new InvalidOperationException("Window cannot be null");
 	}
 }

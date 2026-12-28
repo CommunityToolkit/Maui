@@ -133,18 +133,6 @@ sealed class Metadata : IDisposable
 	/// </summary>
 	public void ForgetResolvedArtwork() => resolvedArtwork = null;
 
-	void RefreshNowPlayingInfo(AVPlayerItem? playerItem, IMediaElement mediaElement)
-	{
-		NowPlayingInfo.Title = mediaElement.MetadataTitle;
-		NowPlayingInfo.Artist = mediaElement.MetadataArtist;
-		NowPlayingInfo.PlaybackDuration = playerItem?.Duration.Seconds ?? 0;
-		NowPlayingInfo.IsLiveStream = false;
-		NowPlayingInfo.PlaybackRate = GetPlaybackRate(mediaElement.Speed);
-		NowPlayingInfo.ElapsedPlaybackTime = playerItem?.CurrentTime.Seconds ?? 0;
-
-		NowPlayingInfo.Artwork = CreateArtwork(ResolveArtwork(mediaElement), logger);
-	}
-
 	public void PublishNowPlayingInfo()
 	{
 		nowPlayingInfoPublisher = this;
@@ -156,9 +144,6 @@ sealed class Metadata : IDisposable
 		NowPlayingInfo.PlaybackRate = GetPlaybackRate(speed);
 		PublishNowPlayingInfo();
 	}
-
-	// A rate of 0 is how Now Playing shows paused media: the system advances the elapsed time on the lock screen and in Control Center at this rate
-	double GetPlaybackRate(double speed) => player.TimeControlStatus is AVPlayerTimeControlStatus.Playing ? speed : 0;
 
 	/// <summary>
 	/// Unregisters from the shared <see cref="MPRemoteCommandCenter"/>, which would otherwise keep this instance alive and keep
@@ -228,84 +213,6 @@ sealed class Metadata : IDisposable
 	}
 
 	/// <summary>
-	/// Resolves what the artwork a media element shows is loaded from: <see cref="IMediaElement.MetadataArtworkSource"/> when it is set, else
-	/// <see cref="IMediaElement.MetadataArtworkUrl"/>.
-	/// </summary>
-	/// <returns>The artwork, or <see langword="null"/> when there is none to load.</returns>
-	/// <param name="mediaElement">The media element.</param>
-	internal ResolvedArtwork? ResolveArtwork(IMediaElement mediaElement)
-	{
-		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(mediaElement);
-
-		// Nothing tells of a change of MetadataArtworkUrl, which earlier releases also read at each playback change: its value is compared
-		if ((metadataArtworkUrl ?? (object?)artworkSource) is not object configuredArtwork)
-		{
-			return null;
-		}
-
-		if (!Equals(resolvedArtwork?.ConfiguredArtwork, configuredArtwork))
-		{
-			resolvedArtwork = (configuredArtwork, artworkSource is null || metadataArtworkUrl is not null
-				? ResolveMetadataArtworkUrl(mediaElement, artworkSource, metadataArtworkUrl)
-				: ResolveArtworkSource(artworkSource, mediaElement.Source));
-		}
-
-		return resolvedArtwork?.Artwork;
-	}
-
-	ResolvedArtwork? ResolveMetadataArtworkUrl(IMediaElement mediaElement, MediaSource? artworkSource, string? metadataArtworkUrl)
-	{
-		var description = artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource);
-		if (ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl)
-		{
-			return new ResolvedArtwork(artworkUrl, null, description);
-		}
-
-		// The string is left out, because it can hold a secret
-		if (!string.IsNullOrWhiteSpace(metadataArtworkUrl))
-		{
-			LogUnresolvedArtwork(description, artworkSource is null ? "it is neither a URL nor a path" : "it cannot be found");
-		}
-
-		return null;
-	}
-
-	ResolvedArtwork? ResolveArtworkSource(MediaSource artworkSource, MediaSource? mediaSource)
-	{
-		switch (artworkSource)
-		{
-			// NSData cannot send headers: the artwork is downloaded with them, as AVURLAsset downloads Source with them
-			case UriMediaSource { Uri: Uri uri, HttpHeaders.Count: > 0 } uriSource when MetadataArtworkPaths.IsHttpUri(uri):
-				KeyValuePair<string, string>[] httpHeaders = [.. uriSource.HttpHeaders];
-				// LoadImage blocks its thread, which can be the main thread: no part of the download may need that thread
-				return new ResolvedArtwork(null, token => Task.Run(async () => (byte[]?)await MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, token).ConfigureAwait(false), token), MetadataArtworkResolver.GetLogName(artworkSource));
-
-			case StreamMediaSource { Stream: Stream stream } when MetadataArtworkLoader.IsStreamOfTheSource(stream, mediaSource):
-				LogUnresolvedArtwork(MetadataArtworkResolver.GetLogName(artworkSource), $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
-				return null;
-
-			case StreamMediaSource { Stream: not null } streamSource:
-				// The read is captured, not the source: Now Playing outlives the media element and the view model that the source is bound to.
-				// Nothing may ask for the image, so the read reports its own failure
-				var bytesTask = MetadataArtworkLoader.GetStreamBytesOrLogFailureAsync(streamSource, logger);
-				return new ResolvedArtwork(null, bytesTask.WaitAsync, "from a stream");
-
-			default:
-				if (GetArtworkUrl(artworkSource) is NSUrl artworkUrl)
-				{
-					return new ResolvedArtwork(artworkUrl, null, MetadataArtworkResolver.GetLogName(artworkSource));
-				}
-
-				LogUnresolvedArtwork(MetadataArtworkResolver.GetLogName(artworkSource), "it cannot be found");
-				return null;
-		}
-	}
-
-	// No artwork is silent; artwork that points to nothing (a misspelled resource, for example) is logged, as on the other platforms
-	void LogUnresolvedArtwork(string description, string reason) =>
-		logger?.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {Reason}", description, reason);
-
-	/// <summary>
 	/// Loads the image of an artwork. It reads files and downloads on the calling thread, so the poster calls it off the main thread.
 	/// </summary>
 	/// <returns>The image, or <see langword="null"/> when the load was canceled, or when the artwork cannot be read or is not an image, which is logged.</returns>
@@ -359,6 +266,32 @@ sealed class Metadata : IDisposable
 	}
 
 	/// <summary>
+	/// Resolves what the artwork a media element shows is loaded from: <see cref="IMediaElement.MetadataArtworkSource"/> when it is set, else
+	/// <see cref="IMediaElement.MetadataArtworkUrl"/>.
+	/// </summary>
+	/// <returns>The artwork, or <see langword="null"/> when there is none to load.</returns>
+	/// <param name="mediaElement">The media element.</param>
+	internal ResolvedArtwork? ResolveArtwork(IMediaElement mediaElement)
+	{
+		var (artworkSource, metadataArtworkUrl) = MetadataArtworkResolver.Resolve(mediaElement);
+
+		// Nothing tells of a change of MetadataArtworkUrl, which earlier releases also read at each playback change: its value is compared
+		if ((metadataArtworkUrl ?? (object?)artworkSource) is not object configuredArtwork)
+		{
+			return null;
+		}
+
+		if (!Equals(resolvedArtwork?.ConfiguredArtwork, configuredArtwork))
+		{
+			resolvedArtwork = (configuredArtwork, artworkSource is null || metadataArtworkUrl is not null
+				? ResolveMetadataArtworkUrl(mediaElement, artworkSource, metadataArtworkUrl)
+				: ResolveArtworkSource(artworkSource, mediaElement.Source));
+		}
+
+		return resolvedArtwork?.Artwork;
+	}
+
+	/// <summary>
 	/// Loads the image of an artwork, logging to the logger of this instance when it cannot be loaded.
 	/// </summary>
 	internal UIImage? LoadImage(ResolvedArtwork artwork, CancellationToken token = default) => LoadImage(artwork, logger, token);
@@ -366,6 +299,73 @@ sealed class Metadata : IDisposable
 	// The artwork is resolved on the calling thread and captured alone: Now Playing outlives the media element, so the handler must not hold it
 	static MPMediaItemArtwork CreateArtwork(ResolvedArtwork? artwork, ILogger? logger) =>
 		new(boundsSize: new(320, 240), requestHandler: _ => (artwork is null ? null : LoadImage(artwork, logger, CancellationToken.None)) ?? defaultUIImage);
+
+	void RefreshNowPlayingInfo(AVPlayerItem? playerItem, IMediaElement mediaElement)
+	{
+		NowPlayingInfo.Title = mediaElement.MetadataTitle;
+		NowPlayingInfo.Artist = mediaElement.MetadataArtist;
+		NowPlayingInfo.PlaybackDuration = playerItem?.Duration.Seconds ?? 0;
+		NowPlayingInfo.IsLiveStream = false;
+		NowPlayingInfo.PlaybackRate = GetPlaybackRate(mediaElement.Speed);
+		NowPlayingInfo.ElapsedPlaybackTime = playerItem?.CurrentTime.Seconds ?? 0;
+
+		NowPlayingInfo.Artwork = CreateArtwork(ResolveArtwork(mediaElement), logger);
+	}
+
+	// A rate of 0 is how Now Playing shows paused media: the system advances the elapsed time on the lock screen and in Control Center at this rate
+	double GetPlaybackRate(double speed) => player.TimeControlStatus is AVPlayerTimeControlStatus.Playing ? speed : 0;
+
+	ResolvedArtwork? ResolveMetadataArtworkUrl(IMediaElement mediaElement, MediaSource? artworkSource, string? metadataArtworkUrl)
+	{
+		var description = artworkSource is null ? "of MetadataArtworkUrl" : MetadataArtworkResolver.GetLogName(artworkSource);
+		if (ResolveArtworkUrl(mediaElement) is NSUrl artworkUrl)
+		{
+			return new ResolvedArtwork(artworkUrl, null, description);
+		}
+
+		// The string is left out, because it can hold a secret
+		if (!string.IsNullOrWhiteSpace(metadataArtworkUrl))
+		{
+			LogUnresolvedArtwork(description, artworkSource is null ? "it is neither a URL nor a path" : "it cannot be found");
+		}
+
+		return null;
+	}
+
+	ResolvedArtwork? ResolveArtworkSource(MediaSource artworkSource, MediaSource? mediaSource)
+	{
+		switch (artworkSource)
+		{
+			// NSData cannot send headers: the artwork is downloaded with them, as AVURLAsset downloads Source with them
+			case UriMediaSource { Uri: Uri uri, HttpHeaders.Count: > 0 } uriSource when MetadataArtworkPaths.IsHttpUri(uri):
+				KeyValuePair<string, string>[] httpHeaders = [.. uriSource.HttpHeaders];
+				// LoadImage blocks its thread, which can be the main thread: no part of the download may need that thread
+				return new ResolvedArtwork(null, token => Task.Run(async () => (byte[]?)await MetadataArtworkLoader.DownloadAsync(uri, httpHeaders, token).ConfigureAwait(false), token), MetadataArtworkResolver.GetLogName(artworkSource));
+
+			case StreamMediaSource { Stream: Stream stream } when MetadataArtworkLoader.IsStreamOfTheSource(stream, mediaSource):
+				LogUnresolvedArtwork(MetadataArtworkResolver.GetLogName(artworkSource), $"its stream is that of {nameof(IMediaElement.Source)}, which the player reads");
+				return null;
+
+			case StreamMediaSource { Stream: not null } streamSource:
+				// The read is captured, not the source: Now Playing outlives the media element and the view model that the source is bound to.
+				// Nothing may ask for the image, so the read reports its own failure
+				var bytesTask = MetadataArtworkLoader.GetStreamBytesOrLogFailureAsync(streamSource, logger);
+				return new ResolvedArtwork(null, bytesTask.WaitAsync, "from a stream");
+
+			default:
+				if (GetArtworkUrl(artworkSource) is NSUrl artworkUrl)
+				{
+					return new ResolvedArtwork(artworkUrl, null, MetadataArtworkResolver.GetLogName(artworkSource));
+				}
+
+				LogUnresolvedArtwork(MetadataArtworkResolver.GetLogName(artworkSource), "it cannot be found");
+				return null;
+		}
+	}
+
+	// No artwork is silent; artwork that points to nothing (a misspelled resource, for example) is logged, as on the other platforms
+	void LogUnresolvedArtwork(string description, string reason) =>
+		logger?.LogWarning("Unable to load the metadata artwork {ArtworkSource}: {Reason}", description, reason);
 
 	void AddTarget(MPRemoteCommand command, Func<MPRemoteCommandEvent, MPRemoteCommandHandlerStatus> handler) =>
 		remoteCommandTargets.Add((command, command.AddTarget(handler)));

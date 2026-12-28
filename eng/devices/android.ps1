@@ -181,15 +181,32 @@ function Stop-AndroidBluetooth {
     Write-DeviceTestWarning "Bluetooth is still on for $Serial (API 30), so its crash dialog may take the window focus from the keyboard tests (adbd root: $isRooted)."
 }
 
+function Disable-AndroidFullScreenMessage {
+    # Android's message "Viewing full screen" is a window that takes the focus. It once stayed open for 45 minutes after a System UI restart: the status
+    # bar stayed hidden, and 117 tests that needed the bar or the focus failed. "confirmed" is what a tap on "Got it" saves.
+    param([string]$Adb, [string]$Serial)
+
+    if ($null -eq (Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'))) {
+        Write-DeviceTestWarning "$Serial may show the message 'Viewing full screen', which takes the window focus from the tests: its setting could not be changed."
+    }
+}
+
 function Start-AndroidEvidenceWatch {
     # A job and not a timer event: the main runspace is blocked in xharness's pipeline, which prints nothing while the app hangs.
-    param([string]$Adb, [string]$Serial, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
+    param([string]$Adb, [string]$Serial, [int]$ApiLevel, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
 
     try {
-        return Start-Job -ArgumentList @((Join-Path $PSScriptRoot 'devices-shared.ps1'), $Adb, $Serial, $PackageName, $Directory, $DeadlineUtc.Ticks) -ScriptBlock {
-            param($sharedScript, $adb, $serial, $packageName, $directory, $deadlineTicks)
+        return Start-Job -ArgumentList @((Join-Path $PSScriptRoot 'devices-shared.ps1'), $Adb, $Serial, $ApiLevel, $PackageName, $Directory, $DeadlineUtc.Ticks) -ScriptBlock {
+            param($sharedScript, $adb, $serial, $apiLevel, $packageName, $directory, $deadlineTicks)
             . $sharedScript
-            $wait = ([datetime]::new([long]$deadlineTicks, [System.DateTimeKind]::Utc) - [datetime]::UtcNow).TotalSeconds
+            $deadline = [datetime]::new([long]$deadlineTicks, [System.DateTimeKind]::Utc)
+            while ($apiLevel -eq 33 -and $deadline -gt [datetime]::UtcNow.AddMinutes(1)) {
+                Start-Sleep -Seconds 10
+                try { Restart-AndroidDeadlockedSystemUi -Adb $adb -Serial $serial }
+                catch { Write-Verbose "The next check may work: $($_.Exception.Message)" }
+            }
+
+            $wait = ($deadline - [datetime]::UtcNow).TotalSeconds
             if ($wait -gt 0) { Start-Sleep -Seconds ([int][Math]::Ceiling($wait)) }
             [void](Save-AndroidDeviceEvidence -Adb $adb -Serial $serial -PackageName $packageName -Directory $directory -Phase 'at -Timeout, while xharness still waited for the app')
         }
@@ -525,7 +542,7 @@ function Invoke-AndroidDeviceTests {
 
         $evidenceDirectory = Join-Path $androidOutput 'device-evidence'
         $watchDeadlineUtc = [datetime]::UtcNow.AddSeconds($Context.TimeoutSeconds)
-        $evidenceWatch = Start-AndroidEvidenceWatch -Adb $Adb -Serial $Serial -PackageName $applicationId -Directory $evidenceDirectory -DeadlineUtc $watchDeadlineUtc
+        $evidenceWatch = Start-AndroidEvidenceWatch -Adb $Adb -Serial $Serial -ApiLevel $ApiLevel -PackageName $applicationId -Directory $evidenceDirectory -DeadlineUtc $watchDeadlineUtc
         try {
             $androidExitCode = Invoke-XHarness -ArgumentList $androidArguments -OutputDirectory $androidOutput
         }
@@ -597,7 +614,7 @@ function Invoke-AndroidDeviceTests {
             }
 
             # A stuck camera close or lost CameraX state lives in the emulator's camera services, which outlive the app.
-            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-33') {
+            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-34') {
                 Restart-AndroidCameraStack -Adb $Adb -Serial $Serial
             }
         }
@@ -748,6 +765,10 @@ try {
 
             if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 30) {
                 Stop-AndroidBluetooth -Adb $adbPath -Serial $serial
+            }
+
+            if ($serial -like 'emulator-*') {
+                Disable-AndroidFullScreenMessage -Adb $adbPath -Serial $serial
             }
 
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its

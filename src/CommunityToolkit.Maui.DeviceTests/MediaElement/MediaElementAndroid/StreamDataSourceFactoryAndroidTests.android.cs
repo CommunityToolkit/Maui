@@ -9,22 +9,11 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Category(TestCategory.MediaElementAndroid)]
 public class StreamDataSourceFactoryAndroidTests
 {
-	// Skipped below API 26 in the visual runner too (see MediaElementAndroidTestBase).
-	public StreamDataSourceFactoryAndroidTests() => MediaElementSupport.SkipIfUnsupported();
-
 	// The byte at index i is i, so a read tells where the stream was positioned.
 	static readonly byte[] data = Enumerable.Range(0, 100).Select(static i => (byte)i).ToArray();
 
-	static IDataSource CreateDataSource(Stream stream) => new StreamDataSourceFactory(stream).CreateDataSource();
-
-	static DataSpec CreateSpec(long position = 0, long length = C.LengthUnset) => new(AUri.Parse("stream://media"), position, length);
-
-	static byte[] Read(IDataSource source, int count)
-	{
-		var buffer = new byte[count];
-		var read = source.Read(buffer, 0, count);
-		return read <= 0 ? [] : buffer[..read];
-	}
+	// Skipped below API 26 in the visual runner too (see MediaElementAndroidTestBase).
+	public StreamDataSourceFactoryAndroidTests() => MediaElementSupport.SkipIfUnsupported();
 
 	[Fact]
 	public void FactoryRejectsANullStream()
@@ -314,6 +303,17 @@ public class StreamDataSourceFactoryAndroidTests
 
 		var argumentNull = Assert.IsType<ArgumentNullException>(exception.InnerException);
 		Assert.Equal("stream", argumentNull.ParamName);
+	}
+
+	static IDataSource CreateDataSource(Stream stream) => new StreamDataSourceFactory(stream).CreateDataSource();
+
+	static DataSpec CreateSpec(long position = 0, long length = C.LengthUnset) => new(AUri.Parse("stream://media"), position, length);
+
+	static byte[] Read(IDataSource source, int count)
+	{
+		var buffer = new byte[count];
+		var read = source.Read(buffer, 0, count);
+		return read <= 0 ? [] : buffer[..read];
 	}
 
 	static void InvokeDispose(IDataSource source, bool disposing) =>

@@ -368,6 +368,21 @@ public sealed class ValidationBehaviorValuePropertyNameTests : CommunityToolkitH
 		Assert.Equal(expected, behavior.Value);
 	}
 
+	internal sealed class ClrPropertyView : ContentView
+	{
+		string? amount;
+
+		public string? Amount
+		{
+			get => amount;
+			set
+			{
+				amount = value;
+				OnPropertyChanged();
+			}
+		}
+	}
+
 	sealed class CapturingValidationBehavior : ValidationBehavior
 	{
 		protected override ValueTask<bool> ValidateAsync(object? value, CancellationToken token) => ValueTask.FromResult(value is not null);
@@ -403,21 +418,6 @@ public sealed class ValidationBehaviorValuePropertyNameTests : CommunityToolkitH
 		{
 			get => (int)GetValue(AmountProperty);
 			set => SetValue(AmountProperty, value);
-		}
-	}
-
-	internal sealed class ClrPropertyView : ContentView
-	{
-		string? amount;
-
-		public string? Amount
-		{
-			get => amount;
-			set
-			{
-				amount = value;
-				OnPropertyChanged();
-			}
 		}
 	}
 }

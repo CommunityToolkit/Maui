@@ -278,11 +278,11 @@ public partial class FileSaverTests
 		await AssertionExtensions.AssertEventually(() => CountOpenDialogs() is 0, timeout: 5000, message: "The first save dialog is still open after its token was canceled.");
 	}
 
-	Task PrepareHostAsync() => Task.CompletedTask;
-
 	static Task AssertNoPickerWasStartedAsync()
 	{
 		Assert.Equal(0, CountOpenDialogs());
 		return Task.CompletedTask;
 	}
+
+	Task PrepareHostAsync() => Task.CompletedTask;
 }

@@ -16,17 +16,11 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // statement, the microphone consent and StopListenAsync with a canceled token while the recognizer listens.
 public sealed partial class SpeechToTextTests
 {
-	static async Task<SpeechRecognizer> CreateIdleRecognizerOrSkipAsync(string languageTag = "en-US")
-	{
-		try
-		{
-			return await InvokeOnMainThreadAsync(() => new SpeechRecognizer(new Language(languageTag)));
-		}
-		catch (Exception exception)
-		{
-			throw new SkipException($"A Windows speech recognizer for {languageTag} cannot be created on this machine ({exception.GetType().Name}: {exception.Message}).");
-		}
-	}
+	// A compilation takes about a millisecond, and the main thread can stall that long (a JIT compilation, a GC, a busy machine) before the start waits
+	// for it. A start whose compilation has ended goes on to the session in the same main-thread turn (where it fails if the online speech privacy
+	// statement is declined), which says nothing about a release during the compilation, so a test whose start must still compile runs again on a new
+	// implementation, and fails only when no attempt's start still compiled
+	const int attemptsAtAStartThatStillCompiles = 5;
 
 	// The rows are enum members, so that each test name says how the recognizer was released
 	public enum CompilingRecognizerRelease
@@ -34,102 +28,6 @@ public sealed partial class SpeechToTextTests
 		Stop,
 		Dispose,
 		NewerStart
-	}
-
-	// Initialize reads the culture's name after the start released the recognizer before it and before it creates its own, so a test can look
-	// at the released recognizer there
-	sealed class NameReadReportingCulture(string name, Action onNameRead) : CultureInfo(name)
-	{
-		public override string Name
-		{
-			get
-			{
-				onNameRead();
-				return base.Name;
-			}
-		}
-	}
-
-	// State returns a cached value even on a closed recognizer, while Timeouts fails with RO_E_CLOSED, which .NET reports as an ObjectDisposedException
-	static bool IsClosed(SpeechRecognizer recognizer)
-	{
-		try
-		{
-			_ = recognizer.Timeouts;
-			return false;
-		}
-		catch (ObjectDisposedException)
-		{
-			return true;
-		}
-	}
-
-	// The lifetime that counts a recognizer's running operations; the commit before the fix has none, and it closed a released recognizer at once
-	static object? GetLifetime(ISpeechToText speech) =>
-		typeof(SpeechToTextImplementation).GetField("speechRecognizerLifetime", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(speech);
-
-	// IsType fails on a count of another type, which would otherwise read as no running operation
-	static int RunningOperations(object lifetime) => Assert.IsType<int>(GetLifetimeType().GetField("runningOperations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(lifetime));
-
-	// SpeechInternals reaches the two speech implementations only; the lifetime is a private nested type of SpeechToTextImplementation
-	static Type GetLifetimeType() =>
-		typeof(SpeechToTextImplementation).GetNestedType("SpeechRecognizerLifetime", BindingFlags.NonPublic)!;
-
-	// A released recognizer is closed as soon as its compilation has ended, which on a slow runner can happen before the check: a closed recognizer
-	// is a failure only while its lifetime still counts a running operation. IsClosed comes first, because a released lifetime's count only falls
-	static bool IsClosedBeforeItsOperationsEnded(SpeechRecognizer recognizer, object? lifetime) =>
-		IsClosed(recognizer) && (lifetime is null || RunningOperations(lifetime) > 0);
-
-	// Proves that IsClosed can tell a closed recognizer on this machine, so that a test that asserts a recognizer is not closed cannot pass vacuously
-	static async Task AssertIsClosedDetectsAClosedRecognizerAsync()
-	{
-		var recognizer = await CreateIdleRecognizerOrSkipAsync();
-		Assert.False(IsClosed(recognizer));
-
-		recognizer.Dispose();
-
-		Assert.True(IsClosed(recognizer), "IsClosed cannot tell a closed recognizer on this machine");
-	}
-
-	// A compilation takes about a millisecond, and the main thread can stall that long (a JIT compilation, a GC, a busy machine) before the start waits
-	// for it. A start whose compilation has ended goes on to the session in the same main-thread turn (where it fails if the online speech privacy
-	// statement is declined), which says nothing about a release during the compilation, so a test whose start must still compile runs again on a new
-	// implementation, and fails only when no attempt's start still compiled
-	const int attemptsAtAStartThatStillCompiles = 5;
-
-	sealed class StartNoLongerCompilesException(string message) : Exception(message);
-
-	async Task RunUntilTheStartStillCompilesAsync(Func<ISpeechToText, Task> attempt)
-	{
-		for (var attemptNumber = 1; ; attemptNumber++)
-		{
-			var speech = CreateImplementation();
-			try
-			{
-				await attempt(speech);
-				return;
-			}
-			catch (StartNoLongerCompilesException) when (attemptNumber < attemptsAtAStartThatStillCompiles)
-			{
-				await speech.DisposeAsync();
-			}
-		}
-	}
-
-	// Called in the main-thread turn right after a start, before anything releases its recognizer. IsClosedBeforeItsOperationsEnded excuses a closed
-	// recognizer whose lifetime counts nothing, which is sound only if the lifetime counted the compilation: one that does not lets a release close the
-	// recognizer at once, while it compiles
-	static void AssertTheStartStillCompiles(Task start, string startName, object? lifetime = null)
-	{
-		if (start.IsCompleted)
-		{
-			throw new StartNoLongerCompilesException($"The {startName} ended before it waited for the compilation: {start.Exception}");
-		}
-
-		if (lifetime is not null && RunningOperations(lifetime) is 0)
-		{
-			throw new StartNoLongerCompilesException("The lifetime does not count the compilation, so a release can close the recognizer while it compiles");
-		}
 	}
 
 	// Nothing was started: the null check of StopRecording short-circuits, so neither the token nor StopAsync is reached.
@@ -307,18 +205,6 @@ public sealed partial class SpeechToTextTests
 		Assert.IsType<NotSupportedException>(result.Exception);
 
 		await speech.DisposeAsync();
-	}
-
-	static void SkipUnlessSystemSpeechHasAnEnglishRecognizer()
-	{
-		try
-		{
-			using var engine = new System.Speech.Recognition.SpeechRecognitionEngine(EnglishUnitedStates);
-		}
-		catch (Exception exception)
-		{
-			throw new SkipException($"Needs a System.Speech recognizer for en-US (a Windows desktop recognizer; the speech language packs in Settings are not used by System.Speech) ({exception.GetType().Name}: {exception.Message}).");
-		}
 	}
 
 	// StartListenAsync runs synchronously until Initialize waits for CompileConstraintsAsync, and the stop releases an idle recognizer without
@@ -656,4 +542,118 @@ public sealed partial class SpeechToTextTests
 
 		await speech.DisposeAsync();
 	}
+
+	static async Task<SpeechRecognizer> CreateIdleRecognizerOrSkipAsync(string languageTag = "en-US")
+	{
+		try
+		{
+			return await InvokeOnMainThreadAsync(() => new SpeechRecognizer(new Language(languageTag)));
+		}
+		catch (Exception exception)
+		{
+			throw new SkipException($"A Windows speech recognizer for {languageTag} cannot be created on this machine ({exception.GetType().Name}: {exception.Message}).");
+		}
+	}
+
+	// State returns a cached value even on a closed recognizer, while Timeouts fails with RO_E_CLOSED, which .NET reports as an ObjectDisposedException
+	static bool IsClosed(SpeechRecognizer recognizer)
+	{
+		try
+		{
+			_ = recognizer.Timeouts;
+			return false;
+		}
+		catch (ObjectDisposedException)
+		{
+			return true;
+		}
+	}
+
+	// The lifetime that counts a recognizer's running operations; the commit before the fix has none, and it closed a released recognizer at once
+	static object? GetLifetime(ISpeechToText speech) =>
+		typeof(SpeechToTextImplementation).GetField("speechRecognizerLifetime", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(speech);
+
+	// IsType fails on a count of another type, which would otherwise read as no running operation
+	static int RunningOperations(object lifetime) => Assert.IsType<int>(GetLifetimeType().GetField("runningOperations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(lifetime));
+
+	// SpeechInternals reaches the two speech implementations only; the lifetime is a private nested type of SpeechToTextImplementation
+	static Type GetLifetimeType() =>
+		typeof(SpeechToTextImplementation).GetNestedType("SpeechRecognizerLifetime", BindingFlags.NonPublic)!;
+
+	// A released recognizer is closed as soon as its compilation has ended, which on a slow runner can happen before the check: a closed recognizer
+	// is a failure only while its lifetime still counts a running operation. IsClosed comes first, because a released lifetime's count only falls
+	static bool IsClosedBeforeItsOperationsEnded(SpeechRecognizer recognizer, object? lifetime) =>
+		IsClosed(recognizer) && (lifetime is null || RunningOperations(lifetime) > 0);
+
+	// Proves that IsClosed can tell a closed recognizer on this machine, so that a test that asserts a recognizer is not closed cannot pass vacuously
+	static async Task AssertIsClosedDetectsAClosedRecognizerAsync()
+	{
+		var recognizer = await CreateIdleRecognizerOrSkipAsync();
+		Assert.False(IsClosed(recognizer));
+
+		recognizer.Dispose();
+
+		Assert.True(IsClosed(recognizer), "IsClosed cannot tell a closed recognizer on this machine");
+	}
+
+	// Called in the main-thread turn right after a start, before anything releases its recognizer. IsClosedBeforeItsOperationsEnded excuses a closed
+	// recognizer whose lifetime counts nothing, which is sound only if the lifetime counted the compilation: one that does not lets a release close the
+	// recognizer at once, while it compiles
+	static void AssertTheStartStillCompiles(Task start, string startName, object? lifetime = null)
+	{
+		if (start.IsCompleted)
+		{
+			throw new StartNoLongerCompilesException($"The {startName} ended before it waited for the compilation: {start.Exception}");
+		}
+
+		if (lifetime is not null && RunningOperations(lifetime) is 0)
+		{
+			throw new StartNoLongerCompilesException("The lifetime does not count the compilation, so a release can close the recognizer while it compiles");
+		}
+	}
+
+	static void SkipUnlessSystemSpeechHasAnEnglishRecognizer()
+	{
+		try
+		{
+			using var engine = new System.Speech.Recognition.SpeechRecognitionEngine(EnglishUnitedStates);
+		}
+		catch (Exception exception)
+		{
+			throw new SkipException($"Needs a System.Speech recognizer for en-US (a Windows desktop recognizer; the speech language packs in Settings are not used by System.Speech) ({exception.GetType().Name}: {exception.Message}).");
+		}
+	}
+
+	async Task RunUntilTheStartStillCompilesAsync(Func<ISpeechToText, Task> attempt)
+	{
+		for (var attemptNumber = 1; ; attemptNumber++)
+		{
+			var speech = CreateImplementation();
+			try
+			{
+				await attempt(speech);
+				return;
+			}
+			catch (StartNoLongerCompilesException) when (attemptNumber < attemptsAtAStartThatStillCompiles)
+			{
+				await speech.DisposeAsync();
+			}
+		}
+	}
+
+	// Initialize reads the culture's name after the start released the recognizer before it and before it creates its own, so a test can look
+	// at the released recognizer there
+	sealed class NameReadReportingCulture(string name, Action onNameRead) : CultureInfo(name)
+	{
+		public override string Name
+		{
+			get
+			{
+				onNameRead();
+				return base.Name;
+			}
+		}
+	}
+
+	sealed class StartNoLongerCompilesException(string message) : Exception(message);
 }

@@ -33,7 +33,18 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	// How long a test watches the system bars to show that something did NOT change them; a change that does happen is seen well within it.
 	const int systemBarsWatchTimeout = 2000;
 
+	// Guards against a hang. Android 11 can freeze the UI thread for 4 s, twice in a row, while it waits for a graphics buffer, and an activity
+	// is destroyed on that thread. Android itself waits up to 10 s for an activity to become idle before it destroys a finished one.
+	const int activityDestroyTimeout = 30000;
+
 	static readonly FieldInfo fullScreenWindowRemovalWatcherField = typeof(MauiMediaElement).GetField("fullScreenWindowRemovalWatcher", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+	public enum FullscreenExit
+	{
+		Button,
+		Detaching,
+		Disposing
+	}
 
 	[Fact]
 	public async Task ConstructorsWithAContextCreateAnEmptyView()
@@ -1165,13 +1176,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	public enum FullscreenExit
-	{
-		Button,
-		Detaching,
-		Disposing
-	}
-
 	// Leaving full screen stops the window listener of the view, which the window must then no longer reference. A stopped listener does
 	// nothing, so only its collection shows that it was taken out of the window. The window stays alive here (its activity does not finish), as
 	// the window of a page that removes the view does. Full screen is entered before the window attaches (the decor view's floating observer
@@ -1526,21 +1530,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	// Full screen on Android 11 and later goes through the window insets controller; before that it sets (and later restores) the
-	// decor view's system UI flags.
-	static void AssertFullscreenSystemUi(AWindow window, SystemUiFlags flagsBefore)
-	{
-		if (OperatingSystem.IsAndroidVersionAtLeast(30))
-		{
-			Assert.False(AreSystemBarsVisible(window));
-		}
-		else
-		{
-			Assert.Equal(legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
-			Assert.NotEqual(flagsBefore & legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
-		}
-	}
-
 	[Fact]
 	public async Task FullscreenButtonChangesTheFullScreenStateOfTheMediaElementAndRaisesFullScreenStateChanged()
 	{
@@ -1612,6 +1601,21 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		Assert.Equal(2, fullScreenStateChanges.Count);
 	}
 
+	// Full screen on Android 11 and later goes through the window insets controller; before that it sets (and later restores) the
+	// decor view's system UI flags.
+	static void AssertFullscreenSystemUi(AWindow window, SystemUiFlags flagsBefore)
+	{
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			Assert.False(AreSystemBarsVisible(window));
+		}
+		else
+		{
+			Assert.Equal(legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
+			Assert.NotEqual(flagsBefore & legacyFullscreenFlags, window.DecorView.SystemUiFlags & legacyFullscreenFlags);
+		}
+	}
+
 	static AWindow GetActivityWindow() =>
 		MauiPlatform.CurrentActivity?.Window ?? throw new InvalidOperationException("The runner has no activity window.");
 
@@ -1624,10 +1628,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		await WaitUntilAsync(() => platformView.IsAttachedToWindow, "The second activity never showed the view.");
 		await WaitUntilAsync(() => MauiPlatform.CurrentActivity == activity, "The second activity never became the current activity.");
 	}
-
-	// Guards against a hang. Android 11 can freeze the UI thread for 4 s, twice in a row, while it waits for a graphics buffer, and an activity
-	// is destroyed on that thread. Android itself waits up to 10 s for an activity to become idle before it destroys a finished one.
-	const int activityDestroyTimeout = 30000;
 
 	static async Task FinishAsync(MediaElementHostActivity activity)
 	{

@@ -18,8 +18,10 @@ public sealed class TestDialogFragment : DialogFragment
 
 	public WindowManagerFlags FlagsWhenShown { get; private set; }
 
-	public override AView? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState) =>
-		new Android.Widget.TextView(RequireContext()) { Text = nameof(TestDialogFragment) };
+	public AWindow DialogWindow => Dialog?.Window ?? throw new InvalidOperationException("The dialog fragment has no dialog window yet.");
+
+	// The test that GetCurrentWindow applies to a dialog fragment.
+	public bool IsShowingAndVisible => Dialog is { IsShowing: true, Window: not null } && IsVisible;
 
 	public static TestDialogFragment Show(string tag)
 	{
@@ -44,10 +46,8 @@ public sealed class TestDialogFragment : DialogFragment
 		return fragment;
 	}
 
-	public AWindow DialogWindow => Dialog?.Window ?? throw new InvalidOperationException("The dialog fragment has no dialog window yet.");
-
-	// The test that GetCurrentWindow applies to a dialog fragment.
-	public bool IsShowingAndVisible => Dialog is { IsShowing: true, Window: not null } && IsVisible;
+	public override AView? OnCreateView(LayoutInflater inflater, ViewGroup? container, Bundle? savedInstanceState) =>
+		new Android.Widget.TextView(RequireContext()) { Text = nameof(TestDialogFragment) };
 
 	public void HideDialog() => Dialog?.Hide();
 

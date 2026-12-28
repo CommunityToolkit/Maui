@@ -13,11 +13,15 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 ### General Guidelines
 * Use GitHub Copilot to assist with code completion, documentation, and generating boilerplate code.
 * Always review and test the code suggested by GitHub Copilot to ensure it meets the project's standards and requirements.
+* When reviewing a pull request, don't comment on member order or formatting: the nightly formatting bot fixes them. They never block a pull request or cost another review round.
 
 ### Specific to .NET MAUI
 * Ensure that any UI components or controls are compatible with .NET MAUI.
 * Avoid using Xamarin.Forms-specific code unless there is a direct .NET MAUI equivalent.
 * Follow the project's coding style and best practices as outlined in the [contributing](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md) document.
+
+### Third-party assets
+* When adding, replacing or reviewing third-party assets, follow the [third-party asset review instructions](instructions/third-party-assets.instructions.md).
 
 ### .NET and .NET MAUI Versions
 * The libraries pin the first .NET SDK of each major version (11.0.100) and the oldest .NET MAUI release they support (`MauiPackageVersion` in `Directory.Build.props`), so apps can use any later release.
@@ -47,6 +51,7 @@ This document provides guidelines for using GitHub Copilot to contribute to the 
 * Split every test method (unit and device) into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. A test with nothing to arrange still marks `// Act` and `// Assert`; when acting and asserting interleave, label each step (`// Act`, `// Assert`, `// Act`, `// Assert`). A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
 * Follow the Naming Conventions section below, and the naming guidelines for enums and property names.
 * Code that reads or formats with **CurrentCulture** or takes a **CultureInfo** must be tested in Turkish (tr-TR, az-Latn-AZ) and the other notorious cultures; see `.github/instructions/culture.instructions.md`.
+* Source generators follow the C# team's guidelines and our own rules: find code through a marker attribute with `ForAttributeWithMetadataName`, never by scanning classes for an interface or a base type; pass only comparable values (`record`s, `EquatableArray<T>`) through the pipeline, never symbols, syntax nodes, locations or compilations; write plain text, without `NormalizeWhitespace`; report diagnostics in a separate analyzer; and test that an unrelated edit reuses every cached output. Don't copy an existing generator without checking it: [#3624](https://github.com/CommunityToolkit/Maui/issues/3624) lists the ones that don't follow the rules yet. See `.github/instructions/source-generators.instructions.md`.
 * Every pattern that an analyzer reports, and every similar pattern that it must not report, needs a test, with `tr-TR` and `az-Latn-AZ` cases for what the analyzer and its code fixes emit.
 * Prefer native controls. When a platform has a native control for the job, use it through a handler: a `View` with an interface and a handler per platform in `CommunityToolkit.Maui.Core`, as `ColorPicker` and `SegmentedControl` do. Decide per platform: where one has no such control, build it in that platform's handler from its own native classes, and keep the native control on the others. Draw a control, or compose it from .NET MAUI views, only when native controls can't do the job, and say why in the PR description. When you review a PR, flag a new control that skips an available native one. Full rules: [CONTRIBUTING.md](../CONTRIBUTING.md#prefer-native-controls).
 * Keep view hierarchies flat. Never add a layout or `ContentView` level only to wrap a view, for example to clip, animate or pad it: every level adds its own measure and arrange to each layout pass, which costs most in lists. Use the view or layout that is already there (its own properties, Grid rows, a custom `ILayoutManager`). Full rules: [CONTRIBUTING.md](../CONTRIBUTING.md#keep-view-hierarchies-flat).
@@ -64,13 +69,9 @@ Every new or changed Sample page starts with a header: a first `Label` that says
 * Full rules: CONTRIBUTING.md, "Mark OS-version limits with [SupportedOSPlatform]".
 
 ### Element Positioning
-Follow this member order. `StyleCop.Analyzers` isn't referenced yet, so the build doesn't check it (rules SA1201, SA1202, SA1204, SA1214 and SA1215). Always write new and modified C# code in this order:
-* **Within a type, members appear in this order:** fields → constructors → finalizers/destructors → delegates → events → enums → interfaces → properties → indexers → methods.
-* **Within each member kind, order by access level:** public → internal → protected internal → protected → private protected → private.
-* **Within the same member kind and access level:** static members before instance members; readonly fields before non-readonly fields.
-* **Within a file:** usings → namespace → delegates → enums → interfaces → structs → classes; static classes before non-static classes of the same access level.
-* To fix violations, reorder the members to comply with these rules, or use the IDE code fix (lightbulb). When a `BindableProperty`/`BindablePropertyKey` static initializer depends on another field, initialization order takes precedence; add a comment that says why.
+Write new and modified C# code in this order: by kind (fields, constructors, finalizers, delegates, events, enums, interfaces, extension blocks, properties, indexers, conversion operators, operators, methods, nested types), then by access level, static before instance, readonly fields first (StyleCop rules SA1201, SA1202, SA1204, SA1214 and SA1215). Full order, with the exceptions: [Element Positioning](instructions/codestyle.instructions.md#element-positioning).
 
+The nightly bot runs `eng/format.ps1`, which formats the code and puts members in order, and opens a pull request with the result. No project references StyleCop.
 
 ### Debug Logging
 * Always use `Trace.WriteLine()` instead of `Debug.WriteLine` for debug logging because `Debug.WriteLine` is removed by the compiler in Release builds
@@ -321,7 +322,7 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 * A failed CI run blocks a release. Keep every unit-test and device-test check green.
 * Fixing a flaky test is welcome: find the race (in the test, the library or the platform), prove it with evidence (logs, stacks, repeated runs) and fix the cause.
 * Never delete, skip, weaken or blanket-retry a valid test to get green. Improve the test instead.
-* Retry only infrastructure failures and proven platform crashes with a narrow signature. `eng/devices` retries a leg once on CI for infrastructure failures and for the four Android platform crashes listed in `eng/devices/README.md`, only when the crash explains every failure, and shows every retry in the run summary and `gate.json`.
+* Retry only infrastructure failures and proven platform crashes with a narrow signature. `eng/devices` retries a leg once on CI for infrastructure failures, and once for each of up to two different Android platform crashes listed in `eng/devices/README.md`, only when the crash explains every failure, and shows every retry in the run summary and `gate.json`.
 
 ## Realistic Scenarios
 * Review, fix and test the flows that real app developers write and their users hit.
@@ -338,9 +339,11 @@ Read and follow our [Pull Request template](https://github.com/CommunityToolkit/
 ## Documentation and Samples in Every Pull Request
 * Every pull request that adds, changes or removes public API or behavior has a docs pull request in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/` (published at https://learn.microsoft.com/dotnet/communitytoolkit/maui/).
 * Open the docs pull request as a **draft** and leave it a draft until the release ships. Link it in the PR template's checklist line ("Documentation created or updated").
+* Each control, converter, behavior or other feature has its own docs page, in the fixed format of its kind. Its samples are compiled and run before they are published, and it shows the `using` lines that they need. The pages that a change needs, their format and the rules for samples, tables and text: [docs.instructions.md](instructions/docs.instructions.md).
 * Never use the null-forgiving operator (`!`) in documentation, except to show what not to do: docs pages, XML docs, the wiki, READMEs and release notes, code samples included. Developers copy our samples. Use the element's name (`SaveButton.IsEnabled = false`), a type pattern (`sender is Button button`) or a null check. When you review a pull request, flag it.
 * Add or update the matching usage in the sample app (`samples/CommunityToolkit.Maui.Sample`) and tests for the change. If either is omitted, the description says why.
-* When reviewing, flag a change to public API or behavior that has no docs pull request link.
+* When reviewing, flag a change to public API or behavior that has no docs pull request link, unless the PR checklist gives a correct reason why no page changes.
+* When reviewing, check the linked docs pull request too, by the list at the end of [docs.instructions.md](instructions/docs.instructions.md). It also says what to do when you can't read the docs pull request.
 
 ## Breaking Changes, Release Notes and Obsolete APIs
 * A pull request that breaks the public API gets the `breaking change` label. One that changes only behavior may need the label too: a maintainer decides, based on the impact on existing apps and on whether it is a bug fix that only affects apps that used the library incorrectly. When reviewing, point out the behavior change and leave the decision to the maintainer. Both kinds have a "Breaking changes and release notes" section in their description: what changed, who is affected and how to migrate.

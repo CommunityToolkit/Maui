@@ -16,20 +16,6 @@ public sealed partial class OfflineSpeechToTextTests
 {
 	const BindingFlags allInstanceMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-	static RecognizeCompletedEventArgs CreateRecognizeCompletedEventArgs(Exception? error, bool cancelled) =>
-		(RecognizeCompletedEventArgs)Activator.CreateInstance(typeof(RecognizeCompletedEventArgs), allInstanceMembers, null, [null, false, false, false, TimeSpan.Zero, error, cancelled, null], null)!;
-
-	static SpeechRecognizedEventArgs CreateSpeechRecognizedEventArgs(string text)
-	{
-		// RecognitionResult wraps a native SAPI result; its Text is the string that RecognizedPhrase keeps in _text.
-		var result = (RecognitionResult)RuntimeHelpers.GetUninitializedObject(typeof(RecognitionResult));
-		typeof(RecognizedPhrase).GetField("_text", allInstanceMembers)!.SetValue(result, text);
-
-		return (SpeechRecognizedEventArgs)Activator.CreateInstance(typeof(SpeechRecognizedEventArgs), allInstanceMembers, null, [result], null)!;
-	}
-
-	static string GetRecognitionText(ISpeechToText speech) => SpeechInternals.GetField<string>(speech, "recognitionText")!;
-
 	[Fact]
 	public async Task RecognizeCompletedWithoutAnErrorCompletesWithTheRecognizedText()
 	{
@@ -145,18 +131,6 @@ public sealed partial class OfflineSpeechToTextTests
 		await speech.DisposeAsync();
 	}
 
-	static SpeechRecognitionEngine CreateIdleEngineOrSkip()
-	{
-		try
-		{
-			return new SpeechRecognitionEngine(EnglishUnitedStates);
-		}
-		catch (Exception exception)
-		{
-			throw new SkipException($"No System.Speech recognizer for en-US is installed on this machine ({exception.GetType().Name}: {exception.Message}).");
-		}
-	}
-
 	[Fact]
 	public async Task IdleEngineIsStoppedAndStopListenAsyncReleasesIt()
 	{
@@ -222,25 +196,6 @@ public sealed partial class OfflineSpeechToTextTests
 		await speech.DisposeAsync();
 	}
 
-	// Mirrors the toolkit's start: System.Speech 11.0.0's SpeechRecognitionEngine(CultureInfo) takes a recognizer for exactly en-US or,
-	// failing that, one for the same language (en-GB, en-AU, en-IN, ...), and throws ArgumentException only when there is neither.
-	static bool CanCreateEnglishEngine()
-	{
-		try
-		{
-			using var engine = new SpeechRecognitionEngine(EnglishUnitedStates);
-			return true;
-		}
-		catch (ArgumentException)
-		{
-			return false;
-		}
-		catch (Exception exception)
-		{
-			throw new SkipException($"System.Speech cannot create a recognizer on this machine ({exception.GetType().Name}: {exception.Message}).");
-		}
-	}
-
 	// Decompiled System.Speech 11.0.0: without a recognizer for English the engine constructor throws ArgumentException; with one but
 	// without a default audio input, SetInputToDefaultAudioDevice reports SAPI's SPERR_NOT_FOUND as InvalidOperationException. With an
 	// AutoStopSilenceTimeout the start also creates the toolkit's silence timer before the audio input is chosen; the default options
@@ -303,41 +258,6 @@ public sealed partial class OfflineSpeechToTextTests
 
 		await speech.DisposeAsync();
 		Assert.Null(GetRecognizer(speech));
-	}
-
-	// A packaged app gets the microphone only once a person allowed it. The first time such an app opens the microphone, Windows shows a
-	// consent prompt ("Let ... access your microphone?"), the recognizer hears nothing until someone answers, and the prompt stays in
-	// front of the tests that follow; a run that nobody watches never answers. An unpackaged app follows the "Let desktop apps access
-	// your microphone" setting instead.
-	static void SkipWhenListeningWouldAskForMicrophoneAccess()
-	{
-		if (AppInfo.PackagingModel is not AppPackagingModel.Packaged || !CanListenInEnglish())
-		{
-			return;
-		}
-
-		var access = AppCapability.Create("microphone").CheckAccess();
-		Skip.If(access is not AppCapabilityAccessStatus.Allowed, $"Microphone access of this packaged app is {access}: Windows asks a person the first time the app opens the microphone (or Settings > Privacy & security > Microphone), which nobody does in a headless run.");
-	}
-
-	static bool CanListenInEnglish()
-	{
-		if (!CanCreateEnglishEngine())
-		{
-			return false;
-		}
-
-		try
-		{
-			using var engine = new SpeechRecognitionEngine(EnglishUnitedStates);
-			engine.SetInputToDefaultAudioDevice();
-			return true;
-		}
-		catch (InvalidOperationException)
-		{
-			// SetInputToDefaultAudioDevice reports SAPI's SPERR_NOT_FOUND as InvalidOperationException when there is no default audio input.
-			return false;
-		}
 	}
 
 	// System.Speech 11.0.0 applies InitialSilenceTimeout and BabbleTimeout only in RecognizeMode.Single (RecognizerBase.
@@ -422,5 +342,85 @@ public sealed partial class OfflineSpeechToTextTests
 		Assert.Equal(status is Microsoft.Maui.ApplicationModel.PermissionStatus.Granted, granted);
 
 		await speech.DisposeAsync();
+	}
+
+	static RecognizeCompletedEventArgs CreateRecognizeCompletedEventArgs(Exception? error, bool cancelled) =>
+		(RecognizeCompletedEventArgs)Activator.CreateInstance(typeof(RecognizeCompletedEventArgs), allInstanceMembers, null, [null, false, false, false, TimeSpan.Zero, error, cancelled, null], null)!;
+
+	static SpeechRecognizedEventArgs CreateSpeechRecognizedEventArgs(string text)
+	{
+		// RecognitionResult wraps a native SAPI result; its Text is the string that RecognizedPhrase keeps in _text.
+		var result = (RecognitionResult)RuntimeHelpers.GetUninitializedObject(typeof(RecognitionResult));
+		typeof(RecognizedPhrase).GetField("_text", allInstanceMembers)!.SetValue(result, text);
+
+		return (SpeechRecognizedEventArgs)Activator.CreateInstance(typeof(SpeechRecognizedEventArgs), allInstanceMembers, null, [result], null)!;
+	}
+
+	static string GetRecognitionText(ISpeechToText speech) => SpeechInternals.GetField<string>(speech, "recognitionText")!;
+
+	static SpeechRecognitionEngine CreateIdleEngineOrSkip()
+	{
+		try
+		{
+			return new SpeechRecognitionEngine(EnglishUnitedStates);
+		}
+		catch (Exception exception)
+		{
+			throw new SkipException($"No System.Speech recognizer for en-US is installed on this machine ({exception.GetType().Name}: {exception.Message}).");
+		}
+	}
+
+	// Mirrors the toolkit's start: System.Speech 11.0.0's SpeechRecognitionEngine(CultureInfo) takes a recognizer for exactly en-US or,
+	// failing that, one for the same language (en-GB, en-AU, en-IN, ...), and throws ArgumentException only when there is neither.
+	static bool CanCreateEnglishEngine()
+	{
+		try
+		{
+			using var engine = new SpeechRecognitionEngine(EnglishUnitedStates);
+			return true;
+		}
+		catch (ArgumentException)
+		{
+			return false;
+		}
+		catch (Exception exception)
+		{
+			throw new SkipException($"System.Speech cannot create a recognizer on this machine ({exception.GetType().Name}: {exception.Message}).");
+		}
+	}
+
+	// A packaged app gets the microphone only once a person allowed it. The first time such an app opens the microphone, Windows shows a
+	// consent prompt ("Let ... access your microphone?"), the recognizer hears nothing until someone answers, and the prompt stays in
+	// front of the tests that follow; a run that nobody watches never answers. An unpackaged app follows the "Let desktop apps access
+	// your microphone" setting instead.
+	static void SkipWhenListeningWouldAskForMicrophoneAccess()
+	{
+		if (AppInfo.PackagingModel is not AppPackagingModel.Packaged || !CanListenInEnglish())
+		{
+			return;
+		}
+
+		var access = AppCapability.Create("microphone").CheckAccess();
+		Skip.If(access is not AppCapabilityAccessStatus.Allowed, $"Microphone access of this packaged app is {access}: Windows asks a person the first time the app opens the microphone (or Settings > Privacy & security > Microphone), which nobody does in a headless run.");
+	}
+
+	static bool CanListenInEnglish()
+	{
+		if (!CanCreateEnglishEngine())
+		{
+			return false;
+		}
+
+		try
+		{
+			using var engine = new SpeechRecognitionEngine(EnglishUnitedStates);
+			engine.SetInputToDefaultAudioDevice();
+			return true;
+		}
+		catch (InvalidOperationException)
+		{
+			// SetInputToDefaultAudioDevice reports SAPI's SPERR_NOT_FOUND as InvalidOperationException when there is no default audio input.
+			return false;
+		}
 	}
 }

@@ -35,10 +35,6 @@ public static class FilesActivityResultManagerState
 	public static Type PendingRequestType { get; } = managerType.GetNestedType("PendingRequest", BindingFlags.NonPublic)
 		?? throw new InvalidOperationException("ActivityResultManager.PendingRequest was not found.");
 
-	static System.Collections.IDictionary PendingTable =>
-		(System.Collections.IDictionary)(managerType.GetField("pendingRequests", anyMember)?.GetValue(null)
-			?? throw new InvalidOperationException("ActivityResultManager.pendingRequests was not found."));
-
 	public static IReadOnlyList<string> PendingKeys
 	{
 		get
@@ -62,6 +58,10 @@ public static class FilesActivityResultManagerState
 			}
 		}
 	}
+
+	static System.Collections.IDictionary PendingTable =>
+		(System.Collections.IDictionary)(managerType.GetField("pendingRequests", anyMember)?.GetValue(null)
+			?? throw new InvalidOperationException("ActivityResultManager.pendingRequests was not found."));
 
 	static Lock PendingLock =>
 		(Lock)(managerType.GetField("pendingRequestsLock", anyMember)?.GetValue(null)
@@ -99,6 +99,27 @@ public static class FilesActivityResultManagerState
 		ActivityResultManager.HandleActivityStateChanged(activity, state);
 }
 
+/// <summary>
+/// The native state that proves a launcher was unregistered: an activity's AndroidX <c>ActivityResultRegistry</c> holds the toolkit's
+/// callback for a key until then.
+/// </summary>
+public static class FilesActivityResultRegistry
+{
+	const string callbackTableName = "keyToCallback";
+
+	public static IReadOnlyList<string> RegisteredKeys(ComponentActivity activity)
+	{
+		var registryClass = Java.Lang.Class.FromType(typeof(ActivityResultRegistry));
+		var field = registryClass.GetDeclaredFields()?.FirstOrDefault(declared => declared.Name == callbackTableName)
+			?? throw new InvalidOperationException($"ActivityResultRegistry has no field {callbackTableName}. Declared fields: {string.Join(", ", registryClass.GetDeclaredFields()?.Select(declared => declared.Name) ?? [])}.");
+		field.Accessible = true;
+
+		var table = field.Get(activity.ActivityResultRegistry)?.JavaCast<Java.Util.IMap>()
+			?? throw new InvalidOperationException($"ActivityResultRegistry.{callbackTableName} is null.");
+
+		return [.. table.KeySet()!.Cast<object?>().Select(key => key?.ToString() ?? string.Empty)];
+	}
+}
 public sealed class FilesPendingRequest
 {
 	const BindingFlags anyMember = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -108,8 +129,6 @@ public sealed class FilesPendingRequest
 			?? throw new InvalidOperationException("PendingRequest could not be created.");
 
 	FilesPendingRequest(object instance) => Instance = instance;
-
-	public static FilesPendingRequest FromTracked(string key) => new(FilesActivityResultManagerState.GetTracked(key));
 
 	public object Instance { get; }
 
@@ -126,6 +145,8 @@ public sealed class FilesPendingRequest
 	public ActivityResultLauncher? Launcher => (ActivityResultLauncher?)Field("launcher");
 
 	public string State => Field("state")?.ToString() ?? throw new InvalidOperationException("PendingRequest.state is null.");
+
+	public static FilesPendingRequest FromTracked(string key) => new(FilesActivityResultManagerState.GetTracked(key));
 
 	public void Register(ComponentActivity activity) => Invoke(nameof(Register), activity);
 
@@ -164,27 +185,5 @@ public sealed class FilesPendingRequest
 		{
 			ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
 		}
-	}
-}
-
-/// <summary>
-/// The native state that proves a launcher was unregistered: an activity's AndroidX <c>ActivityResultRegistry</c> holds the toolkit's
-/// callback for a key until then.
-/// </summary>
-public static class FilesActivityResultRegistry
-{
-	const string callbackTableName = "keyToCallback";
-
-	public static IReadOnlyList<string> RegisteredKeys(ComponentActivity activity)
-	{
-		var registryClass = Java.Lang.Class.FromType(typeof(ActivityResultRegistry));
-		var field = registryClass.GetDeclaredFields()?.FirstOrDefault(declared => declared.Name == callbackTableName)
-			?? throw new InvalidOperationException($"ActivityResultRegistry has no field {callbackTableName}. Declared fields: {string.Join(", ", registryClass.GetDeclaredFields()?.Select(declared => declared.Name) ?? [])}.");
-		field.Accessible = true;
-
-		var table = field.Get(activity.ActivityResultRegistry)?.JavaCast<Java.Util.IMap>()
-			?? throw new InvalidOperationException($"ActivityResultRegistry.{callbackTableName} is null.");
-
-		return [.. table.KeySet()!.Cast<object?>().Select(key => key?.ToString() ?? string.Empty)];
 	}
 }

@@ -80,8 +80,6 @@ public sealed class ObjectiveCMethodReplacement : IDisposable
 // answers the microphone consent prompt.
 public sealed class SpeechFrameworkStub : IDisposable
 {
-	static SpeechFrameworkStub? current;
-
 	static readonly RecognitionTaskImplementation recognitionTask = RecognitionTask;
 	static readonly BoolGetterImplementation isAvailable = IsAvailableGetter;
 	static readonly BoolSetterImplementation setSupportsOnDeviceRecognition = SetSupportsOnDeviceRecognition;
@@ -91,6 +89,8 @@ public sealed class SpeechFrameworkStub : IDisposable
 	static readonly PointerGetterImplementation availableModes = AvailableModesGetter;
 	static readonly SetModeImplementation setMode = SetMode;
 	static readonly SetActiveImplementation setActive = SetActive;
+
+	static SpeechFrameworkStub? current;
 
 	readonly List<ObjectiveCMethodReplacement> replacements = [];
 	readonly List<Exception> failures = [];
@@ -237,35 +237,6 @@ public sealed class SpeechFrameworkStub : IDisposable
 		if (failures.Count > 0)
 		{
 			throw new AggregateException("A stubbed Objective-C method failed.", failures);
-		}
-	}
-
-	void Restore()
-	{
-		for (var index = replacements.Count - 1; index >= 0; index--)
-		{
-			replacements[index].Dispose();
-		}
-
-		replacements.Clear();
-		if (ReferenceEquals(current, this))
-		{
-			current = null;
-		}
-	}
-
-	ObjectiveCMethodReplacement Replace(string className, string selector, Delegate implementation)
-	{
-		var replacement = ObjectiveCMethodReplacement.ReplaceInstanceMethod(className, selector, implementation);
-		replacements.Add(replacement);
-		return replacement;
-	}
-
-	void Record(Exception exception)
-	{
-		lock (failures)
-		{
-			failures.Add(exception);
 		}
 	}
 
@@ -464,5 +435,34 @@ public sealed class SpeechFrameworkStub : IDisposable
 		}
 
 		return 0;
+	}
+
+	void Restore()
+	{
+		for (var index = replacements.Count - 1; index >= 0; index--)
+		{
+			replacements[index].Dispose();
+		}
+
+		replacements.Clear();
+		if (ReferenceEquals(current, this))
+		{
+			current = null;
+		}
+	}
+
+	ObjectiveCMethodReplacement Replace(string className, string selector, Delegate implementation)
+	{
+		var replacement = ObjectiveCMethodReplacement.ReplaceInstanceMethod(className, selector, implementation);
+		replacements.Add(replacement);
+		return replacement;
+	}
+
+	void Record(Exception exception)
+	{
+		lock (failures)
+		{
+			failures.Add(exception);
+		}
 	}
 }

@@ -5,9 +5,6 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 
 static class BindablePropertyGeneratorDiagnostics
 {
-	const string category = "BindablePropertyGenerator";
-	const string helpLinkUriPrefix = "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#";
-
 	public static readonly DiagnosticDescriptor UnsupportedPropertyAccessibility = CreateDescriptor(
 		"MCTSG005",
 		"[BindableProperty] property has unsupported accessibility",
@@ -331,6 +328,9 @@ static class BindablePropertyGeneratorDiagnostics
 		CreateEntry(DefaultValueIsSharedStaticInstance),
 		CreateEntry(CallbackCodeDoesNotCompile),
 	]);
+
+	const string category = "BindablePropertyGenerator";
+	const string helpLinkUriPrefix = "https://learn.microsoft.com/dotnet/communitytoolkit/maui/source-generators/diagnostics#";
 
 	static DiagnosticDescriptor CreateDescriptor(string id, string title, string messageFormat, DiagnosticSeverity severity, string description) => new(
 		id,

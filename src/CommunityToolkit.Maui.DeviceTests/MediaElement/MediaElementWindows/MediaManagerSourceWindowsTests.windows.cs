@@ -19,10 +19,6 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 	// The shared [InlineData] takes non-null objects, so a null path is spelled with this marker.
 	const string nullPath = "<null>";
 
-	static string? ToPath(string marker) => marker == nullPath ? null : marker;
-
-	static Task UpdateSourceAsync(WinMediaManagerFixture fixture) => InvokeOnMainThreadAsync(async () => await fixture.Manager.UpdateSource());
-
 	[Fact]
 	public async Task UpdatingAMediaElementWithoutASourceNeverAssignsThePlayerSource()
 	{
@@ -500,35 +496,6 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Element!.Source));
 	}
 
-	static MediaSource SourceWithoutData(string source) => source switch
-	{
-		"a Uri source without a Uri" => new UriMediaSource(),
-		"a File source with a blank path" => new FileMediaSource { Path = " " },
-		"a Resource source with a blank path" => new ResourceMediaSource { Path = string.Empty },
-		"a Stream source without a stream" => new StreamMediaSource(),
-		_ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
-	};
-
-	// A stream source is used because it is set through MediaPlayerElement.Source, where the media of the player can be seen.
-	async Task<WinMediaManagerFixture> OpenAndPlayStreamAsync()
-	{
-		await RequireVideoRenderingAsync();
-
-		// Registered before the cleanup of the manager, so that the stream is disposed after the player that reads it was released (the cleanups
-		// run last registered first).
-		var stream = new MemoryStream(WinMediaAssets.ReadVideoBytes());
-		RegisterCleanup(stream.Dispose);
-		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
-		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateShouldLoopPlayback());
-		await OpenAsync(fixture.View, MediaSource.FromStream(stream), fixture.Manager);
-		await WaitUntilAsync(() => fixture.View.MediaWidth == WinMediaAssets.VideoWidth && fixture.View.MediaHeight == WinMediaAssets.VideoHeight, "The natural size was never reported.");
-		await InvokeOnMainThreadAsync(() => Assert.NotNull(fixture.Element!.Source));
-
-		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
-		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The previous media never played.");
-		return fixture;
-	}
-
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -627,5 +594,38 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 			Assert.NotSame(posterBefore, poster);
 			Assert.Null(poster.UriSource);
 		});
+	}
+
+	static string? ToPath(string marker) => marker == nullPath ? null : marker;
+
+	static Task UpdateSourceAsync(WinMediaManagerFixture fixture) => InvokeOnMainThreadAsync(async () => await fixture.Manager.UpdateSource());
+
+	static MediaSource SourceWithoutData(string source) => source switch
+	{
+		"a Uri source without a Uri" => new UriMediaSource(),
+		"a File source with a blank path" => new FileMediaSource { Path = " " },
+		"a Resource source with a blank path" => new ResourceMediaSource { Path = string.Empty },
+		"a Stream source without a stream" => new StreamMediaSource(),
+		_ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
+	};
+
+	// A stream source is used because it is set through MediaPlayerElement.Source, where the media of the player can be seen.
+	async Task<WinMediaManagerFixture> OpenAndPlayStreamAsync()
+	{
+		await RequireVideoRenderingAsync();
+
+		// Registered before the cleanup of the manager, so that the stream is disposed after the player that reads it was released (the cleanups
+		// run last registered first).
+		var stream = new MemoryStream(WinMediaAssets.ReadVideoBytes());
+		RegisterCleanup(stream.Dispose);
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateShouldLoopPlayback());
+		await OpenAsync(fixture.View, MediaSource.FromStream(stream), fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.MediaWidth == WinMediaAssets.VideoWidth && fixture.View.MediaHeight == WinMediaAssets.VideoHeight, "The natural size was never reported.");
+		await InvokeOnMainThreadAsync(() => Assert.NotNull(fixture.Element!.Source));
+
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The previous media never played.");
+		return fixture;
 	}
 }

@@ -329,6 +329,23 @@ sealed class PopoverPresenter : IPopoverPresenter
 		_ => FlyoutPlacementMode.Auto
 	};
 
+	// WinUI raises LostFocus and then GotFocus for each focus move, in the order of the moves, so every LostFocus of the elements kept so far has been raised
+	static void OnFocusManagerGotFocus(object? sender, WFocusManagerGotFocusEventArgs e)
+	{
+		elementsWithQueuedLostFocus.Clear();
+
+		if (presentersOfShownFlyouts.Count is 0)
+		{
+			return;
+		}
+
+		var newFocusedElement = e.NewFocusedElement;
+		foreach (var presenter in presentersOfShownFlyouts)
+		{
+			presenter.lastFocusedElement = newFocusedElement;
+		}
+	}
+
 	void TrackFocusedElement()
 	{
 		if (!isSubscribedToFocusManagerGotFocus)
@@ -349,23 +366,6 @@ sealed class PopoverPresenter : IPopoverPresenter
 		{
 			elementsWithQueuedLostFocus.Add(element);
 			lastFocusedElement = null;
-		}
-	}
-
-	// WinUI raises LostFocus and then GotFocus for each focus move, in the order of the moves, so every LostFocus of the elements kept so far has been raised
-	static void OnFocusManagerGotFocus(object? sender, WFocusManagerGotFocusEventArgs e)
-	{
-		elementsWithQueuedLostFocus.Clear();
-
-		if (presentersOfShownFlyouts.Count is 0)
-		{
-			return;
-		}
-
-		var newFocusedElement = e.NewFocusedElement;
-		foreach (var presenter in presentersOfShownFlyouts)
-		{
-			presenter.lastFocusedElement = newFocusedElement;
 		}
 	}
 

@@ -535,6 +535,31 @@ sealed partial class GestureManager : IDisposable, IAsyncDisposable
 		VisualStateManager.GoToState(visualElement, state);
 	}
 
+	static Task<bool> AnimateBrushColor(VisualElement element, SolidColorBrush brush, Color target, uint length, Easing? easing)
+	{
+		var start = brush.Color;
+		var animationCompletionSource = new TaskCompletionSource<bool>();
+
+		try
+		{
+			new Animation(progress => brush.Color = new Color(
+				(float)(start.Red + ((target.Red - start.Red) * progress)),
+				(float)(start.Green + ((target.Green - start.Green) * progress)),
+				(float)(start.Blue + ((target.Blue - start.Blue) * progress)),
+				(float)(start.Alpha + ((target.Alpha - start.Alpha) * progress))))
+			.Commit(element, stateBackgroundAnimationHandle, 16u, length, easing, (_, _) => animationCompletionSource.SetResult(true));
+		}
+		catch (ArgumentException aex)
+		{
+			// An element too early in the lifecycle of its page has no animation manager yet: the colour is shown without the animation
+			System.Diagnostics.Trace.WriteLine($"{aex.GetType().Name} thrown in {typeof(GestureManager).FullName}: {aex.Message}");
+			brush.Color = target;
+			animationCompletionSource.SetResult(false);
+		}
+
+		return animationCompletionSource.Task;
+	}
+
 	// Disposing cancels the token sources, which only ends the waits for the state animations: the element has to stop them too, and a
 	// state change that still waits for its abort must not start new ones. The animations are taken before the cancellation: a state update
 	// that the cancellation ends lets go of them.
@@ -1048,31 +1073,6 @@ sealed partial class GestureManager : IDisposable, IAsyncDisposable
 				backgroundColorAnimation = null;
 			}
 		}
-	}
-
-	static Task<bool> AnimateBrushColor(VisualElement element, SolidColorBrush brush, Color target, uint length, Easing? easing)
-	{
-		var start = brush.Color;
-		var animationCompletionSource = new TaskCompletionSource<bool>();
-
-		try
-		{
-			new Animation(progress => brush.Color = new Color(
-				(float)(start.Red + ((target.Red - start.Red) * progress)),
-				(float)(start.Green + ((target.Green - start.Green) * progress)),
-				(float)(start.Blue + ((target.Blue - start.Blue) * progress)),
-				(float)(start.Alpha + ((target.Alpha - start.Alpha) * progress))))
-			.Commit(element, stateBackgroundAnimationHandle, 16u, length, easing, (_, _) => animationCompletionSource.SetResult(true));
-		}
-		catch (ArgumentException aex)
-		{
-			// An element too early in the lifecycle of its page has no animation manager yet: the colour is shown without the animation
-			System.Diagnostics.Trace.WriteLine($"{aex.GetType().Name} thrown in {typeof(GestureManager).FullName}: {aex.Message}");
-			brush.Color = target;
-			animationCompletionSource.SetResult(false);
-		}
-
-		return animationCompletionSource.Task;
 	}
 
 	// A brush the app set in place of the behavior's is the app's: the behavior stops painting and lets it go.

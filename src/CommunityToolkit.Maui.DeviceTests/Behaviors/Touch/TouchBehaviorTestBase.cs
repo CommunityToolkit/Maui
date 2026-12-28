@@ -25,50 +25,6 @@ public abstract partial class TouchBehaviorTestBase : CommunityToolkitHandlerTes
 		BackgroundColor = backgroundColor
 	};
 
-	protected Task RunAttachedAsync(VisualElement element, TouchBehavior behavior, Func<IPlatformViewHandler, Task> action)
-	{
-		element.Behaviors.Add(behavior);
-		return RunLoadedAsync(element, async handler =>
-		{
-			Assert.NotNull(behavior.Element);
-			await action(handler);
-		});
-	}
-
-	protected Task RunAttachedAsync(VisualElement element, TouchBehavior behavior, Action<IPlatformViewHandler> action) =>
-		RunAttachedAsync(element, behavior, handler =>
-		{
-			action(handler);
-			return Task.CompletedTask;
-		});
-
-	// The parent layout is needed because MAUI only applies scale, translation and rotation to an element that has a parent (see
-	// TransformationExtensions.UpdateTransformation on iOS and Mac Catalyst).
-	protected Task RunLoadedAsync(VisualElement element, Func<IPlatformViewHandler, Task> action) =>
-		RunLoadedAsync(new Grid { Children = { element } }, element, action);
-
-	// Running the same root again re-adds its platform view to the window, which loads the element a second time.
-	protected Task RunLoadedAsync(Layout root, VisualElement element, Func<IPlatformViewHandler, Task> action) =>
-		AttachAndRun(root, async _ =>
-		{
-			await element.OnLoadedAsync();
-			await action((IPlatformViewHandler)(element.Handler ?? throw new InvalidOperationException("The element has no handler.")));
-		});
-
-	protected Task RunLoadedAsync(Layout root, VisualElement element, Action<IPlatformViewHandler> action) =>
-		RunLoadedAsync(root, element, handler =>
-		{
-			action(handler);
-			return Task.CompletedTask;
-		});
-
-	protected Task RunLoadedAsync(VisualElement element, Action<IPlatformViewHandler> action) =>
-		RunLoadedAsync(element, handler =>
-		{
-			action(handler);
-			return Task.CompletedTask;
-		});
-
 	// Runs on the UI thread: OnUnloadedAsync reads VisualElement.IsLoaded, which reads the platform view (on Windows a WinUI element, which
 	// only its UI thread may touch), and the test body runs on an xUnit worker thread.
 	protected static Task WaitUntilUnloadedAsync(VisualElement element) =>
@@ -76,18 +32,6 @@ public abstract partial class TouchBehaviorTestBase : CommunityToolkitHandlerTes
 
 	protected static void RequireNativePointerInput() =>
 		Skip.IfNot(SupportsNativePointerInput, NativePointerInputUnavailableReason);
-
-	protected override async ValueTask DisposeAsyncCore()
-	{
-		try
-		{
-			await base.DisposeAsyncCore();
-		}
-		finally
-		{
-			await PlatformDisposeAsync();
-		}
-	}
 
 	/// <summary>
 	/// Lets the continuations of the toolkit's <c>async void</c> property-changed handlers (state effects, events) and the messages that
@@ -164,6 +108,62 @@ public abstract partial class TouchBehaviorTestBase : CommunityToolkitHandlerTes
 	{
 		behavior.HandleTouch(TouchStatus.Canceled);
 		behavior.HandleUserInteraction(TouchInteractionStatus.Completed);
+	}
+
+	protected Task RunAttachedAsync(VisualElement element, TouchBehavior behavior, Func<IPlatformViewHandler, Task> action)
+	{
+		element.Behaviors.Add(behavior);
+		return RunLoadedAsync(element, async handler =>
+		{
+			Assert.NotNull(behavior.Element);
+			await action(handler);
+		});
+	}
+
+	protected Task RunAttachedAsync(VisualElement element, TouchBehavior behavior, Action<IPlatformViewHandler> action) =>
+		RunAttachedAsync(element, behavior, handler =>
+		{
+			action(handler);
+			return Task.CompletedTask;
+		});
+
+	// The parent layout is needed because MAUI only applies scale, translation and rotation to an element that has a parent (see
+	// TransformationExtensions.UpdateTransformation on iOS and Mac Catalyst).
+	protected Task RunLoadedAsync(VisualElement element, Func<IPlatformViewHandler, Task> action) =>
+		RunLoadedAsync(new Grid { Children = { element } }, element, action);
+
+	// Running the same root again re-adds its platform view to the window, which loads the element a second time.
+	protected Task RunLoadedAsync(Layout root, VisualElement element, Func<IPlatformViewHandler, Task> action) =>
+		AttachAndRun(root, async _ =>
+		{
+			await element.OnLoadedAsync();
+			await action((IPlatformViewHandler)(element.Handler ?? throw new InvalidOperationException("The element has no handler.")));
+		});
+
+	protected Task RunLoadedAsync(Layout root, VisualElement element, Action<IPlatformViewHandler> action) =>
+		RunLoadedAsync(root, element, handler =>
+		{
+			action(handler);
+			return Task.CompletedTask;
+		});
+
+	protected Task RunLoadedAsync(VisualElement element, Action<IPlatformViewHandler> action) =>
+		RunLoadedAsync(element, handler =>
+		{
+			action(handler);
+			return Task.CompletedTask;
+		});
+
+	protected override async ValueTask DisposeAsyncCore()
+	{
+		try
+		{
+			await base.DisposeAsyncCore();
+		}
+		finally
+		{
+			await PlatformDisposeAsync();
+		}
 	}
 
 	// These helpers read private state of the product through reflection, because no public or internal member exposes it.

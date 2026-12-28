@@ -13,8 +13,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 {
-	static Task WaitUntilAsync(Func<bool> condition, string message) => AssertionExtensions.AssertEventually(condition, 30000, 50, message);
-
 	[Fact]
 	public async Task HandlerCreatesAFitCenterPreviewViewAndOpensTheFirstNativeCamera()
 	{
@@ -278,15 +276,6 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 			Assert.Equal(PreviewView.ScaleType.FitCenter, host.PreviewView.GetScaleType());
 			return Task.CompletedTask;
 		}, view);
-	}
-
-	sealed class HandlerThatFillsTheView : CameraViewHandler
-	{
-		protected override void ConnectHandler(PreviewView platformView)
-		{
-			base.ConnectHandler(platformView);
-			platformView.SetScaleType(PreviewView.ScaleType.FillCenter!);
-		}
 	}
 
 	[Fact]
@@ -955,11 +944,6 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 		}, disconnectWhenDone: false);
 	}
 
-	sealed class HandlerThatDisposesWithoutDisposing : CameraViewHandler
-	{
-		public void DisposeWithoutDisposing() => Dispose(false);
-	}
-
 	[Fact]
 	public async Task DisposeWithoutDisposingKeepsTheManagerAndTheCameraAndDisposeReleasesThem()
 	{
@@ -998,23 +982,6 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 		await WaitForAllCamerasClosedAsync();
 
 		await AssertCollectedAsync(("CameraView", view), ("CameraViewHandler", handler), ("PreviewView", previewView));
-	}
-
-	// Everything the test creates lives in this method, so that no local of the test keeps it alive.
-	async Task<(WeakReference View, WeakReference Handler, WeakReference PreviewView)> CreateHostAndDisconnectAsync()
-	{
-		WeakReference? view = null, handler = null, previewView = null;
-
-		await RunWithCameraViewAsync(host =>
-		{
-			view = new WeakReference(host.View);
-			handler = new WeakReference(host.Handler);
-			previewView = new WeakReference(host.PreviewView);
-			((IElementHandler)host.Handler).DisconnectHandler();
-			return Task.CompletedTask;
-		}, disconnectWhenDone: false);
-
-		return (view!, handler!, previewView!);
 	}
 
 	// An app's CameraViewHandler.PlatformViewFactory creates the PreviewView in place of CreatePlatformView, which was the only place that created
@@ -1070,6 +1037,25 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 		}, view, disconnectWhenDone: false);
 	}
 
+	static Task WaitUntilAsync(Func<bool> condition, string message) => AssertionExtensions.AssertEventually(condition, 30000, 50, message);
+
+	// Everything the test creates lives in this method, so that no local of the test keeps it alive.
+	async Task<(WeakReference View, WeakReference Handler, WeakReference PreviewView)> CreateHostAndDisconnectAsync()
+	{
+		WeakReference? view = null, handler = null, previewView = null;
+
+		await RunWithCameraViewAsync(host =>
+		{
+			view = new WeakReference(host.View);
+			handler = new WeakReference(host.Handler);
+			previewView = new WeakReference(host.PreviewView);
+			((IElementHandler)host.Handler).DisconnectHandler();
+			return Task.CompletedTask;
+		}, disconnectWhenDone: false);
+
+		return (view!, handler!, previewView!);
+	}
+
 	// The factory is static: it is set only while the handler is created, on the main thread, so that no other handler gets a view from it. The
 	// handler is connected before the view is hosted, as on a page that an app creates, and RunWithCameraViewAsync then hosts that handler.
 	async Task<PreviewView> ConnectWithThePlatformViewFactoryOfTheAppAsync(CameraView view)
@@ -1103,5 +1089,19 @@ public class CameraViewHandlerAndroidTests : CameraAndroidTestBase
 		Assert.NotNull(previewViewOfTheApp);
 
 		return previewViewOfTheApp;
+	}
+
+	sealed class HandlerThatFillsTheView : CameraViewHandler
+	{
+		protected override void ConnectHandler(PreviewView platformView)
+		{
+			base.ConnectHandler(platformView);
+			platformView.SetScaleType(PreviewView.ScaleType.FillCenter!);
+		}
+	}
+
+	sealed class HandlerThatDisposesWithoutDisposing : CameraViewHandler
+	{
+		public void DisposeWithoutDisposing() => Dispose(false);
 	}
 }

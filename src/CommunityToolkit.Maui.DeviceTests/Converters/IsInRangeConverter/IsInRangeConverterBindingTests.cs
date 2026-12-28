@@ -93,10 +93,6 @@ public sealed class IsInRangeConverterBindingTests : CommunityToolkitHandlerTest
 		public int CompareTo(object? obj) => obj is Level other ? Number.CompareTo(other.Number) : 1;
 	}
 
-	sealed class LevelRangeConverter : IsInRangeConverter<Level, Thickness>
-	{
-	}
-
 	internal sealed class LevelView : ContentView
 	{
 		public static readonly BindableProperty LevelProperty = BindableProperty.Create(nameof(Level), typeof(Level), typeof(LevelView), default(Level));
@@ -106,5 +102,9 @@ public sealed class IsInRangeConverterBindingTests : CommunityToolkitHandlerTest
 			get => (Level)GetValue(LevelProperty);
 			set => SetValue(LevelProperty, value);
 		}
+	}
+
+	sealed class LevelRangeConverter : IsInRangeConverter<Level, Thickness>
+	{
 	}
 }

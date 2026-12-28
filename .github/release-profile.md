@@ -63,6 +63,7 @@ CommunityToolkit.Maui.Maps released with the `-maps` suffix until it was retired
 - Docs repo: `MicrosoftDocs/CommunityToolkit`. URL rule: `https://learn.microsoft.com/dotnet/communitytoolkit/=docs/{path}.md`.
 - One combined docs PR for all releases of the round. The docs repo squash-merges slowly. Maintainers without write access to the docs repo open the PR from their fork (preferences `docs-fork`). It stays draft until the releases are created.
 - Title: "Document the CommunityToolkit.Maui vX.Y.Z, Camera vX.Y.Z and MediaElement vX.Y.Z Releases". Branch: `docs/<month>-<year>-releases`.
+- Check each docs PR against `.github/instructions/docs.instructions.md`: the right pages, the format, samples that compile and run, tables that match the code.
 - Bump `ms.date` on every changed page, and name the release ("From v18.0.0") instead of "now" or "previously".
 - Close the maintainer's own replaced PRs with a comment; ask other authors to close theirs.
 - Code docs check: CS1591 is an error, so the job is that XML docs carry the facts the written docs state. Deliver as a staged patch with `///` lines only; the maintainer commits it.
@@ -71,7 +72,7 @@ CommunityToolkit.Maui.Maps released with the `-maps` suffix until it was retired
 
 - Run each headline new control on an Android emulator and an iOS simulator, and look at its docs screenshots.
 - Build a new-template app with the CI-built packages before publishing (NU1605 check).
-- Every release: screenshots of each new feature, captured automatically from the sample app, committed as images in the combined docs PR and shown in the notes (see `references/screenshots.md`).
+- Every release: the notes show a picture of each new feature (see `references/screenshots.md`). Use the one on the feature's docs page. If the page has none, take one by the "Pictures" rules of `.github/instructions/docs.instructions.md` and commit it in the combined docs PR.
 
 ## CI gate
 

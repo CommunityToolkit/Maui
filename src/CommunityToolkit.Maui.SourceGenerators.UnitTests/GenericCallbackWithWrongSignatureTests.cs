@@ -23,6 +23,12 @@ public class GenericCallbackWithWrongSignatureTests
 		{ "AttachedBindableProperty", "Host" },
 	};
 
+	public static TheoryData<string> HostedAttributeKinds => new()
+	{
+		{ "BindableProperty" },
+		{ "AttachedBindableProperty" },
+	};
+
 	// Gen<string>(BindableObject, string, string) exists, but the delegate's object parameters cannot narrow to string; C# itself says the method does not match the delegate, so the toolkit must not say it is missing.
 	[Theory]
 	[CultureMemberData(nameof(CallbackPlacements))]
@@ -45,12 +51,6 @@ public class GenericCallbackWithWrongSignatureTests
 			Assert.DoesNotContain(result.AllDiagnostics, static diagnostic => diagnostic.Severity is DiagnosticSeverity.Error && diagnostic.FilePath != GeneratedCodeCompilation.DefaultSourceFilePath);
 		}
 	}
-
-	public static TheoryData<string> HostedAttributeKinds => new()
-	{
-		{ "BindableProperty" },
-		{ "AttachedBindableProperty" },
-	};
 
 	// An instance method cannot be the delegate target, so "not static" is reported before the shape, the same as for a non-generic callback.
 	[Theory]

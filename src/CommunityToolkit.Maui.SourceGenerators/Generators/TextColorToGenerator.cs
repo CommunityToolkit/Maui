@@ -112,6 +112,12 @@ class TextColorToGenerator : IIncrementalGenerator
 		context.RegisterSourceOutput(inputs.Collect(), ExecutionAll);
 	}
 
+	internal static bool TryGetExposureToExtensionClass(Accessibility accessibility, out bool isInternal)
+	{
+		isInternal = accessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal;
+		return accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+	}
+
 	static void ExecutionAll(SourceProductionContext context, ImmutableArray<TextStyleClassMetadata> textStyleClassMetadata)
 	{
 		var generatedMetadata = textStyleClassMetadata.Where(static metadata => !metadata.ShouldDisableTextColorToGenerator && metadata.CanBeExtended).ToList();
@@ -292,12 +298,6 @@ class TextColorToGenerator : IIncrementalGenerator
 		}
 
 		return isInternal ? "internal" : "public";
-	}
-
-	internal static bool TryGetExposureToExtensionClass(Accessibility accessibility, out bool isInternal)
-	{
-		isInternal = accessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal;
-		return accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
 	}
 
 	static string GetNamespaceName(INamedTypeSymbol namedTypeSymbol) => namedTypeSymbol.ContainingNamespace.IsGlobalNamespace ? string.Empty : namedTypeSymbol.ContainingNamespace.ToDisplayString();

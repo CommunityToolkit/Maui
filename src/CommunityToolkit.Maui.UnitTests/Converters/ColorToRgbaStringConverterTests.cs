@@ -306,16 +306,6 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 		Assert.Equal(alpha, resultConvertBack?.Alpha ?? float.NaN);
 	}
 
-	static void AssertColorComparison(Color expectedResult, Color? result)
-	{
-		const int precision = 2;
-
-		Assert.NotNull(result);
-		Assert.Equal(expectedResult.Red, result.Red, precision);
-		Assert.Equal(expectedResult.Green, result.Green, precision);
-		Assert.Equal(expectedResult.Blue, result.Blue, precision);
-	}
-
 	[CulturedTheory(cultures: ["en-US", "de-DE", "tr-TR", "ar-SA"])]
 	[MemberData(nameof(ValidInputData))]
 	public void ColorToRgbaStringConverter_ValidInput_NullCulture_IgnoresCurrentCulture(float red, float green, float blue, float alpha, string expectedResult)
@@ -346,5 +336,15 @@ public class ColorToRgbaStringConverterTests : BaseConverterTest<ColorToRgbaStri
 
 		Assert.Equal("RGBA(255,0,0,0.5)", resultConvert);
 		Assert.Equal("RGBA(255,0,0,0.5)", converter.ConvertFrom(color, System.Globalization.CultureInfo.InvariantCulture));
+	}
+
+	static void AssertColorComparison(Color expectedResult, Color? result)
+	{
+		const int precision = 2;
+
+		Assert.NotNull(result);
+		Assert.Equal(expectedResult.Red, result.Red, precision);
+		Assert.Equal(expectedResult.Green, result.Green, precision);
+		Assert.Equal(expectedResult.Blue, result.Blue, precision);
 	}
 }

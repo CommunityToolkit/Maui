@@ -18,6 +18,9 @@ public static class JavaThreadDump
 {
 	const int maximumEntryLength = 3500;
 
+	// On Android 7 the SIGQUIT dump aborts the app ("pthread_getschedparam failed for DumpState"), which would lose every result.
+	public static bool CanRequestArtDump => OperatingSystem.IsAndroidVersionAtLeast(26);
+
 	public static IReadOnlyList<JavaThreadStack> Capture()
 	{
 		var threads = new List<JavaThreadStack>();
@@ -34,14 +37,6 @@ public static class JavaThreadDump
 		}
 
 		return [.. threads.OrderBy(thread => string.Equals(thread.Name, "main", StringComparison.Ordinal) ? 0 : 1).ThenBy(thread => thread.Name, StringComparer.Ordinal)];
-	}
-
-	static long GetThreadId(Java.Lang.Thread thread) => OperatingSystem.IsAndroidVersionAtLeast(36) ? thread.ThreadId() : thread.Id;
-
-	static JavaThreadStack CreateStack(Java.Lang.Thread thread, IEnumerable<Java.Lang.StackTraceElement?>? elements)
-	{
-		var frames = (elements ?? []).Select(element => new JavaStackFrame(element?.ClassName ?? "", element?.MethodName ?? "", element?.ToString() ?? "")).ToList();
-		return new JavaThreadStack(GetThreadId(thread), thread.Name ?? "", thread.GetState()?.ToString() ?? "", frames);
 	}
 
 	public static void Write(string tag, string heading, IReadOnlyList<JavaThreadStack> threads)
@@ -61,9 +56,6 @@ public static class JavaThreadDump
 		}
 	}
 
-	// On Android 7 the SIGQUIT dump aborts the app ("pthread_getschedparam failed for DumpState"), which would lose every result.
-	public static bool CanRequestArtDump => OperatingSystem.IsAndroidVersionAtLeast(26);
-
 	public static bool RequestArtDump()
 	{
 		if (!CanRequestArtDump)
@@ -74,6 +66,14 @@ public static class JavaThreadDump
 		// ART writes the Java and native stacks (no managed frames) under /data/anr, not to logcat, and only root can read them.
 		Process.SendSignal(Process.MyPid(), Signal.Quit);
 		return true;
+	}
+
+	static long GetThreadId(Java.Lang.Thread thread) => OperatingSystem.IsAndroidVersionAtLeast(36) ? thread.ThreadId() : thread.Id;
+
+	static JavaThreadStack CreateStack(Java.Lang.Thread thread, IEnumerable<Java.Lang.StackTraceElement?>? elements)
+	{
+		var frames = (elements ?? []).Select(element => new JavaStackFrame(element?.ClassName ?? "", element?.MethodName ?? "", element?.ToString() ?? "")).ToList();
+		return new JavaThreadStack(GetThreadId(thread), thread.Name ?? "", thread.GetState()?.ToString() ?? "", frames);
 	}
 
 	static void WriteEntry(string tag, string entry)

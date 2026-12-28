@@ -11,6 +11,8 @@ namespace CommunityToolkit.Maui.SourceGenerators.Helpers;
 /// </summary>
 static class InitializerExpressionResolver
 {
+	const int maximumDependencyDepth = 8;
+
 	/// <summary>
 	/// Attempts to resolve an initializer expression to a fully qualified C# expression string.
 	/// Returns <c>null</c> if the expression cannot be resolved (e.g. collection expressions, complex lambdas).
@@ -253,10 +255,6 @@ static class InitializerExpressionResolver
 
 		return false;
 	}
-
-	readonly record struct HostContext(INamedTypeSymbol? Type, Compilation Compilation, VariableDeclaratorSyntax? DeclaredFieldInitializedByFactory);
-
-	const int maximumDependencyDepth = 8;
 
 	static bool TryResolveExpression(ExpressionSyntax expression, SemanticModel semanticModel, HostContext host, [NotNullWhen(true)] out string? resolvedExpressionString)
 	{
@@ -557,4 +555,6 @@ static class InitializerExpressionResolver
 	// A bare integer literal is an int, so boxing it would register Int32 instead of the declared narrower type
 	static bool RequiresExplicitCastToKeepType(SpecialType specialType) =>
 		specialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
+
+	readonly record struct HostContext(INamedTypeSymbol? Type, Compilation Compilation, VariableDeclaratorSyntax? DeclaredFieldInitializedByFactory);
 }

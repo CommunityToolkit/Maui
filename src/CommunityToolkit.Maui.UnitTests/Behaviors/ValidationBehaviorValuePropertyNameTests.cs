@@ -992,6 +992,40 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 		Assert.Null(behavior.Value);
 	}
 
+	static async Task WaitUntil(Func<bool> condition)
+	{
+		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+		while (!condition())
+		{
+			await Task.Delay(10, timeout.Token);
+		}
+	}
+
+	public sealed class PlainPropertyView : View
+	{
+		public static readonly string NotBindableProperty = "not a BindableProperty";
+		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(PlainPropertyView));
+
+		string? plain;
+
+		public string? Text
+		{
+			get => (string?)GetValue(TextProperty);
+			set => SetValue(TextProperty, value);
+		}
+
+		public string? Plain
+		{
+			get => plain;
+			set
+			{
+				plain = value;
+				OnPropertyChanged();
+			}
+		}
+	}
+
 	sealed class NameViewModel : INotifyPropertyChanged
 	{
 		public event PropertyChangedEventHandler? PropertyChanged;
@@ -1004,16 +1038,6 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 				field = value;
 				PropertyChanged?.Invoke(this, new(nameof(PropName)));
 			}
-		}
-	}
-
-	static async Task WaitUntil(Func<bool> condition)
-	{
-		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-
-		while (!condition())
-		{
-			await Task.Delay(10, timeout.Token);
 		}
 	}
 
@@ -1087,28 +1111,4 @@ public class ValidationBehaviorValuePropertyNameTests : BaseTest
 	}
 
 	sealed class DerivedCodeView : CodeView;
-
-	public sealed class PlainPropertyView : View
-	{
-		public static readonly string NotBindableProperty = "not a BindableProperty";
-		public static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(PlainPropertyView));
-
-		string? plain;
-
-		public string? Text
-		{
-			get => (string?)GetValue(TextProperty);
-			set => SetValue(TextProperty, value);
-		}
-
-		public string? Plain
-		{
-			get => plain;
-			set
-			{
-				plain = value;
-				OnPropertyChanged();
-			}
-		}
-	}
 }

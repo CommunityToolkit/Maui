@@ -1205,18 +1205,6 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		Assert.Empty(uiThread.UnhandledExceptions);
 	}
 
-	protected override async ValueTask DisposeAsyncCore()
-	{
-		try
-		{
-			await base.DisposeAsyncCore();
-		}
-		finally
-		{
-			ReleaseNavigationSemaphoreHeldByCloseAsyncThatNeverCompleted();
-		}
-	}
-
 	[Theory(Timeout = (int)TestDuration.Short)]
 	[InlineData(RootPageType.Shell)]
 	[InlineData(RootPageType.ContentPage)]
@@ -1632,6 +1620,18 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		Assert.False(popupReference.IsAlive);
 	}
 
+	protected override async ValueTask DisposeAsyncCore()
+	{
+		try
+		{
+			await base.DisposeAsyncCore();
+		}
+		finally
+		{
+			ReleaseNavigationSemaphoreHeldByCloseAsyncThatNeverCompleted();
+		}
+	}
+
 	// Not inlined, so that no local of the test keeps the PopupPage alive
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	static async Task<WeakReference> ShowAndSwitchShellItemWithoutKeepingThePopupPageAsync(Shell shell, Popup popup)
@@ -1709,14 +1709,6 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		{
 			SynchronizationContext.SetSynchronizationContext(originalSynchronizationContext);
 		}
-	}
-
-	PlatformThatPresentsModalPagesSlowly UsePlatformThatPresentsModalPagesSlowly(Window window)
-	{
-		var platform = new PlatformThatPresentsModalPagesSlowly();
-		CreateViewHandler<MockPageHandler>(window.Page ?? throw new InvalidOperationException("The Window has no page"));
-		window.Handler = new WindowHandlerWithModalNavigationPlatform(ServiceProvider, platform);
-		return platform;
 	}
 
 	static Window GetFirstWindow() => Application.Current?.Windows[0] ?? throw new InvalidOperationException("Unable to locate Window");
@@ -1847,6 +1839,14 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 
 	static int CountPopupPages(INavigation navigation, NavigationPage modalNavigationPage) =>
 		navigation.ModalStack.OfType<PopupPage>().Count() + modalNavigationPage.Navigation.NavigationStack.OfType<PopupPage>().Count();
+
+	PlatformThatPresentsModalPagesSlowly UsePlatformThatPresentsModalPagesSlowly(Window window)
+	{
+		var platform = new PlatformThatPresentsModalPagesSlowly();
+		CreateViewHandler<MockPageHandler>(window.Page ?? throw new InvalidOperationException("The Window has no page"));
+		window.Handler = new WindowHandlerWithModalNavigationPlatform(ServiceProvider, platform);
+		return platform;
+	}
 
 	// Pushes the PopupPage into the modal NavigationPage the way .NET MAUI does for a popup shown on top of one, which raises no NavigatedTo in the unit test environment
 	sealed class PushesIntoNavigationPage(NavigationPage navigationPage) : INavigation

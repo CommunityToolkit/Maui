@@ -9,19 +9,6 @@ public static partial class DeviceDeclaredStaticConstructorHost
 	public static partial void SetLevel(BindableObject bindable, int value);
 }
 
-[AttachedBindableProperty<int>("Level", DefaultValue = 3)]
-public partial class DeviceDeclaredFactoryHost : BindableObject
-{
-	public static readonly BindableProperty LevelProperty = CreateLevelProperty();
-
-	// Declared to prove that the factory form does not clash with a static constructor of the user's own.
-	static DeviceDeclaredFactoryHost()
-	{
-	}
-
-	public static partial int GetLevel(BindableObject bindable);
-}
-
 [AttachedBindableProperty<int>("Stage", SetterAccessibility = AccessModifier.Private)]
 public static partial class DeviceDeclaredReadOnlyHost
 {
@@ -40,16 +27,29 @@ public static partial class DeviceDeclaredReadOnlyFactoryHost
 	public static void Assign(BindableObject bindable, int value) => SetStage(bindable, value);
 }
 
+[AttachedBindableProperty<int>("Level", DefaultValue = 3)]
+public partial class DeviceDeclaredFactoryHost : BindableObject
+{
+	public static readonly BindableProperty LevelProperty = CreateLevelProperty();
+
+	// Declared to prove that the factory form does not clash with a static constructor of the user's own.
+	static DeviceDeclaredFactoryHost()
+	{
+	}
+
+	public static partial int GetLevel(BindableObject bindable);
+}
+
 [AttachedBindableProperty<int>("Rating", DefaultValueCreatorMethodName = nameof(CreateRatingDefault))]
 public partial class DeviceDeclaredMixedHost : ContentView
 {
 	public static readonly BindableProperty RatingProperty;
-	public static partial int GetRating(BindableObject bindable);
-
 	public static readonly BindableProperty CaptionProperty;
 
 	[BindableProperty]
 	public partial string Caption { get; set; }
+
+	public static partial int GetRating(BindableObject bindable);
 
 	static object CreateRatingDefault(BindableObject bindable) => 8;
 }

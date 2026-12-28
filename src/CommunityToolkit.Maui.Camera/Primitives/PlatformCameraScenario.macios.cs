@@ -4,6 +4,15 @@ namespace CommunityToolkit.Maui.Core;
 
 public abstract partial class PlatformCameraScenario
 {
+	internal AVCaptureOutput CreateCaptureOutputForSession(PlatformCameraSession session)
+	{
+		var output = CreateCaptureOutput(session);
+
+		// The session began even when the output is unusable, so OnDetached can release what the create method made
+		BeginSession();
+		return output ?? throw new CameraException($"{nameof(CreateCaptureOutput)} returned null.");
+	}
+
 	/// <summary>
 	/// Creates the AVFoundation output, for example an <c>AVCaptureMetadataOutput</c> for barcodes or an <c>AVCaptureVideoDataOutput</c> for Vision,
 	/// that the toolkit adds to the capture session for one preview session.
@@ -22,13 +31,4 @@ public abstract partial class PlatformCameraScenario
 	/// A session that starts during a recording calls this method, then <see cref="CameraScenario.OnDetached"/>, and doesn't add the output.</para>
 	/// </remarks>
 	protected abstract AVCaptureOutput CreateCaptureOutput(PlatformCameraSession session);
-
-	internal AVCaptureOutput CreateCaptureOutputForSession(PlatformCameraSession session)
-	{
-		var output = CreateCaptureOutput(session);
-
-		// The session began even when the output is unusable, so OnDetached can release what the create method made
-		BeginSession();
-		return output ?? throw new CameraException($"{nameof(CreateCaptureOutput)} returned null.");
-	}
 }

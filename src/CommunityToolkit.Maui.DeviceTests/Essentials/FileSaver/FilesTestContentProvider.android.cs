@@ -40,8 +40,6 @@ public sealed class FilesTestContentProvider : ContentProvider
 		}
 	}
 
-	static string RootFolder => Path.Combine(AndroidApplication.Context.CacheDir?.AbsolutePath ?? throw new InvalidOperationException("The app has no cache folder."), "files-tests");
-
 	public static int CleanCloseCount => Volatile.Read(ref cleanCloses);
 
 	// Includes a descriptor that was finalized without being closed (leaked), which the close listener reports as an error too.
@@ -58,6 +56,8 @@ public sealed class FilesTestContentProvider : ContentProvider
 			}
 		}
 	}
+
+	static string RootFolder => Path.Combine(AndroidApplication.Context.CacheDir?.AbsolutePath ?? throw new InvalidOperationException("The app has no cache folder."), "files-tests");
 
 	public static void Reset()
 	{

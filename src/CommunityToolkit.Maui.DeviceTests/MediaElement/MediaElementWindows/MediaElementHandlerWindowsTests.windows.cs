@@ -284,25 +284,6 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		Assert.False(isOverwritten, $"The state went from Failed to {view.CurrentState} after MediaFailed.");
 	}
 
-	// Servers that authorise each method separately (presigned URLs, for example) refuse HEAD while ranged GETs work.
-	static WinMediaHttpServer StartServerThatRejectsHead(byte[] video) =>
-		new WinMediaHttpServer
-		{
-			Handler = request => request.Method is "HEAD"
-				? new WinMediaResponse { StatusCode = 405, ReasonPhrase = "Method Not Allowed" }
-				: WinMediaResponse.ServeBytes(request, video, "video/mp4"),
-		}.Start();
-
-	static MediaSource SourceThatCannotBeApplied(string source, WinMediaHttpServer server, byte[] video) => source switch
-	{
-		"a missing file" => MediaSource.FromFile(Path.Combine(Path.GetDirectoryName(WinMediaAssets.VideoPath)!, "missing.mp4")),
-		"a header the platform refuses" => MediaSource.FromUri(server.UriFor("video.mp4"), new Dictionary<string, string> { ["Invalid Header"] = "x" }),
-		"a server that rejects HEAD" => MediaSource.FromUri(server.UriFor("video.mp4"), new Dictionary<string, string> { ["X-Device-Test"] = "42" }),
-		"a stream that cannot seek" => MediaSource.FromStream(new WinMediaNonSeekableStream(video)),
-		"a kind of source the platform does not know" => new WinMediaUnknownMediaSource(),
-		_ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
-	};
-
 	// A source without data loads nothing, like a null Source, so nothing is reported as a failure. The media that was playing loops, so it would
 	// not end by itself.
 	[Theory]
@@ -579,57 +560,6 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			// Assert
 			Assert.Empty(capture.Exceptions);
 		});
-	}
-
-	static void InvokeMapper(string mapper, WinMediaHandler handler, MediaElement view)
-	{
-		switch (mapper)
-		{
-			case nameof(MediaElementHandler.MapAspect):
-				MediaElementHandler.MapAspect(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapShouldShowPlaybackControls):
-				MediaElementHandler.MapShouldShowPlaybackControls(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapSource):
-				MediaElementHandler.MapSource(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapSpeed):
-				MediaElementHandler.MapSpeed(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapStatusUpdated):
-				MediaElementHandler.MapStatusUpdated(handler, view, null);
-				break;
-			case nameof(MediaElementHandler.MapVolume):
-				MediaElementHandler.MapVolume(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapShouldKeepScreenOn):
-				MediaElementHandler.MapShouldKeepScreenOn(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapShouldMute):
-				MediaElementHandler.MapShouldMute(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapPlayRequested):
-				MediaElementHandler.MapPlayRequested(handler, view, null);
-				break;
-			case nameof(MediaElementHandler.MapPauseRequested):
-				MediaElementHandler.MapPauseRequested(handler, view, null);
-				break;
-			case nameof(MediaElementHandler.MapSeekRequested):
-				MediaElementHandler.MapSeekRequested(handler, view, new MediaSeekRequestedEventArgs(TimeSpan.FromSeconds(1)));
-				break;
-			case nameof(MediaElementHandler.MapStopRequested):
-				MediaElementHandler.MapStopRequested(handler, view, null);
-				break;
-			case nameof(MediaElementHandler.ShouldLoopPlayback):
-				MediaElementHandler.ShouldLoopPlayback(handler, view);
-				break;
-			case nameof(MediaElementHandler.MapShouldAllowPictureInPicture):
-				MediaElementHandler.MapShouldAllowPictureInPicture(handler, view);
-				break;
-			default:
-				throw new ArgumentOutOfRangeException(nameof(mapper), mapper, null);
-		}
 	}
 
 	[Fact]
@@ -1234,6 +1164,76 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			Assert.Equal(1, Volatile.Read(ref opened));
 
 			return new WeakReference(view);
+		}
+	}
+
+	// Servers that authorise each method separately (presigned URLs, for example) refuse HEAD while ranged GETs work.
+	static WinMediaHttpServer StartServerThatRejectsHead(byte[] video) =>
+		new WinMediaHttpServer
+		{
+			Handler = request => request.Method is "HEAD"
+				? new WinMediaResponse { StatusCode = 405, ReasonPhrase = "Method Not Allowed" }
+				: WinMediaResponse.ServeBytes(request, video, "video/mp4"),
+		}.Start();
+
+	static MediaSource SourceThatCannotBeApplied(string source, WinMediaHttpServer server, byte[] video) => source switch
+	{
+		"a missing file" => MediaSource.FromFile(Path.Combine(Path.GetDirectoryName(WinMediaAssets.VideoPath)!, "missing.mp4")),
+		"a header the platform refuses" => MediaSource.FromUri(server.UriFor("video.mp4"), new Dictionary<string, string> { ["Invalid Header"] = "x" }),
+		"a server that rejects HEAD" => MediaSource.FromUri(server.UriFor("video.mp4"), new Dictionary<string, string> { ["X-Device-Test"] = "42" }),
+		"a stream that cannot seek" => MediaSource.FromStream(new WinMediaNonSeekableStream(video)),
+		"a kind of source the platform does not know" => new WinMediaUnknownMediaSource(),
+		_ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
+	};
+
+	static void InvokeMapper(string mapper, WinMediaHandler handler, MediaElement view)
+	{
+		switch (mapper)
+		{
+			case nameof(MediaElementHandler.MapAspect):
+				MediaElementHandler.MapAspect(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldShowPlaybackControls):
+				MediaElementHandler.MapShouldShowPlaybackControls(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapSource):
+				MediaElementHandler.MapSource(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapSpeed):
+				MediaElementHandler.MapSpeed(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapStatusUpdated):
+				MediaElementHandler.MapStatusUpdated(handler, view, null);
+				break;
+			case nameof(MediaElementHandler.MapVolume):
+				MediaElementHandler.MapVolume(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldKeepScreenOn):
+				MediaElementHandler.MapShouldKeepScreenOn(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldMute):
+				MediaElementHandler.MapShouldMute(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapPlayRequested):
+				MediaElementHandler.MapPlayRequested(handler, view, null);
+				break;
+			case nameof(MediaElementHandler.MapPauseRequested):
+				MediaElementHandler.MapPauseRequested(handler, view, null);
+				break;
+			case nameof(MediaElementHandler.MapSeekRequested):
+				MediaElementHandler.MapSeekRequested(handler, view, new MediaSeekRequestedEventArgs(TimeSpan.FromSeconds(1)));
+				break;
+			case nameof(MediaElementHandler.MapStopRequested):
+				MediaElementHandler.MapStopRequested(handler, view, null);
+				break;
+			case nameof(MediaElementHandler.ShouldLoopPlayback):
+				MediaElementHandler.ShouldLoopPlayback(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapShouldAllowPictureInPicture):
+				MediaElementHandler.MapShouldAllowPictureInPicture(handler, view);
+				break;
+			default:
+				throw new ArgumentOutOfRangeException(nameof(mapper), mapper, null);
 		}
 	}
 }

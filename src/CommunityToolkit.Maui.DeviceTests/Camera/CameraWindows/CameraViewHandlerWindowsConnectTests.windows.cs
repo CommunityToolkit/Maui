@@ -507,6 +507,16 @@ public class CameraViewHandlerWindowsConnectTests : CameraHandlerTestBase
 		view.Dispose();
 	}
 
+	// With the context of the connection installed, the cancellation resumes the connection inline, before the handler has released its
+	// CameraManager. Without it, ReportError would hide a missing catch
+	static void DisconnectAsOnTheUIThreadOfAnApp(CameraViewHandler handler, WindowsRecordingSynchronizationContext context)
+	{
+		using (context.Install())
+		{
+			((IElementHandler)handler).DisconnectHandler();
+		}
+	}
+
 	CameraViewHandler CreateConnectingHandler(CameraView view, ICameraProvider provider, WindowsRecordingSynchronizationContext context, WindowsScriptedMediaFoundation mediaFoundation)
 	{
 		CameraViewHandler handler;
@@ -520,16 +530,6 @@ public class CameraViewHandlerWindowsConnectTests : CameraHandlerTestBase
 		mediaFoundation.ReplaceTheMediaFoundationOf(new WindowsCameraManagerAccessor(handler.CameraManager));
 
 		return handler;
-	}
-
-	// With the context of the connection installed, the cancellation resumes the connection inline, before the handler has released its
-	// CameraManager. Without it, ReportError would hide a missing catch
-	static void DisconnectAsOnTheUIThreadOfAnApp(CameraViewHandler handler, WindowsRecordingSynchronizationContext context)
-	{
-		using (context.Install())
-		{
-			((IElementHandler)handler).DisconnectHandler();
-		}
 	}
 
 	async Task ConnectAsync(ICameraProvider provider, Action<CameraView, CameraViewHandler, IReadOnlyList<Exception>, IReadOnlyList<Exception>> test)

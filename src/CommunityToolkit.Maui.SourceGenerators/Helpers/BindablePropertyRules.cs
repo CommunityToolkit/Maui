@@ -44,38 +44,6 @@ static class BindablePropertyRules
 		return rootClass is { TypeKind: TypeKind.Class, IsRecord: false, IsStatic: false } && GeneratedTypeNames.CanOtherCodeAddMembers(rootClass, cancellationToken);
 	}
 
-	/// <summary>
-	/// What would still block the property once the explicit interface specifier and the accessibility are fixed, so a code fix for MCTSG005 or MCTSG006 is only offered when its result is clean.
-	/// </summary>
-	internal static Diagnostic? GetBlockingDiagnosticIgnoringAccessModifiers(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
-		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, includeBaseClassCheck: true, cancellationToken);
-
-	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, bool includeBaseClassCheck, CancellationToken cancellationToken)
-	{
-		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
-		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks, includeBaseClassCheck);
-		if (declarationDiagnostic is not null)
-		{
-			return declarationDiagnostic;
-		}
-
-		var (isReadOnlyBindableProperty, _) = GetSetterAccessibility(propertySymbol);
-		if (isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic))
-		{
-			return keyNameCollisionDiagnostic;
-		}
-
-		var nonFieldMemberDiagnostic = DeclaredBindablePropertyFields.GetNonFieldMemberDiagnostic(propertySymbol.ContainingType, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation());
-		if (nonFieldMemberDiagnostic is not null)
-		{
-			return nonFieldMemberDiagnostic;
-		}
-
-		return DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField
-			? DeclaredBindablePropertyFields.GetBlockingDiagnostic(propertySymbol.ContainingType, declaredField, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation(), cancellationToken)
-			: null;
-	}
-
 	public static Diagnostic? GetInitializerIgnoredDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, AttributeData attributeData) =>
 		propertyDeclarationSyntax.Initializer is null
 			? null
@@ -99,6 +67,12 @@ static class BindablePropertyRules
 			? null
 			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.BindablePropertyOnIndexer, indexerDeclarationSyntax.ThisKeyword.GetLocation(), indexerSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
 	}
+
+	/// <summary>
+	/// What would still block the property once the explicit interface specifier and the accessibility are fixed, so a code fix for MCTSG005 or MCTSG006 is only offered when its result is clean.
+	/// </summary>
+	internal static Diagnostic? GetBlockingDiagnosticIgnoringAccessModifiers(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, CancellationToken cancellationToken) =>
+		GetBlockingDiagnostic(propertySymbol, propertyDeclarationSyntax, includeAccessModifierChecks: false, includeBaseClassCheck: true, cancellationToken);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	internal static (bool IsReadOnlyBindableProperty, string? SetterAccessibility) GetSetterAccessibility(IPropertySymbol propertySymbol)
@@ -126,6 +100,52 @@ static class BindablePropertyRules
 			(_, Accessibility.Public) => (false, " "), // Keep the SetterAccessibility empty because the Property is public and the setter will inherit that accessbility modified, e.g. `public string Test { get; set; }`
 			_ => (false, " ") // Unreachable: GetDeclarationDiagnostic rejects every other setter accessibility before this runs.
 		};
+	}
+
+	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
+		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
+
+	internal static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+
+	internal static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
+		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
+
+	internal static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
+	{
+		Accessibility.Private => "private",
+		Accessibility.Protected => "protected",
+		Accessibility.ProtectedAndInternal => "private protected",
+		Accessibility.Internal => "internal",
+		Accessibility.ProtectedOrInternal => "protected internal",
+		Accessibility.Public => "public",
+		_ => accessibility.ToString().ToLowerInvariant()
+	};
+
+	static Diagnostic? GetBlockingDiagnostic(IPropertySymbol propertySymbol, PropertyDeclarationSyntax propertyDeclarationSyntax, bool includeAccessModifierChecks, bool includeBaseClassCheck, CancellationToken cancellationToken)
+	{
+		var hasInitializer = propertyDeclarationSyntax.Initializer is not null;
+		var declarationDiagnostic = GetDeclarationDiagnostic(propertySymbol, propertyDeclarationSyntax, hasInitializer, includeAccessModifierChecks, includeBaseClassCheck);
+		if (declarationDiagnostic is not null)
+		{
+			return declarationDiagnostic;
+		}
+
+		var (isReadOnlyBindableProperty, _) = GetSetterAccessibility(propertySymbol);
+		if (isReadOnlyBindableProperty && TryCreateReadOnlyKeyNameCollisionDiagnostic(propertySymbol, propertyDeclarationSyntax, out var keyNameCollisionDiagnostic))
+		{
+			return keyNameCollisionDiagnostic;
+		}
+
+		var nonFieldMemberDiagnostic = DeclaredBindablePropertyFields.GetNonFieldMemberDiagnostic(propertySymbol.ContainingType, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation());
+		if (nonFieldMemberDiagnostic is not null)
+		{
+			return nonFieldMemberDiagnostic;
+		}
+
+		return DeclaredBindablePropertyFields.Find(propertySymbol.ContainingType, propertySymbol.Name) is IFieldSymbol declaredField
+			? DeclaredBindablePropertyFields.GetBlockingDiagnostic(propertySymbol.ContainingType, declaredField, propertySymbol.Name, propertyDeclarationSyntax.Identifier.GetLocation(), cancellationToken)
+			: null;
 	}
 
 	static string GetCreatorMethodNameAsWritten(AttributeData attributeData)
@@ -271,24 +291,4 @@ static class BindablePropertyRules
 		&& propertySymbol.Type.TypeKind is not (TypeKind.Pointer or TypeKind.FunctionPointer)
 		&& !propertySymbol.Type.IsRefLikeType
 		&& propertySymbol.Type is not ITypeParameterSymbol { AllowsRefLikeType: true };
-
-	internal static bool IsCSharp14OrNewer(SyntaxTree syntaxTree) =>
-		syntaxTree.Options is not CSharpParseOptions parseOptions || parseOptions.LanguageVersion.MapSpecifiedToEffectiveVersion() >= LanguageVersion.CSharp14;
-
-	internal static bool IsSupportedPropertyAccessibility(Accessibility accessibility) =>
-		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
-
-	internal static bool IsSupportedSetterAccessibility(Accessibility accessibility) =>
-		accessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal or Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.Private;
-
-	internal static string GetAccessibilityDisplayText(Accessibility accessibility) => accessibility switch
-	{
-		Accessibility.Private => "private",
-		Accessibility.Protected => "protected",
-		Accessibility.ProtectedAndInternal => "private protected",
-		Accessibility.Internal => "internal",
-		Accessibility.ProtectedOrInternal => "protected internal",
-		Accessibility.Public => "public",
-		_ => accessibility.ToString().ToLowerInvariant()
-	};
 }

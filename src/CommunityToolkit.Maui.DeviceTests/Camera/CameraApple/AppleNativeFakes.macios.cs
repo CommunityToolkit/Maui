@@ -32,20 +32,6 @@ sealed class FakeCaptureDevice : AVCaptureDevice
 	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
 
-	protected override void Dispose(bool disposing)
-	{
-		WasDisposed = true;
-		base.Dispose(disposing);
-	}
-
-	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
-	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
-	public override string ToString() => "FakeCaptureDevice";
-
-	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
-
-	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
-
 	public AVCaptureDevicePosition DevicePosition { get; set; } = AVCaptureDevicePosition.Back;
 
 	public AVCaptureDeviceFormat[] DeviceFormats { get; set; } = [];
@@ -142,6 +128,14 @@ sealed class FakeCaptureDevice : AVCaptureDevice
 		}
 	}
 
+	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
+	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
+	public override string ToString() => "FakeCaptureDevice";
+
+	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+
 	// The binding declares the error as non-nullable although AVFoundation leaves it nil on success.
 	public override bool LockForConfiguration(out NSError error)
 	{
@@ -164,6 +158,12 @@ sealed class FakeCaptureDevice : AVCaptureDevice
 		Record("unlock");
 		UnlockCount++;
 		IsLocked = false;
+	}
+
+	protected override void Dispose(bool disposing)
+	{
+		WasDisposed = true;
+		base.Dispose(disposing);
 	}
 
 	void RecordWrite(string call)
@@ -196,6 +196,18 @@ sealed class FakeCaptureDeviceFormat : AVCaptureDeviceFormat
 		formatDescription = new CMVideoFormatDescription(codecType, new CMVideoDimensions { Width = width, Height = height });
 	}
 
+	public int Width { get; }
+
+	public int Height { get; }
+
+	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
+	public bool WasDisposed { get; private set; }
+
+	public override CMFormatDescription FormatDescription => formatDescription;
+
+	public static string Describe(AVCaptureDeviceFormat format) =>
+		format is FakeCaptureDeviceFormat fake ? $"{fake.Width}x{fake.Height}" : "real-format";
+
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
 	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
 	public override string ToString() => $"FakeCaptureDeviceFormat {Width}x{Height}";
@@ -204,23 +216,11 @@ sealed class FakeCaptureDeviceFormat : AVCaptureDeviceFormat
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
-	public int Width { get; }
-
-	public int Height { get; }
-
-	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
-	public bool WasDisposed { get; private set; }
-
 	protected override void Dispose(bool disposing)
 	{
 		WasDisposed = true;
 		base.Dispose(disposing);
 	}
-
-	public override CMFormatDescription FormatDescription => formatDescription;
-
-	public static string Describe(AVCaptureDeviceFormat format) =>
-		format is FakeCaptureDeviceFormat fake ? $"{fake.Width}x{fake.Height}" : "real-format";
 }
 
 // AVCapturePhotoOutput has a public constructor, so this fake is a real native output.
@@ -334,11 +334,7 @@ sealed class FakeCapturePhoto : AVCapturePhoto
 	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
 
-	protected override void Dispose(bool disposing)
-	{
-		WasDisposed = true;
-		base.Dispose(disposing);
-	}
+	public override NSData FileDataRepresentation => fileData()!;
 
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
 	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
@@ -348,7 +344,11 @@ sealed class FakeCapturePhoto : AVCapturePhoto
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
-	public override NSData FileDataRepresentation => fileData()!;
+	protected override void Dispose(bool disposing)
+	{
+		WasDisposed = true;
+		base.Dispose(disposing);
+	}
 }
 
 [Register("DeviceTestsFakeCaptureConnection")]
@@ -363,20 +363,6 @@ sealed class FakeCaptureConnection : AVCaptureConnection
 
 	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
-
-	protected override void Dispose(bool disposing)
-	{
-		WasDisposed = true;
-		base.Dispose(disposing);
-	}
-
-	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
-	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
-	public override string ToString() => "FakeCaptureConnection";
-
-	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
-
-	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
 	public bool MirroringSupported { get; set; }
 
@@ -427,6 +413,20 @@ sealed class FakeCaptureConnection : AVCaptureConnection
 		get => Orientation;
 		set => Orientation = value;
 	}
+
+	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
+	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
+	public override string ToString() => "FakeCaptureConnection";
+
+	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+
+	protected override void Dispose(bool disposing)
+	{
+		WasDisposed = true;
+		base.Dispose(disposing);
+	}
 }
 
 [Register("DeviceTestsFakeRotationCoordinator")]
@@ -443,10 +443,16 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 	// The extra native retain keeps -dealloc from running, so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
 
-	// Allocating it below iOS 17 aborts the whole test app (a root class without NSObject), so fail the one test instead.
-	static NSObjectFlag RequireNativeClass() => AppleNativeClasses.HasRotationCoordinator
-		? NSObjectFlag.Empty
-		: throw new InvalidOperationException("AVCaptureDeviceRotationCoordinator exists from iOS 17: skip the test below it.");
+	// The real binding messages a released (nil) handle, which returns 0 instead of throwing
+	public override nfloat VideoRotationAngleForHorizonLevelCapture => WasDisposed ? 0 : (nfloat)captureAngle;
+
+	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
+	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
+	public override string ToString() => $"FakeRotationCoordinator {captureAngle}";
+
+	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
+	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
 
 	protected override void Dispose(bool disposing)
 	{
@@ -457,16 +463,10 @@ sealed class FakeRotationCoordinator : AVCaptureDeviceRotationCoordinator
 		Handle = NativeHandle.Zero;
 	}
 
-	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
-	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
-	public override string ToString() => $"FakeRotationCoordinator {captureAngle}";
-
-	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
-
-	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
-
-	// The real binding messages a released (nil) handle, which returns 0 instead of throwing
-	public override nfloat VideoRotationAngleForHorizonLevelCapture => WasDisposed ? 0 : (nfloat)captureAngle;
+	// Allocating it below iOS 17 aborts the whole test app (a root class without NSObject), so fail the one test instead.
+	static NSObjectFlag RequireNativeClass() => AppleNativeClasses.HasRotationCoordinator
+		? NSObjectFlag.Empty
+		: throw new InvalidOperationException("AVCaptureDeviceRotationCoordinator exists from iOS 17: skip the test below it.");
 }
 
 [Register("DeviceTestsFakeCaptureDeviceInput")]
@@ -480,12 +480,6 @@ sealed class FakeCaptureDeviceInput : AVCaptureDeviceInput
 	// The extra native retain keeps Handle non-zero after Dispose(), so disposal is recorded here.
 	public bool WasDisposed { get; private set; }
 
-	protected override void Dispose(bool disposing)
-	{
-		WasDisposed = true;
-		base.Dispose(disposing);
-	}
-
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
 	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
 	public override string ToString() => "FakeCaptureDeviceInput";
@@ -493,6 +487,12 @@ sealed class FakeCaptureDeviceInput : AVCaptureDeviceInput
 	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+
+	protected override void Dispose(bool disposing)
+	{
+		WasDisposed = true;
+		base.Dispose(disposing);
+	}
 }
 
 // CameraManager traces lock failures and connection warnings through System.Diagnostics.Trace.
@@ -678,6 +678,19 @@ sealed class FakeCaptureSession : AVCaptureSession
 		base.Dispose(disposing);
 	}
 
+	// The binding of the real session throws ObjectDisposedException for a disposed input or output (checked by
+	// CameraManagerAppleSessionTests.FakeSessionRejectsADisposedOutputLikeTheRealSession); the fake behaves the same. A fake input keeps
+	// its native retain and a non-zero Handle after Dispose, so its own flag is checked as well.
+	static void ThrowIfDisposed(NSObject nativeObject)
+	{
+		ArgumentNullException.ThrowIfNull(nativeObject);
+
+		if (nativeObject.Handle == ObjCRuntime.NativeHandle.Zero || nativeObject is FakeCaptureDeviceInput { WasDisposed: true })
+		{
+			throw new ObjectDisposedException(nativeObject.GetType().ToString());
+		}
+	}
+
 	void Record(string call)
 	{
 		calls.Add(call);
@@ -699,19 +712,6 @@ sealed class FakeCaptureSession : AVCaptureSession
 			throw exception;
 		}
 	}
-
-	// The binding of the real session throws ObjectDisposedException for a disposed input or output (checked by
-	// CameraManagerAppleSessionTests.FakeSessionRejectsADisposedOutputLikeTheRealSession); the fake behaves the same. A fake input keeps
-	// its native retain and a non-zero Handle after Dispose, so its own flag is checked as well.
-	static void ThrowIfDisposed(NSObject nativeObject)
-	{
-		ArgumentNullException.ThrowIfNull(nativeObject);
-
-		if (nativeObject.Handle == ObjCRuntime.NativeHandle.Zero || nativeObject is FakeCaptureDeviceInput { WasDisposed: true })
-		{
-			throw new ObjectDisposedException(nativeObject.GetType().ToString());
-		}
-	}
 }
 
 // AVCaptureDeviceDiscoverySession has no public initializer.
@@ -726,6 +726,8 @@ sealed class FakeDeviceDiscoverySession : AVCaptureDeviceDiscoverySession
 		this.devices = devices;
 	}
 
+	public override AVCaptureDevice[] Devices => devices;
+
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
 	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
 	public override string ToString() => $"FakeDeviceDiscoverySession ({devices.Length} devices)";
@@ -733,8 +735,6 @@ sealed class FakeDeviceDiscoverySession : AVCaptureDeviceDiscoverySession
 	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
-
-	public override AVCaptureDevice[] Devices => devices;
 }
 
 // CMMotionManager has a public initializer, so this fake is a real native object. The simulator and Macs have no accelerometer, so the
@@ -775,6 +775,8 @@ sealed class FakeAccelerometerData : CMAccelerometerData
 		acceleration = new CMAcceleration(x, y, z);
 	}
 
+	public override CMAcceleration Acceleration => acceleration;
+
 	// xUnit formats the values of a failed assertion with ToString, Equals and GetHashCode: their native implementations would
 	// dereference the state that this uninitialized fake never had (EXC_BAD_ACCESS), so they stay managed and identity based.
 	public override string ToString() => $"FakeAccelerometerData ({acceleration.X}, {acceleration.Y}, {acceleration.Z})";
@@ -782,6 +784,4 @@ sealed class FakeAccelerometerData : CMAccelerometerData
 	public override bool Equals(object? obj) => ReferenceEquals(this, obj);
 
 	public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
-
-	public override CMAcceleration Acceleration => acceleration;
 }

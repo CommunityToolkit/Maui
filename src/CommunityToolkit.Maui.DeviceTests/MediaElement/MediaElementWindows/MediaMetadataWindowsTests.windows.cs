@@ -21,49 +21,6 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	const string artworkTokenHeader = "X-Artwork-Token";
 	const string replacementArtworkServerPath = "replacement.png";
 
-	static Task UpdateMetadataAsync(WinMediaManagerFixture fixture) =>
-		InvokeOnMainThreadAsync(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
-
-	static Metadata CreateMetadata(WinMediaManagerFixture fixture) =>
-		new(fixture.Player!.SystemMediaTransportControls, fixture.View, TestDispatcher.Current);
-
-	static void PublishMetadata(WinMediaManagerFixture fixture) =>
-		CreateMetadata(fixture).SetMetadata(fixture.View, MetadataArtworkResolver.Resolve(fixture.View).Source, loadedThumbnail: null);
-
-	static Uri ArtworkUri(WinMediaHttpServer server) => server.UriFor(WinMediaAssets.ArtworkServerPath);
-
-	static async Task AssertThumbnailIsTheArtworkAsync(WinMediaManagerFixture fixture, WinMediaHttpServer server)
-	{
-		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
-		Assert.Contains(server.Requests, request => request.Method is "GET" && request.Path == "/" + WinMediaAssets.ArtworkServerPath);
-	}
-
-	static Task AssertThumbnailIsAsync(WinMediaManagerFixture fixture, byte[] expectedBytes) => AssertThumbnailIsAsync(fixture.Player!, expectedBytes);
-
-	static async Task AssertThumbnailIsAsync(MediaPlayer player, byte[] expectedBytes)
-	{
-		byte[] bytes;
-		try
-		{
-			bytes = await WinMediaAssets.ReadThumbnailAsync(() => ReadThumbnailOnceAsync(player));
-		}
-		catch (Exception ex) when (WinMediaAssets.IsOutOfProcessServerGone(ex))
-		{
-			// That process can stay gone for the rest of the app run (CI runs 38089989724 and 38096555799): what fails is the machine's media
-			// overlay, not the thumbnail the toolkit published. A FileNotFoundException that persists still fails, as it would for a wrong address.
-			throw new SkipException($"The system process that serves this machine's media overlay thumbnails went away (HRESULT 0x{ex.HResult:X8}), so the thumbnail the toolkit published cannot be read back.");
-		}
-
-		AotSafeAssert.SequenceEqual(expectedBytes, bytes);
-
-		static async Task<byte[]> ReadThumbnailOnceAsync(MediaPlayer player)
-		{
-			var thumbnail = await InvokeOnMainThreadAsync(() => player.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
-			Assert.NotNull(thumbnail);
-			return await WinMediaAssets.ReadThumbnailOnceAsync(thumbnail);
-		}
-	}
-
 	[Fact]
 	public async Task SetMetadataPublishesMusicWithBothTextsToTheDisplayUpdater()
 	{
@@ -351,65 +308,6 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await UpdateMetadataAsync(fixture);
 
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
-	}
-
-	static UriMediaSource CreateArtworkWithHeaders(Uri artworkUri)
-	{
-		var artworkSource = (UriMediaSource)MediaSource.FromUri(artworkUri);
-		artworkSource.HttpHeaders[artworkTokenHeader] = "7";
-		return artworkSource;
-	}
-
-	static byte[] ReadReplacementArtworkBytes() => [.. WinMediaAssets.ReadArtworkBytes(), 0];
-
-	// Only the toolkit's own download sends the header: the system reads the artwork of a URI without headers itself, and is not held
-	static WinMediaHttpServer StartServerThatHoldsDownloadsWithHeaders(Task releaseTask)
-	{
-		var artwork = WinMediaAssets.ReadArtworkBytes();
-		var replacementArtwork = ReadReplacementArtworkBytes();
-		return new WinMediaHttpServer
-		{
-			Handler = request => new WinMediaResponse
-			{
-				Headers = [("Content-Type", "image/png")],
-				Body = request.Path == "/" + replacementArtworkServerPath ? replacementArtwork : artwork,
-				ReleaseTask = request.Header(artworkTokenHeader) is null ? null : releaseTask,
-			},
-		}.Start();
-	}
-
-	static Task WaitForDownloadAsync(WinMediaHttpServer server) => WaitUntilAsync(() => server.Requests.Count > 0, "The artwork was never requested.");
-
-	static Task ChangeArtworkAsync(WinMediaManagerFixture fixture, MediaSource? artworkSource) =>
-		InvokeOnMainThreadAsync(async () =>
-		{
-			fixture.View.MetadataArtworkSource = artworkSource;
-			await fixture.Manager.UpdateMetadataArtwork();
-		});
-
-	static (LogLevel Level, string Message, Exception? Exception)[] GetArtworkWarnings(WinMediaLoggerFactory loggerFactory) =>
-		[.. loggerFactory.Entries.Where(entry => entry.Level is LogLevel.Warning && entry.Message.Contains("artwork", StringComparison.OrdinalIgnoreCase))];
-
-	// The artwork file lives in the cache folder, as a file the user picked would: not in the app package, where the resource source reads.
-	string CopyArtworkToCacheFolder(string fileName = "artwork.png")
-	{
-		var folder = Directory.CreateDirectory(Path.Combine(FileSystem.CacheDirectory, $"artwork_{Guid.NewGuid():N}")).FullName;
-		RegisterCleanup(() => Directory.Delete(folder, recursive: true));
-		var path = Path.Combine(folder, fileName);
-		File.WriteAllBytes(path, WinMediaAssets.ReadArtworkBytes());
-		return path;
-	}
-
-	static Task AssertPosterIsTheDecodedArtworkAsync(WinMediaManagerFixture fixture) =>
-		WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { PixelWidth: 16, PixelHeight: 16 }, "The poster never showed the 16 by 16 artwork.");
-
-	static async Task AssertNoArtworkAsync(WinMediaManagerFixture fixture)
-	{
-		await InvokeOnMainThreadAsync(() =>
-		{
-			Assert.Null(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
-			Assert.Null(fixture.Element!.PosterSource);
-		});
 	}
 
 	[Fact]
@@ -1386,63 +1284,6 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			"The system media session never showed the media as paused at the playback rate of the player.");
 	}
 
-	static bool IsPlayingAt(GlobalSystemMediaTransportControlsSessionPlaybackInfo info, double speed) =>
-		info.PlaybackStatus is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing && info.PlaybackRate is double rate && Math.Abs(rate - speed) < 0.001;
-
-	// A failure reports what the session showed, also through the session found again, and what the player told its system media transport controls.
-	static async Task WaitForSystemMediaSessionAsync(SystemMediaSessionPlayback playback, Func<GlobalSystemMediaTransportControlsSessionPlaybackInfo, bool> condition, string message)
-	{
-		var deadline = DateTime.UtcNow.AddSeconds(15);
-		GlobalSystemMediaTransportControlsSessionPlaybackInfo info;
-		while (!condition(info = playback.Session.GetPlaybackInfo()))
-		{
-			if (DateTime.UtcNow > deadline)
-			{
-				var foundAgain = (await WinMediaMediaSessions.FindAsync(playback.Token))?.GetPlaybackInfo();
-				var player = await InvokeOnMainThreadAsync(() =>
-				{
-					var controls = playback.Player.SystemMediaTransportControls;
-					return $"{playback.View.CurrentState}, its player {playback.Player.PlaybackSession.PlaybackState} at a rate of {playback.Player.PlaybackSession.PlaybackRate}, "
-						+ $"its system media transport controls {controls.PlaybackStatus} at a rate of {controls.PlaybackRate} (enabled: {controls.IsEnabled}, command manager enabled: {playback.Player.CommandManager.IsEnabled})";
-				});
-				Assert.Fail($"{message} The session showed {Describe(info)}, and {(foundAgain is null ? "was not found again" : $"{Describe(foundAgain)} when found again")}. The MediaElement was {player}.");
-			}
-
-			await Task.Delay(100);
-		}
-
-		static string Describe(GlobalSystemMediaTransportControlsSessionPlaybackInfo info) => $"{info.PlaybackStatus} at a rate of {info.PlaybackRate?.ToString() ?? "none"}";
-	}
-
-	// A MediaElement with metadata that plays in the configuration the toolkit leaves its player in, as in OpenedMediaWithMetadataAppearsAsASystemMediaSession.
-	async Task<SystemMediaSessionPlayback> PlayInASystemMediaSessionAsync(double speed)
-	{
-		await RequireDecoderAsync();
-		await RequireMediaSessionAsync();
-		var token = $"test-{Guid.NewGuid():N}";
-		var view = NewMediaElement(view =>
-		{
-			view.ShouldLoopPlayback = true;
-			view.MetadataTitle = token;
-			view.MetadataArtist = token;
-		});
-		var handler = await ConnectAsync(view);
-		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
-
-		await InvokeOnMainThreadAsync(() =>
-		{
-			view.Speed = speed;
-			view.Play();
-		});
-
-		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds: 10000);
-		var sessions = session is null ? await WinMediaMediaSessions.DescribeSessionsAsync() : null;
-		Assert.True(session is not null, $"This machine shows the system media session of a plain MediaPlayer, but none for the playing MediaElement whose metadata the toolkit published. A new session manager lists: {sessions}.");
-		return new(view, await GetPlayerAsync(handler), session, token);
-	}
-
-	sealed record SystemMediaSessionPlayback(MediaElement View, MediaPlayer Player, GlobalSystemMediaTransportControlsSession Session, string Token);
-
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -1686,45 +1527,6 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Contains($"title: \"{published}\"", failure.Message, StringComparison.Ordinal);
 	}
 
-	// The same handlers with the real keys: nothing in the app can press them, so the tests below wait for a person. They run only when the app
-	// is started without arguments (visual runner). The player's command manager is switched off: otherwise it would act on the keys itself and
-	// the tests would pass without the toolkit's handler.
-	async Task<(MediaElement View, MediaPlayer Player)> StartPlaybackForButtonTestAsync()
-	{
-		SetupWindowsBuilder();
-		await RequireDecoderAsync();
-		var view = NewMediaElement(view =>
-		{
-			view.ShouldLoopPlayback = true;
-			view.MetadataTitle = title;
-			view.MetadataArtist = artist;
-		});
-		var handler = await ConnectAsync(view);
-		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
-		var player = await GetPlayerAsync(handler);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			player.CommandManager.IsEnabled = false;
-			var controls = player.SystemMediaTransportControls;
-			controls.IsEnabled = true;
-			controls.IsPlayEnabled = true;
-			controls.IsPauseEnabled = true;
-			controls.IsNextEnabled = true;
-			controls.IsStopEnabled = true;
-		});
-		return (view, player);
-	}
-
-	static async Task PlayAndPublishAsync(MediaElement view, MediaPlayer player)
-	{
-		await InvokeOnMainThreadAsync(() =>
-		{
-			view.Play();
-			player.SystemMediaTransportControls.PlaybackStatus = MediaPlaybackStatus.Playing;
-		});
-		await WaitUntilAsync(() => player.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The media never started playing.");
-	}
-
 	[Fact]
 	[Category(TestCategory.RequiresUserInteraction)]
 	public async Task PressingThePauseMediaKeyPausesTheMediaElement()
@@ -1783,4 +1585,202 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Equal(0, requests);
 		Assert.Equal(MediaElementState.Playing, view.CurrentState);
 	}
+
+	static Task UpdateMetadataAsync(WinMediaManagerFixture fixture) =>
+		InvokeOnMainThreadAsync(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
+
+	static Metadata CreateMetadata(WinMediaManagerFixture fixture) =>
+		new(fixture.Player!.SystemMediaTransportControls, fixture.View, TestDispatcher.Current);
+
+	static void PublishMetadata(WinMediaManagerFixture fixture) =>
+		CreateMetadata(fixture).SetMetadata(fixture.View, MetadataArtworkResolver.Resolve(fixture.View).Source, loadedThumbnail: null);
+
+	static Uri ArtworkUri(WinMediaHttpServer server) => server.UriFor(WinMediaAssets.ArtworkServerPath);
+
+	static async Task AssertThumbnailIsTheArtworkAsync(WinMediaManagerFixture fixture, WinMediaHttpServer server)
+	{
+		await AssertThumbnailIsAsync(fixture, WinMediaAssets.ReadArtworkBytes());
+		Assert.Contains(server.Requests, request => request.Method is "GET" && request.Path == "/" + WinMediaAssets.ArtworkServerPath);
+	}
+
+	static Task AssertThumbnailIsAsync(WinMediaManagerFixture fixture, byte[] expectedBytes) => AssertThumbnailIsAsync(fixture.Player!, expectedBytes);
+
+	static async Task AssertThumbnailIsAsync(MediaPlayer player, byte[] expectedBytes)
+	{
+		byte[] bytes;
+		try
+		{
+			bytes = await WinMediaAssets.ReadThumbnailAsync(() => ReadThumbnailOnceAsync(player));
+		}
+		catch (Exception ex) when (WinMediaAssets.IsOutOfProcessServerGone(ex))
+		{
+			// That process can stay gone for the rest of the app run (CI runs 38089989724 and 38096555799): what fails is the machine's media
+			// overlay, not the thumbnail the toolkit published. A FileNotFoundException that persists still fails, as it would for a wrong address.
+			throw new SkipException($"The system process that serves this machine's media overlay thumbnails went away (HRESULT 0x{ex.HResult:X8}), so the thumbnail the toolkit published cannot be read back.");
+		}
+
+		AotSafeAssert.SequenceEqual(expectedBytes, bytes);
+
+		static async Task<byte[]> ReadThumbnailOnceAsync(MediaPlayer player)
+		{
+			var thumbnail = await InvokeOnMainThreadAsync(() => player.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
+			Assert.NotNull(thumbnail);
+			return await WinMediaAssets.ReadThumbnailOnceAsync(thumbnail);
+		}
+	}
+
+	static UriMediaSource CreateArtworkWithHeaders(Uri artworkUri)
+	{
+		var artworkSource = (UriMediaSource)MediaSource.FromUri(artworkUri);
+		artworkSource.HttpHeaders[artworkTokenHeader] = "7";
+		return artworkSource;
+	}
+
+	static byte[] ReadReplacementArtworkBytes() => [.. WinMediaAssets.ReadArtworkBytes(), 0];
+
+	// Only the toolkit's own download sends the header: the system reads the artwork of a URI without headers itself, and is not held
+	static WinMediaHttpServer StartServerThatHoldsDownloadsWithHeaders(Task releaseTask)
+	{
+		var artwork = WinMediaAssets.ReadArtworkBytes();
+		var replacementArtwork = ReadReplacementArtworkBytes();
+		return new WinMediaHttpServer
+		{
+			Handler = request => new WinMediaResponse
+			{
+				Headers = [("Content-Type", "image/png")],
+				Body = request.Path == "/" + replacementArtworkServerPath ? replacementArtwork : artwork,
+				ReleaseTask = request.Header(artworkTokenHeader) is null ? null : releaseTask,
+			},
+		}.Start();
+	}
+
+	static Task WaitForDownloadAsync(WinMediaHttpServer server) => WaitUntilAsync(() => server.Requests.Count > 0, "The artwork was never requested.");
+
+	static Task ChangeArtworkAsync(WinMediaManagerFixture fixture, MediaSource? artworkSource) =>
+		InvokeOnMainThreadAsync(async () =>
+		{
+			fixture.View.MetadataArtworkSource = artworkSource;
+			await fixture.Manager.UpdateMetadataArtwork();
+		});
+
+	static (LogLevel Level, string Message, Exception? Exception)[] GetArtworkWarnings(WinMediaLoggerFactory loggerFactory) =>
+		[.. loggerFactory.Entries.Where(entry => entry.Level is LogLevel.Warning && entry.Message.Contains("artwork", StringComparison.OrdinalIgnoreCase))];
+
+	static Task AssertPosterIsTheDecodedArtworkAsync(WinMediaManagerFixture fixture) =>
+		WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { PixelWidth: 16, PixelHeight: 16 }, "The poster never showed the 16 by 16 artwork.");
+
+	static async Task AssertNoArtworkAsync(WinMediaManagerFixture fixture)
+	{
+		await InvokeOnMainThreadAsync(() =>
+		{
+			Assert.Null(fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Thumbnail);
+			Assert.Null(fixture.Element!.PosterSource);
+		});
+	}
+
+	static bool IsPlayingAt(GlobalSystemMediaTransportControlsSessionPlaybackInfo info, double speed) =>
+		info.PlaybackStatus is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing && info.PlaybackRate is double rate && Math.Abs(rate - speed) < 0.001;
+
+	// A failure reports what the session showed, also through the session found again, and what the player told its system media transport controls.
+	static async Task WaitForSystemMediaSessionAsync(SystemMediaSessionPlayback playback, Func<GlobalSystemMediaTransportControlsSessionPlaybackInfo, bool> condition, string message)
+	{
+		var deadline = DateTime.UtcNow.AddSeconds(15);
+		GlobalSystemMediaTransportControlsSessionPlaybackInfo info;
+		while (!condition(info = playback.Session.GetPlaybackInfo()))
+		{
+			if (DateTime.UtcNow > deadline)
+			{
+				var foundAgain = (await WinMediaMediaSessions.FindAsync(playback.Token))?.GetPlaybackInfo();
+				var player = await InvokeOnMainThreadAsync(() =>
+				{
+					var controls = playback.Player.SystemMediaTransportControls;
+					return $"{playback.View.CurrentState}, its player {playback.Player.PlaybackSession.PlaybackState} at a rate of {playback.Player.PlaybackSession.PlaybackRate}, "
+						+ $"its system media transport controls {controls.PlaybackStatus} at a rate of {controls.PlaybackRate} (enabled: {controls.IsEnabled}, command manager enabled: {playback.Player.CommandManager.IsEnabled})";
+				});
+				Assert.Fail($"{message} The session showed {Describe(info)}, and {(foundAgain is null ? "was not found again" : $"{Describe(foundAgain)} when found again")}. The MediaElement was {player}.");
+			}
+
+			await Task.Delay(100);
+		}
+
+		static string Describe(GlobalSystemMediaTransportControlsSessionPlaybackInfo info) => $"{info.PlaybackStatus} at a rate of {info.PlaybackRate?.ToString() ?? "none"}";
+	}
+
+	static async Task PlayAndPublishAsync(MediaElement view, MediaPlayer player)
+	{
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.Play();
+			player.SystemMediaTransportControls.PlaybackStatus = MediaPlaybackStatus.Playing;
+		});
+		await WaitUntilAsync(() => player.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The media never started playing.");
+	}
+
+	// The artwork file lives in the cache folder, as a file the user picked would: not in the app package, where the resource source reads.
+	string CopyArtworkToCacheFolder(string fileName = "artwork.png")
+	{
+		var folder = Directory.CreateDirectory(Path.Combine(FileSystem.CacheDirectory, $"artwork_{Guid.NewGuid():N}")).FullName;
+		RegisterCleanup(() => Directory.Delete(folder, recursive: true));
+		var path = Path.Combine(folder, fileName);
+		File.WriteAllBytes(path, WinMediaAssets.ReadArtworkBytes());
+		return path;
+	}
+
+	// A MediaElement with metadata that plays in the configuration the toolkit leaves its player in, as in OpenedMediaWithMetadataAppearsAsASystemMediaSession.
+	async Task<SystemMediaSessionPlayback> PlayInASystemMediaSessionAsync(double speed)
+	{
+		await RequireDecoderAsync();
+		await RequireMediaSessionAsync();
+		var token = $"test-{Guid.NewGuid():N}";
+		var view = NewMediaElement(view =>
+		{
+			view.ShouldLoopPlayback = true;
+			view.MetadataTitle = token;
+			view.MetadataArtist = token;
+		});
+		var handler = await ConnectAsync(view);
+		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			view.Speed = speed;
+			view.Play();
+		});
+
+		var session = await WinMediaMediaSessions.FindAsync(token, timeoutMilliseconds: 10000);
+		var sessions = session is null ? await WinMediaMediaSessions.DescribeSessionsAsync() : null;
+		Assert.True(session is not null, $"This machine shows the system media session of a plain MediaPlayer, but none for the playing MediaElement whose metadata the toolkit published. A new session manager lists: {sessions}.");
+		return new(view, await GetPlayerAsync(handler), session, token);
+	}
+
+	// The same handlers with the real keys: nothing in the app can press them, so the tests below wait for a person. They run only when the app
+	// is started without arguments (visual runner). The player's command manager is switched off: otherwise it would act on the keys itself and
+	// the tests would pass without the toolkit's handler.
+	async Task<(MediaElement View, MediaPlayer Player)> StartPlaybackForButtonTestAsync()
+	{
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var view = NewMediaElement(view =>
+		{
+			view.ShouldLoopPlayback = true;
+			view.MetadataTitle = title;
+			view.MetadataArtist = artist;
+		});
+		var handler = await ConnectAsync(view);
+		await OpenAsync(view, MediaSource.FromFile(WinMediaAssets.VideoPath));
+		var player = await GetPlayerAsync(handler);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			player.CommandManager.IsEnabled = false;
+			var controls = player.SystemMediaTransportControls;
+			controls.IsEnabled = true;
+			controls.IsPlayEnabled = true;
+			controls.IsPauseEnabled = true;
+			controls.IsNextEnabled = true;
+			controls.IsStopEnabled = true;
+		});
+		return (view, player);
+	}
+
+	sealed record SystemMediaSessionPlayback(MediaElement View, MediaPlayer Player, GlobalSystemMediaTransportControlsSession Session, string Token);
 }

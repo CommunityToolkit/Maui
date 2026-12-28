@@ -11,13 +11,6 @@ public static partial class DeclaredFieldAttachedHost
 	public static partial int GetLevel(BindableObject bindable);
 }
 
-[AttachedBindableProperty<int>("Level", DefaultValue = 3)]
-public partial class DeclaredFieldAttachedFactoryHost : BindableObject
-{
-	public static readonly BindableProperty LevelProperty = CreateLevelProperty();
-	public static partial int GetLevel(BindableObject bindable);
-}
-
 [AttachedBindableProperty<int>("Stage", SetterAccessibility = AccessModifier.Private)]
 public static partial class DeclaredFieldReadOnlyAttachedHost
 {
@@ -25,6 +18,13 @@ public static partial class DeclaredFieldReadOnlyAttachedHost
 	public static partial int GetStage(BindableObject bindable);
 
 	public static void Assign(BindableObject bindable, int value) => SetStage(bindable, value);
+}
+
+[AttachedBindableProperty<int>("Level", DefaultValue = 3)]
+public partial class DeclaredFieldAttachedFactoryHost : BindableObject
+{
+	public static readonly BindableProperty LevelProperty = CreateLevelProperty();
+	public static partial int GetLevel(BindableObject bindable);
 }
 
 public partial class DeclaredFieldBadge : ContentView
@@ -93,17 +93,17 @@ public partial class DeclaredFieldStars : ContentView
 public partial class DeclaredFieldMixedHost : ContentView
 {
 	public static readonly BindableProperty RatingProperty;
-	public static partial int GetRating(BindableObject bindable);
-
 	public static readonly BindableProperty RankProperty;
-	public static partial int GetRank(BindableObject bindable);
-
-	public static void AssignRank(BindableObject bindable, int value) => SetRank(bindable, value);
 
 	public static readonly BindableProperty CaptionProperty;
 
 	[BindableProperty]
 	public partial string Caption { get; set; }
+
+	public static partial int GetRating(BindableObject bindable);
+	public static partial int GetRank(BindableObject bindable);
+
+	public static void AssignRank(BindableObject bindable, int value) => SetRank(bindable, value);
 }
 
 public partial class DeclaredFieldOuter

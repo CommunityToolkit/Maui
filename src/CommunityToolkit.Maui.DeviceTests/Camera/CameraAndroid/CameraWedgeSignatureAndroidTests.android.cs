@@ -8,22 +8,6 @@ public class CameraWedgeSignatureAndroidTests
 {
 	static readonly TimeSpan apart = TimeSpan.FromSeconds(5);
 
-	static JavaStackFrame Frame(string className, string methodName) => new(className, methodName, $"{className}.{methodName}(Unknown Source)");
-
-	static JavaThreadStack ThreadStack(long id, string name, params JavaStackFrame[] frames) => new(id, name, "RUNNABLE", frames);
-
-	static JavaThreadStack ThreadInsideClose(long id = 42, string name = "CameraX-core_camera_0") => ThreadStack(id, name,
-		Frame("android.os.BinderProxy", "transactNative"),
-		Frame("android.os.BinderProxy", "transact"),
-		Frame("android.hardware.camera2.ICameraDeviceUser$Stub$Proxy", "disconnect"),
-		Frame("android.hardware.camera2.impl.ICameraDeviceUserWrapper", "disconnect"),
-		Frame("android.hardware.camera2.impl.CameraDeviceImpl", "close"),
-		Frame("androidx.camera.camera2.internal.Camera2CameraImpl", "closeCamera"));
-
-	static JavaThreadStack ThreadWithoutCameraFrames(long id = 42, string name = "CameraX-core_camera_0") => ThreadStack(id, name,
-		Frame("java.lang.Object", "wait"),
-		Frame("android.os.MessageQueue", "nativePollOnce"));
-
 	[Fact]
 	public void ASameThreadInsideCameraDeviceCloseInBothSamplesIsAStuckClose()
 	{
@@ -143,4 +127,20 @@ public class CameraWedgeSignatureAndroidTests
 			Assert.NotEmpty(frame.MethodName);
 		});
 	}
+
+	static JavaStackFrame Frame(string className, string methodName) => new(className, methodName, $"{className}.{methodName}(Unknown Source)");
+
+	static JavaThreadStack ThreadStack(long id, string name, params JavaStackFrame[] frames) => new(id, name, "RUNNABLE", frames);
+
+	static JavaThreadStack ThreadInsideClose(long id = 42, string name = "CameraX-core_camera_0") => ThreadStack(id, name,
+		Frame("android.os.BinderProxy", "transactNative"),
+		Frame("android.os.BinderProxy", "transact"),
+		Frame("android.hardware.camera2.ICameraDeviceUser$Stub$Proxy", "disconnect"),
+		Frame("android.hardware.camera2.impl.ICameraDeviceUserWrapper", "disconnect"),
+		Frame("android.hardware.camera2.impl.CameraDeviceImpl", "close"),
+		Frame("androidx.camera.camera2.internal.Camera2CameraImpl", "closeCamera"));
+
+	static JavaThreadStack ThreadWithoutCameraFrames(long id = 42, string name = "CameraX-core_camera_0") => ThreadStack(id, name,
+		Frame("java.lang.Object", "wait"),
+		Frame("android.os.MessageQueue", "nativePollOnce"));
 }

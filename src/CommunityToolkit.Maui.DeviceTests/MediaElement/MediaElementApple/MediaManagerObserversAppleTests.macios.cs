@@ -14,31 +14,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerObserversAppleTests : AppleMediaElementTestBase
 {
-	static void SetState(MediaElement mediaElement, MediaElementState state) => ((IMediaElement)mediaElement).CurrentStateChanged(state);
-
-	static NSString GetErrorNotification(string key) => key switch
-	{
-		"FailedToPlayToEnd" => AVPlayerItem.ItemFailedToPlayToEndTimeNotification,
-		"PlaybackStalled" => AVPlayerItem.PlaybackStalledNotification,
-		"NewErrorLogEntry" => AVPlayerItem.NewErrorLogEntryNotification,
-		_ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
-	};
-
-	// The manager's observers are registered on the real player and read the manager's Player when they run.
-	static void Poke(AppleMediaManager manager, AVPlayer realPlayer, AVPlayer playerSeenByTheManager, string key)
-	{
-		manager.NativePlayer = playerSeenByTheManager;
-		try
-		{
-			realPlayer.WillChangeValue(key);
-			realPlayer.DidChangeValue(key);
-		}
-		finally
-		{
-			manager.NativePlayer = realPlayer;
-		}
-	}
-
 	[Theory]
 	[InlineData(0.25f)]
 	[InlineData(0f)]
@@ -526,5 +501,30 @@ public class MediaManagerObserversAppleTests : AppleMediaElementTestBase
 			Assert.Empty(events.Failures);
 			Assert.DoesNotContain(Logs.Entries, entry => entry.Level is LogLevel.Error);
 		});
+	}
+
+	static void SetState(MediaElement mediaElement, MediaElementState state) => ((IMediaElement)mediaElement).CurrentStateChanged(state);
+
+	static NSString GetErrorNotification(string key) => key switch
+	{
+		"FailedToPlayToEnd" => AVPlayerItem.ItemFailedToPlayToEndTimeNotification,
+		"PlaybackStalled" => AVPlayerItem.PlaybackStalledNotification,
+		"NewErrorLogEntry" => AVPlayerItem.NewErrorLogEntryNotification,
+		_ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
+	};
+
+	// The manager's observers are registered on the real player and read the manager's Player when they run.
+	static void Poke(AppleMediaManager manager, AVPlayer realPlayer, AVPlayer playerSeenByTheManager, string key)
+	{
+		manager.NativePlayer = playerSeenByTheManager;
+		try
+		{
+			realPlayer.WillChangeValue(key);
+			realPlayer.DidChangeValue(key);
+		}
+		finally
+		{
+			manager.NativePlayer = realPlayer;
+		}
 	}
 }

@@ -36,29 +36,6 @@ public partial class ExpanderTests
 
 	static readonly TimeSpan windowsLayoutTimeout = TimeSpan.FromSeconds(5);
 
-	static bool IsPlatformViewVisible(IView view) => ((WFrameworkElement)view.Handler!.PlatformView!).Visibility == WVisibility.Visible;
-
-	static ExpanderLayoutPanel GetLayoutPanel(Expander expander) => Assert.IsType<ExpanderLayoutPanel>(((ContentView)expander).Content?.Handler?.PlatformView);
-
-	static AutomationPeer GetAutomationPeer(Expander expander) =>
-		FrameworkElementAutomationPeer.CreatePeerForElement(GetLayoutPanel(expander)) ?? throw new InvalidOperationException("The layout of the Expander has no automation peer.");
-
-	static IExpandCollapseProvider GetExpandCollapseProvider(AutomationPeer peer) => Assert.IsType<IExpandCollapseProvider>(peer.GetPattern(PatternInterface.ExpandCollapse), exactMatch: false);
-
-	static IInvokeProvider GetInvokeProvider(AutomationPeer peer) => Assert.IsType<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke), exactMatch: false);
-
-	static double GetRowHeight(ListView listView, int row) => GetListViewItem(listView, row)?.ActualHeight ?? 0;
-
-	static double GetRowTop(ListView listView, int row) =>
-		GetListViewItem(listView, row) is WListViewItem container ? GetTop(container, GetNativeListView(listView)) : 0;
-
-	static WListView GetNativeListView(ListView listView) => Assert.IsType<WListView>(listView.Handler!.PlatformView, exactMatch: false);
-
-	static WListViewItem? GetListViewItem(ListView listView, int row) => GetNativeListView(listView).ContainerFromIndex(row) as WListViewItem;
-
-	static double GetTop(WFrameworkElement element, WFrameworkElement relativeTo) =>
-		element.TransformToVisual(relativeTo).TransformPoint(new WPoint(0, 0)).Y;
-
 	[Fact]
 	public async Task HeaderTapInsideAListViewAsksTheCellOfTheTappedExpanderToUpdateItsSize()
 	{
@@ -1001,21 +978,28 @@ public partial class ExpanderTests
 		await AssertionExtensions.WaitForGC(expanderReference, panelReference);
 	}
 
-	// A plain Grid as platform view reaches the branches for a platform view that is neither a ListView nor a GridView.
-	sealed class NonListCollectionViewHandler : ViewHandler<CollectionView, WGrid>
-	{
-		public NonListCollectionViewHandler() : base(ViewMapper)
-		{
-		}
+	static bool IsPlatformViewVisible(IView view) => ((WFrameworkElement)view.Handler!.PlatformView!).Visibility == WVisibility.Visible;
 
-		protected override WGrid CreatePlatformView() => new();
-	}
+	static ExpanderLayoutPanel GetLayoutPanel(Expander expander) => Assert.IsType<ExpanderLayoutPanel>(((ContentView)expander).Content?.Handler?.PlatformView);
 
-	// MAUI only provides a pointer position for a real pointer tap.
-	sealed class PositionedTappedEventArgs(Point position) : TappedEventArgs(null)
-	{
-		public override Point? GetPosition(Element? relativeTo) => position;
-	}
+	static AutomationPeer GetAutomationPeer(Expander expander) =>
+		FrameworkElementAutomationPeer.CreatePeerForElement(GetLayoutPanel(expander)) ?? throw new InvalidOperationException("The layout of the Expander has no automation peer.");
+
+	static IExpandCollapseProvider GetExpandCollapseProvider(AutomationPeer peer) => Assert.IsType<IExpandCollapseProvider>(peer.GetPattern(PatternInterface.ExpandCollapse), exactMatch: false);
+
+	static IInvokeProvider GetInvokeProvider(AutomationPeer peer) => Assert.IsType<IInvokeProvider>(peer.GetPattern(PatternInterface.Invoke), exactMatch: false);
+
+	static double GetRowHeight(ListView listView, int row) => GetListViewItem(listView, row)?.ActualHeight ?? 0;
+
+	static double GetRowTop(ListView listView, int row) =>
+		GetListViewItem(listView, row) is WListViewItem container ? GetTop(container, GetNativeListView(listView)) : 0;
+
+	static WListView GetNativeListView(ListView listView) => Assert.IsType<WListView>(listView.Handler!.PlatformView, exactMatch: false);
+
+	static WListViewItem? GetListViewItem(ListView listView, int row) => GetNativeListView(listView).ContainerFromIndex(row) as WListViewItem;
+
+	static double GetTop(WFrameworkElement element, WFrameworkElement relativeTo) =>
+		element.TransformToVisual(relativeTo).TransformPoint(new WPoint(0, 0)).Y;
 
 	static (CollectionView CollectionView, List<Expander> Expanders) CreateCollectionView(IItemsLayout itemsLayout, int itemCount, ExpandDirection direction = ExpandDirection.Down)
 	{
@@ -1129,5 +1113,21 @@ public partial class ExpanderTests
 			var topOfNextItem = GetTop(Assert.IsType<WFrameworkElement>(native.ContainerFromIndex(index + 1), exactMatch: false), native);
 			Assert.InRange(topOfNextItem, expectedTopOfNextItem - heightTolerance, expectedTopOfNextItem + heightTolerance);
 		}
+	}
+
+	// A plain Grid as platform view reaches the branches for a platform view that is neither a ListView nor a GridView.
+	sealed class NonListCollectionViewHandler : ViewHandler<CollectionView, WGrid>
+	{
+		public NonListCollectionViewHandler() : base(ViewMapper)
+		{
+		}
+
+		protected override WGrid CreatePlatformView() => new();
+	}
+
+	// MAUI only provides a pointer position for a real pointer tap.
+	sealed class PositionedTappedEventArgs(Point position) : TappedEventArgs(null)
+	{
+		public override Point? GetPosition(Element? relativeTo) => position;
 	}
 }

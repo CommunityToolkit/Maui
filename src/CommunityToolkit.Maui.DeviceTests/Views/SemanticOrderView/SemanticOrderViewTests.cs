@@ -10,6 +10,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public partial class SemanticOrderViewTests : CommunityToolkitHandlerTestBase
 {
+	const string platformViewThatCannotBeCreatedMessage = "This handler cannot create its platform view.";
+
 	public enum UnorderableEntry
 	{
 		WithoutAPlatformView,
@@ -677,37 +679,6 @@ public partial class SemanticOrderViewTests : CommunityToolkitHandlerTestBase
 		await VisualBehaviorHelpers.WaitForGCAsync(references);
 	}
 
-	async Task<WeakReference[]> ShowInAWindowAndRemoveAsync()
-	{
-		var view = CreateSemanticOrderView(out var buttons);
-		view.ViewOrder = [buttons[2], buttons[0], buttons[1]];
-		WeakReference[] references = [];
-
-		await AttachAndRun(view, async handler =>
-		{
-			await view.OnLoadedAsync();
-			var semanticOrderViewHandler = Assert.IsType<SemanticOrderViewHandler>(handler);
-			AssertPlatformOrder(semanticOrderViewHandler, buttons[2], buttons[0], buttons[1]);
-
-			references = [new(view), new(handler), new(handler.PlatformView), new(buttons[0]), new(buttons[0].Handler?.PlatformView)];
-		});
-
-		await InvokeOnMainThreadAsync(async () =>
-		{
-			await view.OnUnloadedAsync();
-			((IElementHandler?)view.Handler)?.DisconnectHandler();
-			view.Handler = null;
-		});
-
-		return references;
-	}
-
-	const string platformViewThatCannotBeCreatedMessage = "This handler cannot create its platform view.";
-
-	sealed class ForeignView : VisualElement
-	{
-	}
-
 	static SemanticOrderView CreateSemanticOrderView(out Button[] buttons)
 	{
 		var layout = new VerticalStackLayout();
@@ -735,4 +706,33 @@ public partial class SemanticOrderViewTests : CommunityToolkitHandlerTestBase
 		Label label => label.Text,
 		_ => view.GetType().Name,
 	};
+
+	async Task<WeakReference[]> ShowInAWindowAndRemoveAsync()
+	{
+		var view = CreateSemanticOrderView(out var buttons);
+		view.ViewOrder = [buttons[2], buttons[0], buttons[1]];
+		WeakReference[] references = [];
+
+		await AttachAndRun(view, async handler =>
+		{
+			await view.OnLoadedAsync();
+			var semanticOrderViewHandler = Assert.IsType<SemanticOrderViewHandler>(handler);
+			AssertPlatformOrder(semanticOrderViewHandler, buttons[2], buttons[0], buttons[1]);
+
+			references = [new(view), new(handler), new(handler.PlatformView), new(buttons[0]), new(buttons[0].Handler?.PlatformView)];
+		});
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			await view.OnUnloadedAsync();
+			((IElementHandler?)view.Handler)?.DisconnectHandler();
+			view.Handler = null;
+		});
+
+		return references;
+	}
+
+	sealed class ForeignView : VisualElement
+	{
+	}
 }

@@ -253,6 +253,8 @@ sealed class WindowsCameraManagerScope : IDisposable
 
 sealed class WindowsFakeCameraProvider : ICameraProvider
 {
+	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
+
 	public IReadOnlyList<CameraInfo>? AvailableCameras { get; set; }
 
 	public IReadOnlyList<CameraInfo> CamerasAfterRefresh { get; set; } = [];
@@ -261,8 +263,6 @@ sealed class WindowsFakeCameraProvider : ICameraProvider
 
 	// The discovery of a real provider waits for Media Foundation: a refresh waits until this task completes.
 	public Task Discovery { get; set; } = Task.CompletedTask;
-
-	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
 
 	public async Task RefreshAvailableCameras(CancellationToken token)
 	{

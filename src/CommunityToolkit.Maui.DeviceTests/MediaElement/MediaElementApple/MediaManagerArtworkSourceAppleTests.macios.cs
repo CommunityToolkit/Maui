@@ -22,72 +22,56 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 	static readonly CGSize posterSize = new(40, 30);
 
+	public enum UnusableArtwork
+	{
+		MissingFile,
+		MissingResource,
+		UndecodableData
+	}
+
+	public enum MetadataArtworkUrlForm
+	{
+		FileUrl,
+		AbsolutePath,
+		AppPackagePath
+	}
+
+	public enum PosterUrlForm
+	{
+		AbsolutePath,
+		AppPackagePath,
+		DataUrl,
+		LongDataUrl,
+		SingleSlashFileUrl
+	}
+
+	public enum ArtworkLoadEnd
+	{
+		NewerArtwork,
+		NewerSource,
+		Disconnect
+	}
+
+	public enum ArtworkProperty
+	{
+		MetadataArtworkSource,
+		MetadataArtworkUrl
+	}
+
+	public enum ArtworkUrlWithSecret
+	{
+		ArtworkSource,
+		ArtworkSourceWithHttpHeaders,
+		MetadataArtworkUrl
+	}
+
+	public enum MissingArtwork
+	{
+		File,
+		MisspelledResource
+	}
+
 	static UIImage DefaultImage => (UIImage)typeof(Metadata).GetField("defaultUIImage", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-
-	// A changed artwork is applied on the next dispatcher turn, and the poster loads its image off the main thread: the overlay is read once both have ended
-	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
-	{
-		await DrainMainQueueAsync();
-		await handler.Manager!.PosterUpdateTask;
-		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
-	}
-
-	static string CopyToCache(string fileName, byte[] content)
-	{
-		var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}_{fileName}");
-		File.WriteAllBytes(path, content);
-		return path;
-	}
-
-	static string CopyPosterToCache() => CopyToCache("poster.png", File.ReadAllBytes(BundlePath("poster", "png")));
-
-	static void AssertIsTheDefaultImage(UIImage? image)
-	{
-		// The artwork handler hands back the zero-sized default image, which the system may return as nothing
-		Assert.True(image is null || image.Size == CGSize.Empty, $"Expected the default image but got {image?.Size}.");
-	}
-
-	Task<UIImage?> ReadNowPlayingArtworkAsync(MediaElement mediaElement) =>
-		InvokeOnMainThreadAsync(() =>
-		{
-			using var player = new AVPlayer();
-			using var metadata = new Metadata(player, player.Play, Logs.CreateLogger(nameof(MediaManager)));
-
-			metadata.SetMetadata(null, mediaElement);
-
-			return MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240));
-		});
-
-	string[] GetArtworkWarnings() =>
-		[.. Logs.Entries.Where(entry => entry.Level is LogLevel.Warning && entry.Message.Contains("artwork", StringComparison.Ordinal)).Select(entry => entry.Message)];
-
-	static UIImage GetPosterImage(UIView overlay) => Assert.IsType<UIImageView>(Assert.Single(overlay.Subviews)).Image!;
-
-	static CGSize GetNowPlayingArtworkSize() => MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240))!.Size;
-
-	static Task WaitForRequestAsync(AppleLoopbackHttpServer server, string path) =>
-		WaitUntilAsync(() => server.Requests.Any(request => request.Path == path), $"The server got no request for {path}.");
-
-	static string CreateDataUrl(byte[] image) => $"data:image/png;base64,{Convert.ToBase64String(image)}";
-
-	// Noise does not compress, so the PNG (and its base64 form) is long enough to pass the 65,519 characters that mark a long data URL
-	static byte[] CreateNoisePng(int side)
-	{
-		var pixels = new byte[side * side * 4];
-		new Random(1).NextBytes(pixels);
-		using var colorSpace = CGColorSpace.CreateDeviceRGB();
-		using var context = new CGBitmapContext(pixels, side, side, 8, side * 4, colorSpace, CGImageAlphaInfo.NoneSkipLast);
-		using var cgImage = context.ToImage()!;
-		using var image = UIImage.FromImage(cgImage);
-		return image.AsPNG()!.ToArray();
-	}
-
-	static AppleLoopbackHttpServer CreateServerWithPoster()
-	{
-		var server = new AppleLoopbackHttpServer();
-		server.Add("/art.png", File.ReadAllBytes(BundlePath("poster", "png")), "image/png");
-		return server;
-	}
 
 	[Fact]
 	public async Task NowPlayingArtworkIsLoadedFromAUriArtworkSource()
@@ -141,13 +125,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 		// Assert
 		Assert.Equal(posterSize, image!.Size);
-	}
-
-	public enum UnusableArtwork
-	{
-		MissingFile,
-		MissingResource,
-		UndecodableData
 	}
 
 	[Theory]
@@ -376,13 +353,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		}
 	}
 
-	public enum MetadataArtworkUrlForm
-	{
-		FileUrl,
-		AbsolutePath,
-		AppPackagePath
-	}
-
 	[Theory]
 	[InlineData(MetadataArtworkUrlForm.FileUrl)]
 	[InlineData(MetadataArtworkUrlForm.AbsolutePath)]
@@ -426,15 +396,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 
 		// Assert
 		Assert.Equal(posterSize, image!.Size);
-	}
-
-	public enum PosterUrlForm
-	{
-		AbsolutePath,
-		AppPackagePath,
-		DataUrl,
-		LongDataUrl,
-		SingleSlashFileUrl
 	}
 
 	// Earlier releases showed the poster of any URL that NSData reads, so each form that worked then has to keep working
@@ -674,13 +635,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	public enum ArtworkLoadEnd
-	{
-		NewerArtwork,
-		NewerSource,
-		Disconnect
-	}
-
 	[Theory]
 	[InlineData(ArtworkLoadEnd.NewerArtwork)]
 	[InlineData(ArtworkLoadEnd.NewerSource)]
@@ -836,12 +790,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	public enum ArtworkProperty
-	{
-		MetadataArtworkSource,
-		MetadataArtworkUrl
-	}
-
 	[Theory]
 	[InlineData(ArtworkProperty.MetadataArtworkSource)]
 	[InlineData(ArtworkProperty.MetadataArtworkUrl)]
@@ -918,13 +866,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			Assert.Null(artwork);
 			Assert.Empty(GetArtworkWarnings());
 		});
-	}
-
-	public enum ArtworkUrlWithSecret
-	{
-		ArtworkSource,
-		ArtworkSourceWithHttpHeaders,
-		MetadataArtworkUrl
 	}
 
 	[Theory]
@@ -1039,46 +980,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	static MediaElement CreateSilentMediaElement(string title)
-	{
-		var mediaElement = CreateMediaElement();
-		mediaElement.MetadataTitle = title;
-		mediaElement.ShouldAutoPlay = false;
-		mediaElement.ShouldMute = true;
-		return mediaElement;
-	}
-
-	static async Task PlayAsync(MediaElement mediaElement)
-	{
-		mediaElement.Play();
-		await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, $"The MediaElement '{mediaElement.MetadataTitle}' did not start playing.");
-		await DrainMainQueueAsync();
-	}
-
-	async Task HostTwoAsync(MediaElement first, MediaElement second, Func<AppleMediaElementHandler, AppleMediaElementHandler, Task> action)
-	{
-		var page = new ContentPage { Content = new VerticalStackLayout { first, second } };
-		try
-		{
-			await AttachAndRun(page, async _ =>
-			{
-				await page.OnLoadedAsync();
-				await action((AppleMediaElementHandler)first.Handler!, (AppleMediaElementHandler)second.Handler!);
-			});
-		}
-		finally
-		{
-			await InvokeOnMainThreadAsync(() =>
-			{
-				first.Handler?.DisconnectHandler();
-				second.Handler?.DisconnectHandler();
-				page.Handler?.DisconnectHandler();
-				first.Dispose();
-				second.Dispose();
-			});
-		}
-	}
-
 	[Fact]
 	public async Task ChangingAPropertyOfTheArtworkSourceOfLoadedAudioReplacesItsPoster()
 	{
@@ -1152,12 +1053,6 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			// Assert
 			Assert.Empty(overlay.Subviews);
 		});
-	}
-
-	public enum MissingArtwork
-	{
-		File,
-		MisspelledResource
 	}
 
 	[Theory]
@@ -1257,5 +1152,110 @@ public class MediaManagerArtworkSourceAppleTests : AppleMediaElementTestBase
 			// Assert
 			Assert.Empty((await GetOverlayAsync(handler)).Subviews);
 		});
+	}
+
+	// A changed artwork is applied on the next dispatcher turn, and the poster loads its image off the main thread: the overlay is read once both have ended
+	static async Task<UIView> GetOverlayAsync(AppleMediaElementHandler handler)
+	{
+		await DrainMainQueueAsync();
+		await handler.Manager!.PosterUpdateTask;
+		return handler.Manager.NativePlayerViewController!.ContentOverlayView!;
+	}
+
+	static string CopyToCache(string fileName, byte[] content)
+	{
+		var path = Path.Combine(FileSystem.CacheDirectory, $"{Guid.NewGuid():N}_{fileName}");
+		File.WriteAllBytes(path, content);
+		return path;
+	}
+
+	static string CopyPosterToCache() => CopyToCache("poster.png", File.ReadAllBytes(BundlePath("poster", "png")));
+
+	static void AssertIsTheDefaultImage(UIImage? image)
+	{
+		// The artwork handler hands back the zero-sized default image, which the system may return as nothing
+		Assert.True(image is null || image.Size == CGSize.Empty, $"Expected the default image but got {image?.Size}.");
+	}
+
+	static UIImage GetPosterImage(UIView overlay) => Assert.IsType<UIImageView>(Assert.Single(overlay.Subviews)).Image!;
+
+	static CGSize GetNowPlayingArtworkSize() => MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240))!.Size;
+
+	static Task WaitForRequestAsync(AppleLoopbackHttpServer server, string path) =>
+		WaitUntilAsync(() => server.Requests.Any(request => request.Path == path), $"The server got no request for {path}.");
+
+	static string CreateDataUrl(byte[] image) => $"data:image/png;base64,{Convert.ToBase64String(image)}";
+
+	// Noise does not compress, so the PNG (and its base64 form) is long enough to pass the 65,519 characters that mark a long data URL
+	static byte[] CreateNoisePng(int side)
+	{
+		var pixels = new byte[side * side * 4];
+		new Random(1).NextBytes(pixels);
+		using var colorSpace = CGColorSpace.CreateDeviceRGB();
+		using var context = new CGBitmapContext(pixels, side, side, 8, side * 4, colorSpace, CGImageAlphaInfo.NoneSkipLast);
+		using var cgImage = context.ToImage()!;
+		using var image = UIImage.FromImage(cgImage);
+		return image.AsPNG()!.ToArray();
+	}
+
+	static AppleLoopbackHttpServer CreateServerWithPoster()
+	{
+		var server = new AppleLoopbackHttpServer();
+		server.Add("/art.png", File.ReadAllBytes(BundlePath("poster", "png")), "image/png");
+		return server;
+	}
+
+	static MediaElement CreateSilentMediaElement(string title)
+	{
+		var mediaElement = CreateMediaElement();
+		mediaElement.MetadataTitle = title;
+		mediaElement.ShouldAutoPlay = false;
+		mediaElement.ShouldMute = true;
+		return mediaElement;
+	}
+
+	static async Task PlayAsync(MediaElement mediaElement)
+	{
+		mediaElement.Play();
+		await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing, $"The MediaElement '{mediaElement.MetadataTitle}' did not start playing.");
+		await DrainMainQueueAsync();
+	}
+
+	Task<UIImage?> ReadNowPlayingArtworkAsync(MediaElement mediaElement) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			using var player = new AVPlayer();
+			using var metadata = new Metadata(player, player.Play, Logs.CreateLogger(nameof(MediaManager)));
+
+			metadata.SetMetadata(null, mediaElement);
+
+			return MPNowPlayingInfoCenter.DefaultCenter.NowPlaying!.Artwork!.ImageWithSize(new CGSize(320, 240));
+		});
+
+	string[] GetArtworkWarnings() =>
+		[.. Logs.Entries.Where(entry => entry.Level is LogLevel.Warning && entry.Message.Contains("artwork", StringComparison.Ordinal)).Select(entry => entry.Message)];
+
+	async Task HostTwoAsync(MediaElement first, MediaElement second, Func<AppleMediaElementHandler, AppleMediaElementHandler, Task> action)
+	{
+		var page = new ContentPage { Content = new VerticalStackLayout { first, second } };
+		try
+		{
+			await AttachAndRun(page, async _ =>
+			{
+				await page.OnLoadedAsync();
+				await action((AppleMediaElementHandler)first.Handler!, (AppleMediaElementHandler)second.Handler!);
+			});
+		}
+		finally
+		{
+			await InvokeOnMainThreadAsync(() =>
+			{
+				first.Handler?.DisconnectHandler();
+				second.Handler?.DisconnectHandler();
+				page.Handler?.DisconnectHandler();
+				first.Dispose();
+				second.Dispose();
+			});
+		}
 	}
 }

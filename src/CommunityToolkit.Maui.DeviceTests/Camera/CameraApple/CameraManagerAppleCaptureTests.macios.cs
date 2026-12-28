@@ -260,28 +260,6 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 		Assert.True(outcomes.All(static outcome => outcome.EndsWith(": OK", StringComparison.Ordinal) || outcome.EndsWith(": OK (refused)", StringComparison.Ordinal)), report);
 	}
 
-	static string DescribeStartOutcome(AppleCameraManagerScope scope, CameraInfo camera, Exception? startFailure)
-	{
-		var session = scope.Access.CaptureSession ?? throw new InvalidOperationException("No capture session.");
-
-		if (startFailure is null)
-		{
-			var isRunningWithTheCamera = session.Running
-				&& session.Inputs.Length is 1
-				&& Assert.IsType<AVCaptureDeviceInput>(session.Inputs[0], exactMatch: false).Device.UniqueID == camera.DeviceId;
-
-			return isRunningWithTheCamera ? "OK" : $"started, but running={session.Running} with {session.Inputs.Length} inputs";
-		}
-
-		var isRefusedBySession = startFailure is CameraException { InnerException: ObjCException { Name: "NSInvalidArgumentException" } }
-			&& session.Inputs.Length is 0
-			&& !session.Running
-			&& scope.Access.IsInitialized
-			&& AppleCameraEnvironment.IsVirtualCamera(camera);
-
-		return isRefusedBySession ? "OK (refused)" : $"failed unexpectedly: {startFailure}";
-	}
-
 	[Fact]
 	public async Task TheHandlerConnectsTheCameraByItselfAndCaptureImageReturnsAJpeg()
 	{
@@ -314,6 +292,35 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 		});
 	}
 
+	static string DescribeStartOutcome(AppleCameraManagerScope scope, CameraInfo camera, Exception? startFailure)
+	{
+		var session = scope.Access.CaptureSession ?? throw new InvalidOperationException("No capture session.");
+
+		if (startFailure is null)
+		{
+			var isRunningWithTheCamera = session.Running
+				&& session.Inputs.Length is 1
+				&& Assert.IsType<AVCaptureDeviceInput>(session.Inputs[0], exactMatch: false).Device.UniqueID == camera.DeviceId;
+
+			return isRunningWithTheCamera ? "OK" : $"started, but running={session.Running} with {session.Inputs.Length} inputs";
+		}
+
+		var isRefusedBySession = startFailure is CameraException { InnerException: ObjCException { Name: "NSInvalidArgumentException" } }
+			&& session.Inputs.Length is 0
+			&& !session.Running
+			&& scope.Access.IsInitialized
+			&& AppleCameraEnvironment.IsVirtualCamera(camera);
+
+		return isRefusedBySession ? "OK (refused)" : $"failed unexpectedly: {startFailure}";
+	}
+
+	static void RequireAnAuthorizedCamera()
+	{
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.Camera, AppleCameraEnvironment.HasVideoCaptureDevice, $"Needs a camera ({AppleCameraEnvironment.DescribeCameraAccess()}).");
+		DeviceTestCapabilities.Require(DeviceTestCapabilities.CameraPermission, AppleCameraEnvironment.IsCameraAuthorized,
+			$"Needs the camera permission to be granted ({AppleCameraEnvironment.DescribeCameraAccess()}). A headless run cannot answer the system prompt: run CameraAppleUserInteractionTests once from the visual runner and allow the camera.");
+	}
+
 	async Task RunWithConnectedCameraAsync(Func<AppleCameraManagerScope, CameraInfo, Task> test)
 	{
 		RequireAnAuthorizedCamera();
@@ -337,12 +344,5 @@ public class CameraManagerAppleCaptureTests : CameraHandlerTestBase
 				scope.Manager.StopCameraPreview();
 			}
 		});
-	}
-
-	static void RequireAnAuthorizedCamera()
-	{
-		DeviceTestCapabilities.Require(DeviceTestCapabilities.Camera, AppleCameraEnvironment.HasVideoCaptureDevice, $"Needs a camera ({AppleCameraEnvironment.DescribeCameraAccess()}).");
-		DeviceTestCapabilities.Require(DeviceTestCapabilities.CameraPermission, AppleCameraEnvironment.IsCameraAuthorized,
-			$"Needs the camera permission to be granted ({AppleCameraEnvironment.DescribeCameraAccess()}). A headless run cannot answer the system prompt: run CameraAppleUserInteractionTests once from the visual runner and allow the camera.");
 	}
 }

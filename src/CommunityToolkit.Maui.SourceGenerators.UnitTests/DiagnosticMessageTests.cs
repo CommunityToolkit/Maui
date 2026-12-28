@@ -27,24 +27,6 @@ public class DiagnosticMessageTests
 
 		""";
 
-	static string CreateBindableHost(string members, string baseTypes = "View") =>
-		$"{hostHeader}\npublic partial class Host : {baseTypes}\n{{\n{members}\n}}\n";
-
-	static string CreateAttachedHost(string attributes, string declaration = "public partial class Host : View") =>
-		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n}}\n";
-
-	static string CreateAttachedHostWithMembers(string attributes, string members, string declaration = "public static partial class Host") =>
-		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n\t{members}\n}}\n";
-
-	static string CreateDeclaredFieldHost(string members) =>
-		CreateBindableHost($"\t{members}\n\t[BindableProperty]\n\tpublic partial string «Caption» {{ get; set; }}", "BindableObject");
-
-	static string CreateCallbackHost(string argument, string members = "") =>
-		CreateBindableHost($"\t[BindableProperty(«{argument}»)]\n\tpublic partial string Text {{ get; set; }}\n{members}");
-
-	static string CreateAttachedCallbackHost(string argument, string members = "") =>
-		$"{hostHeader}\n[AttachedBindableProperty<int>(\"Count\", «{argument}»)]\npublic static partial class Host\n{{\n{members}\n}}\n";
-
 	const string interfaceWithText = "\npublic interface IHasText\n{\n\tstring Text { get; set; }\n}\n";
 
 	static readonly string overrideSource =
@@ -85,9 +67,6 @@ public class DiagnosticMessageTests
 		    }
 		}
 		""";
-
-	static string CreateNonBindableObjectHost() =>
-		$"{hostHeader}\npublic partial class MainViewModel\n{{\n\t[BindableProperty]\n\tpublic partial string «Name» {{ get; set; }}\n}}\n";
 
 	public static TheoryData<string, DiagnosticSeverity, string, string> Rules => new()
 	{
@@ -289,6 +268,27 @@ public class DiagnosticMessageTests
 		Assert.Equal("The setter of the [BindableProperty] property 'Text' has an accessibility that is not supported; use public, internal, protected internal, protected, private protected or private", message);
 		Assert.Equal(helpLinkPrefix + "mctsg007", descriptor.HelpLinkUri);
 	}
+
+	static string CreateBindableHost(string members, string baseTypes = "View") =>
+		$"{hostHeader}\npublic partial class Host : {baseTypes}\n{{\n{members}\n}}\n";
+
+	static string CreateAttachedHost(string attributes, string declaration = "public partial class Host : View") =>
+		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n}}\n";
+
+	static string CreateAttachedHostWithMembers(string attributes, string members, string declaration = "public static partial class Host") =>
+		$"{hostHeader}\n{attributes}\n{declaration}\n{{\n\t{members}\n}}\n";
+
+	static string CreateDeclaredFieldHost(string members) =>
+		CreateBindableHost($"\t{members}\n\t[BindableProperty]\n\tpublic partial string «Caption» {{ get; set; }}", "BindableObject");
+
+	static string CreateCallbackHost(string argument, string members = "") =>
+		CreateBindableHost($"\t[BindableProperty(«{argument}»)]\n\tpublic partial string Text {{ get; set; }}\n{members}");
+
+	static string CreateAttachedCallbackHost(string argument, string members = "") =>
+		$"{hostHeader}\n[AttachedBindableProperty<int>(\"Count\", «{argument}»)]\npublic static partial class Host\n{{\n{members}\n}}\n";
+
+	static string CreateNonBindableObjectHost() =>
+		$"{hostHeader}\npublic partial class MainViewModel\n{{\n\t[BindableProperty]\n\tpublic partial string «Name» {{ get; set; }}\n}}\n";
 
 	static (string Source, LinePositionSpan Span) ExtractMarkedSpan(string markedSource)
 	{

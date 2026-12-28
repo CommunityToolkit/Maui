@@ -18,20 +18,6 @@ static class IdeCodeFixTestHelper
 {
 	const string userDocumentPath = "/0/Test0.cs";
 
-	sealed class BindablePropertyGeneratorsReference : AnalyzerReference
-	{
-		// Roslyn keys the generator driver state by generator instance, so every call must return the same wrappers.
-		readonly ImmutableArray<ISourceGenerator> generators = [new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator()];
-
-		public override string? FullPath => null;
-		public override object Id => nameof(BindablePropertyGeneratorsReference);
-		public override string Display => nameof(BindablePropertyGeneratorsReference);
-		public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzers(string language) => [];
-		public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzersForAllLanguages() => [];
-		public override ImmutableArray<ISourceGenerator> GetGenerators(string language) => generators;
-		public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => GetGenerators(LanguageNames.CSharp);
-	}
-
 	public static async Task VerifyFixAsync<TCodeFix>(string cultureName, string source, string fixedSource, string diagnosticId, string equivalenceKey, IReadOnlyList<(string Path, string Source)>? otherDocuments = null, string? expectedTitle = null)
 		where TCodeFix : CodeFixProvider, new()
 	{
@@ -102,5 +88,19 @@ static class IdeCodeFixTestHelper
 		}
 
 		return [.. actions.Where(action => action.EquivalenceKey == equivalenceKey)];
+	}
+
+	sealed class BindablePropertyGeneratorsReference : AnalyzerReference
+	{
+		// Roslyn keys the generator driver state by generator instance, so every call must return the same wrappers.
+		readonly ImmutableArray<ISourceGenerator> generators = [new BindablePropertyAttributeSourceGenerator().AsSourceGenerator(), new AttachedBindablePropertyAttributeSourceGenerator().AsSourceGenerator()];
+
+		public override string? FullPath => null;
+		public override object Id => nameof(BindablePropertyGeneratorsReference);
+		public override string Display => nameof(BindablePropertyGeneratorsReference);
+		public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzers(string language) => [];
+		public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzersForAllLanguages() => [];
+		public override ImmutableArray<ISourceGenerator> GetGenerators(string language) => generators;
+		public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => GetGenerators(LanguageNames.CSharp);
 	}
 }

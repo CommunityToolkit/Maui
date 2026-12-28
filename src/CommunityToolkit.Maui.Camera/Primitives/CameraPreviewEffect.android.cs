@@ -6,6 +6,8 @@ namespace CommunityToolkit.Maui.Core;
 [SupportedOSPlatform("android31.0")]
 public abstract partial class CameraPreviewEffect
 {
+	internal RenderEffect? CreateRenderEffectForViewfinder() => CreateRenderEffect();
+
 	/// <summary>
 	/// Creates the <c>RenderEffect</c> that the viewfinder draws the preview with, for example
 	/// <c>RenderEffect.CreateColorFilterEffect(new ColorMatrixColorFilter(matrix))</c>. Returns <see langword="null"/> to show the preview unchanged.
@@ -23,6 +25,4 @@ public abstract partial class CameraPreviewEffect
 	/// with a <see cref="CameraPreviewEffectException"/> for the first failure of the session. The next <see cref="InvalidatePreviewEffect"/> call tries again.</para>
 	/// </remarks>
 	protected abstract RenderEffect? CreateRenderEffect();
-
-	internal RenderEffect? CreateRenderEffectForViewfinder() => CreateRenderEffect();
 }

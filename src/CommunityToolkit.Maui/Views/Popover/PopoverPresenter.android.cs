@@ -26,6 +26,7 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 	static readonly PopoverArrow arrow = new(arrowLength, cornerRadius + arrowHalfBase);
 	static readonly TimeSpan firstLayoutTimeout = TimeSpan.FromSeconds(2);
+	readonly Dictionary<double, Microsoft.Maui.Graphics.Size> narrowedMeasures = [];
 
 	PopoverPresentationRequest? request;
 	AnchoredPopupWindow? popupWindow;
@@ -40,7 +41,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 	Microsoft.Maui.Graphics.Size contentSize;
 	bool isMeasureInvalidated = true;
 	Microsoft.Maui.Graphics.Size lastMeasuredUsableSize;
-	readonly Dictionary<double, Microsoft.Maui.Graphics.Size> narrowedMeasures = [];
 	bool isLayoutUpdatePosted;
 	bool hasReportedAnchorUnavailable;
 	(int X, int Y) anchorLocationInWindowAtLastDraw;
@@ -120,18 +120,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		}
 	}
 
-	static async Task WaitForFirstLayoutAsync(Task firstLayoutTask)
-	{
-		try
-		{
-			await firstLayoutTask.WaitAsync(firstLayoutTimeout);
-		}
-		catch (TimeoutException)
-		{
-			Trace.WriteLine($"The popover window was not laid out in {firstLayoutTimeout.TotalSeconds} s; continuing.");
-		}
-	}
-
 	public Task HideAsync()
 	{
 		if (popupWindow is null)
@@ -158,6 +146,18 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		ReleasePopupWindow(dismissWindow: true);
 	}
 
+	static async Task WaitForFirstLayoutAsync(Task firstLayoutTask)
+	{
+		try
+		{
+			await firstLayoutTask.WaitAsync(firstLayoutTimeout);
+		}
+		catch (TimeoutException)
+		{
+			Trace.WriteLine($"The popover window was not laid out in {firstLayoutTimeout.TotalSeconds} s; continuing.");
+		}
+	}
+
 	static PopoverAnchorAvailability GetAnchorAvailability(View anchor, ARect visibleRect)
 	{
 		if (anchor.Handler?.MauiContext is null || anchor.Handler.PlatformView is not AView anchorView || !anchorView.IsAttachedToWindow)
@@ -177,6 +177,86 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 
 		// Clip-aware: false when a parent, a scroll container included, clips the whole anchor
 		return anchorView.GetGlobalVisibleRect(visibleRect) ? PopoverAnchorAvailability.Available : PopoverAnchorAvailability.OutsideWindow;
+	}
+
+	// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
+	static (int X, int Y) GetWindowOriginOnScreen(AView view, (int X, int Y) locationInWindow)
+	{
+		var locationOnScreen = GetLocationOnScreen(view);
+		return (locationOnScreen.X - locationInWindow.X, locationOnScreen.Y - locationInWindow.Y);
+	}
+
+	static (int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout, int arrowLengthInPixels)
+	{
+		var x = (int)Math.Round(context.ToPixels(layout.Bounds.X));
+		var y = (int)Math.Round(context.ToPixels(layout.Bounds.Y));
+		var width = (int)Math.Round(context.ToPixels(layout.Bounds.Width));
+		var height = (int)Math.Round(context.ToPixels(layout.Bounds.Height));
+
+		if (!layout.HasArrow)
+		{
+			return (x, y, width, height);
+		}
+
+		return layout.Side switch
+		{
+			PopoverSide.Bottom => (x, y - arrowLengthInPixels, width, height + arrowLengthInPixels),
+			PopoverSide.Top => (x, y, width, height + arrowLengthInPixels),
+			PopoverSide.Right => (x - arrowLengthInPixels, y, width + arrowLengthInPixels, height),
+			_ => (x, y, width + arrowLengthInPixels, height)
+		};
+	}
+
+	// The visible display frame excludes the system bars and the keyboard. In the coordinates of the frame of the anchor's window, in device-independent units
+	static Rect GetUsableBounds(AView rootView, (int X, int Y) rootLocationInWindow, Context context)
+	{
+		using var visibleFrame = new ARect();
+		rootView.GetWindowVisibleDisplayFrame(visibleFrame);
+
+		var (windowLeft, windowTop) = GetWindowOriginOnScreen(rootView, rootLocationInWindow);
+
+		var bounds = new Rect(
+			context.FromPixels(visibleFrame.Left - windowLeft),
+			context.FromPixels(visibleFrame.Top - windowTop),
+			context.FromPixels(visibleFrame.Width()),
+			context.FromPixels(visibleFrame.Height()));
+
+		return bounds.Inflate(-windowMargin, -windowMargin);
+	}
+
+	static (int X, int Y) GetLocationInWindow(AView view)
+	{
+		var location = new int[2];
+		view.GetLocationInWindow(location);
+		return (location[0], location[1]);
+	}
+
+	static (int X, int Y) GetLocationOnScreen(AView view)
+	{
+		var location = new int[2];
+		view.GetLocationOnScreen(location);
+		return (location[0], location[1]);
+	}
+
+	static AColor GetBackgroundColor(Popover popover, Context context)
+	{
+		if (popover.GetSolidBackgroundColor() is Color solidColor)
+		{
+			return solidColor.ToPlatform();
+		}
+
+		return GetFloatingBackgroundColor(context);
+	}
+
+	static AColor GetFloatingBackgroundColor(Context context)
+	{
+		using var typedValue = new TypedValue();
+		if (context.Theme?.ResolveAttribute(Android.Resource.Attribute.ColorBackgroundFloating, typedValue, true) is not true)
+		{
+			return AColor.White;
+		}
+
+		return typedValue.ResourceId is 0 ? new AColor(typedValue.Data) : new AColor(context.GetColor(typedValue.ResourceId));
 	}
 
 	void UpdateLayout(bool isShowing)
@@ -285,13 +365,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		popupWindow.Update(requested.X, requested.Y, requested.Width, requested.Height, true);
 	}
 
-	// Both locations include the keyboard's pan, so their difference is where the window frame starts on the screen
-	static (int X, int Y) GetWindowOriginOnScreen(AView view, (int X, int Y) locationInWindow)
-	{
-		var locationOnScreen = GetLocationOnScreen(view);
-		return (locationOnScreen.X - locationInWindow.X, locationOnScreen.Y - locationInWindow.Y);
-	}
-
 	// Remembered by width, because this runs on every layout pass of the anchor's window and measuring there on every pass would loop
 	Microsoft.Maui.Graphics.Size MeasureAtNarrowedWidth(Popover popover, double width, double height)
 	{
@@ -306,27 +379,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		// A TextView keeps the lines of its last measure, and the popover can open on a side with another width. Only the popover's own window is laid out again, so this can't loop
 		chrome?.RequestLayout();
 		return narrowedContentSize;
-	}
-
-	static (int X, int Y, int Width, int Height) GetWindowRectInPixels(Context context, PopoverLayout layout, int arrowLengthInPixels)
-	{
-		var x = (int)Math.Round(context.ToPixels(layout.Bounds.X));
-		var y = (int)Math.Round(context.ToPixels(layout.Bounds.Y));
-		var width = (int)Math.Round(context.ToPixels(layout.Bounds.Width));
-		var height = (int)Math.Round(context.ToPixels(layout.Bounds.Height));
-
-		if (!layout.HasArrow)
-		{
-			return (x, y, width, height);
-		}
-
-		return layout.Side switch
-		{
-			PopoverSide.Bottom => (x, y - arrowLengthInPixels, width, height + arrowLengthInPixels),
-			PopoverSide.Top => (x, y, width, height + arrowLengthInPixels),
-			PopoverSide.Right => (x - arrowLengthInPixels, y, width + arrowLengthInPixels, height),
-			_ => (x, y, width + arrowLengthInPixels, height)
-		};
 	}
 
 	void StartTracking()
@@ -488,58 +540,6 @@ sealed class PopoverPresenter : IPopoverPresenter, IDisposable
 		isLayoutUpdatePosted = false;
 		requestedWindowRect = null;
 		hasRepairedWindowPosition = false;
-	}
-
-	// The visible display frame excludes the system bars and the keyboard. In the coordinates of the frame of the anchor's window, in device-independent units
-	static Rect GetUsableBounds(AView rootView, (int X, int Y) rootLocationInWindow, Context context)
-	{
-		using var visibleFrame = new ARect();
-		rootView.GetWindowVisibleDisplayFrame(visibleFrame);
-
-		var (windowLeft, windowTop) = GetWindowOriginOnScreen(rootView, rootLocationInWindow);
-
-		var bounds = new Rect(
-			context.FromPixels(visibleFrame.Left - windowLeft),
-			context.FromPixels(visibleFrame.Top - windowTop),
-			context.FromPixels(visibleFrame.Width()),
-			context.FromPixels(visibleFrame.Height()));
-
-		return bounds.Inflate(-windowMargin, -windowMargin);
-	}
-
-	static (int X, int Y) GetLocationInWindow(AView view)
-	{
-		var location = new int[2];
-		view.GetLocationInWindow(location);
-		return (location[0], location[1]);
-	}
-
-	static (int X, int Y) GetLocationOnScreen(AView view)
-	{
-		var location = new int[2];
-		view.GetLocationOnScreen(location);
-		return (location[0], location[1]);
-	}
-
-	static AColor GetBackgroundColor(Popover popover, Context context)
-	{
-		if (popover.GetSolidBackgroundColor() is Color solidColor)
-		{
-			return solidColor.ToPlatform();
-		}
-
-		return GetFloatingBackgroundColor(context);
-	}
-
-	static AColor GetFloatingBackgroundColor(Context context)
-	{
-		using var typedValue = new TypedValue();
-		if (context.Theme?.ResolveAttribute(Android.Resource.Attribute.ColorBackgroundFloating, typedValue, true) is not true)
-		{
-			return AColor.White;
-		}
-
-		return typedValue.ResourceId is 0 ? new AColor(typedValue.Data) : new AColor(context.GetColor(typedValue.ResourceId));
 	}
 
 	// PopupWindow dismisses itself on an outside touch and on the back button. Overriding Dismiss is the only way to keep it open when the user may not dismiss it
