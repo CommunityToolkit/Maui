@@ -108,8 +108,6 @@ try {
                         # A screenshot shows a hung permission prompt or crash dialog. Only on CI: locally it would capture the user's screen.
                         if ($env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true') {
                             [void](Invoke-DeviceTestProcess -FilePath 'screencapture' -ArgumentList @('-x', (Join-Path $failureOutput 'screen.png')) -TimeoutSeconds 60)
-                            Start-Sleep -Seconds 10
-                            Copy-Item -Path (Join-Path $HOME 'Library/Logs/DiagnosticReports/CommunityToolkit*') -Destination $failureOutput -ErrorAction Continue
                         }
                     }
             }

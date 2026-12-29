@@ -11,8 +11,8 @@ sealed class SavePanelObserver : IDisposable
 {
 	static readonly NSString willBeginSheetNotification = new("NSWindowWillBeginSheetNotification");
 	static readonly NSString didEndSheetNotification = new("NSWindowDidEndSheetNotification");
-	static readonly NSString attachedSheetKey = new("attachedSheet");
-	static readonly NSString urlKey = new("URL");
+	static readonly Selector attachedSheetSelector = new("attachedSheet");
+	static readonly Selector urlSelector = new("URL");
 	static readonly TimeSpan checkInterval = TimeSpan.FromMilliseconds(250);
 	// The write starts within milliseconds after the panel closed, and creates the file first, however large it is
 	static readonly TimeSpan timeForTheFileToAppear = TimeSpan.FromSeconds(3);
@@ -87,7 +87,7 @@ sealed class SavePanelObserver : IDisposable
 		NSOperationQueue.MainQueue.AddOperation(() =>
 		{
 			if (savePanel is null
-				&& window.ValueForKey(attachedSheetKey) is NSObject sheet
+				&& window.PerformSelector(attachedSheetSelector) is NSObject sheet
 				&& sheet.IsKindOfClass(new Class("NSSavePanel")))
 			{
 				parentWindow = window;
@@ -100,7 +100,7 @@ sealed class SavePanelObserver : IDisposable
 	{
 		if (savePanel is not null && notification.Object is NSObject window && window.Handle == parentWindow?.Handle)
 		{
-			closedPanelPathSource.TrySetResult((savePanel.ValueForKey(urlKey) as NSUrl)?.Path);
+			closedPanelPathSource.TrySetResult((savePanel.PerformSelector(urlSelector) as NSUrl)?.Path);
 		}
 	}
 
