@@ -18,14 +18,14 @@ public class SavePanelProbeTests : FilesTestBase
 	static readonly Stopwatch clock = new();
 	static IntPtr answer;
 	static IntPtr panelUrl;
-	static IntPtr originalUrl;
+	static IntPtr originalUrl, originalBegin, originalCopy, originalMove, parent, panelHandle;
+	static bool handled, answering;
+	static readonly List<NSObject> observers = [];
 	static readonly List<Delegate> kept = [];
 
 	[Theory]
 	[InlineData("unwritable", true)]
-	[InlineData("unwritable", false)]
 	[InlineData("writable", true)]
-	[InlineData("writable", false)]
 	[InlineData("cancel", true)]
 	public async Task Probe(string scenario, bool asCopy)
 	{
@@ -39,7 +39,7 @@ public class SavePanelProbeTests : FilesTestBase
 		var destination = Path.Combine(temp, "dest-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(folder);
 		Directory.CreateDirectory(destination);
-		await File.WriteAllTextAsync(Path.Combine(folder, name), "x");
+		await System.IO.File.WriteAllTextAsync(Path.Combine(folder, name), "x");
 		UIDocumentPickerViewController picker = null!;
 		await InvokeOnMainThreadAsync(() =>
 		{
@@ -60,8 +60,8 @@ public class SavePanelProbeTests : FilesTestBase
 				Log("answered " + State(picker));
 			}
 		});
-		await Watch(picker, 4);
-		Log("destination: " + string.Join(",", Directory.GetFiles(destination)) + " source exists: " + File.Exists(Path.Combine(folder, name)));
+		await Watch(picker, 6);
+		Log("destination: " + string.Join(",", Directory.GetFiles(destination)) + " source exists: " + System.IO.File.Exists(Path.Combine(folder, name)));
 		Assert.Fail(log.ToString());
 	}
 
@@ -119,7 +119,7 @@ public class SavePanelProbeTests : FilesTestBase
 	}
 
 	static string State(UIDocumentPickerViewController picker) =>
-		$"presenting={picker.PresentingViewController?.GetType().Name} beingPresented={picker.IsBeingPresented} beingDismissed={picker.IsBeingDismissed} inWindow={picker.ViewIfLoaded?.Window is not null} children={string.Join(",", picker.ChildViewControllers.Select(c => c.Class.Name))} windows={Windows()}";
+		$"presenting={picker.PresentingViewController?.GetType().Name} beingPresented={picker.IsBeingPresented} beingDismissed={picker.IsBeingDismissed} inWindow={picker.ViewIfLoaded?.Window is not null} children={string.Join(",", picker.ChildViewControllers.Select(c => c.Class.Name))}";
 
 	static string Windows()
 	{
@@ -150,9 +150,16 @@ public class SavePanelProbeTests : FilesTestBase
 		installed = true;
 		var panel = Class.GetHandle("NSSavePanel");
 		Log($"NSSavePanel {panel}");
-		Replace(panel, "beginSheetModalForWindow:completionHandler:", new BeginSheet(OnBeginSheet));
+		originalBegin = Replace(panel, "beginSheetModalForWindow:completionHandler:", new BeginSheet(OnBeginSheet));
 		Replace(panel, "beginWithCompletionHandler:", new Begin(OnBegin));
 		Replace(panel, "runModal", new Modal(OnModal));
+		originalCopy = Replace(Class.GetHandle("NSFileManager"), "copyItemAtURL:toURL:error:", new CopyItem(OnCopy));
+		originalMove = Replace(Class.GetHandle("NSFileManager"), "moveItemAtURL:toURL:error:", new CopyItem(OnMove));
+		foreach (var name in new[] { "NSWindowWillBeginSheetNotification", "NSWindowDidEndSheetNotification", "NSWindowWillCloseNotification", "NSWindowDidBecomeKeyNotification" })
+		{
+			observers.Add(NSNotificationCenter.DefaultCenter.AddObserver(new NSString(name), notification => Log($"NOTIFICATION {name} object={notification.Object?.Handle} isParent={notification.Object?.Handle == parent} answering={answering} main={NSThread.IsMain}")));
+		}
+
 		originalUrl = Replace(panel, "URL", new GetUrl(OnUrl));
 	}
 
@@ -163,10 +170,23 @@ public class SavePanelProbeTests : FilesTestBase
 		return method == IntPtr.Zero ? IntPtr.Zero : method_setImplementation(method, Marshal.GetFunctionPointerForDelegate(implementation));
 	}
 
+	static void DispatchLaterIfUnhandled(nint response) =>
+		CoreFoundation.DispatchQueue.MainQueue.DispatchAfter(new CoreFoundation.DispatchTime(CoreFoundation.DispatchTime.Now, TimeSpan.FromSeconds(1.5)), () =>
+		{
+			if (!handled && response is 1)
+			{
+				Log("FALLBACK: calling the handler");
+				Marshal.GetDelegateForFunctionPointer<Block>(Marshal.ReadIntPtr(answer, 16))(answer, response);
+			}
+		});
+
 	static void Answer(nint response)
 	{
-		var invoke = Marshal.ReadIntPtr(answer, 16);
-		Marshal.GetDelegateForFunctionPointer<Block>(invoke)(answer, response);
+		answering = true;
+		Log("endSheet " + response);
+		SendEndSheet(parent, Selector.GetHandle("endSheet:returnCode:"), panelHandle, response);
+		Log("endSheet returned; handler called: " + handled);
+		DispatchLaterIfUnhandled(response);
 	}
 
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Block(IntPtr block, nint response);
@@ -174,9 +194,46 @@ public class SavePanelProbeTests : FilesTestBase
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Begin(IntPtr self, IntPtr sel, IntPtr block);
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate nint Modal(IntPtr self, IntPtr sel);
 	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate IntPtr GetUrl(IntPtr self, IntPtr sel);
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate byte CopyItem(IntPtr self, IntPtr sel, IntPtr from, IntPtr to, IntPtr error);
+	[DllImport(objc, EntryPoint = "objc_msgSend")] static extern void SendEndSheet(IntPtr receiver, IntPtr selector, IntPtr sheet, nint code);
 
 	[MonoPInvokeCallback(typeof(BeginSheet))]
-	static void OnBeginSheet(IntPtr self, IntPtr sel, IntPtr window, IntPtr block) => Capture("beginSheet", self, block);
+	static void OnBeginSheet(IntPtr self, IntPtr sel, IntPtr window, IntPtr block)
+	{
+		Capture("beginSheet", self, block);
+		parent = window;
+		panelHandle = self;
+		handled = false;
+		answering = false;
+		Marshal.GetDelegateForFunctionPointer<BeginSheet>(originalBegin)(self, sel, window, block);
+		Log("beginSheet returned");
+	}
+
+	[MonoPInvokeCallback(typeof(CopyItem))]
+	static byte OnCopy(IntPtr self, IntPtr sel, IntPtr from, IntPtr to, IntPtr error) => File("copy", originalCopy, self, sel, from, to, error);
+
+	[MonoPInvokeCallback(typeof(CopyItem))]
+	static byte OnMove(IntPtr self, IntPtr sel, IntPtr from, IntPtr to, IntPtr error) => File("move", originalMove, self, sel, from, to, error);
+
+	static byte File(string kind, IntPtr original, IntPtr self, IntPtr sel, IntPtr from, IntPtr to, IntPtr error)
+	{
+		if (answering)
+		{
+			handled = true;
+			Log($"{kind} START mainThread={NSThread.IsMain} to={Runtime.GetNSObject<NSUrl>(to)?.Path}\n{Stack()}");
+			Thread.Sleep(2000);
+		}
+
+		var result = Marshal.GetDelegateForFunctionPointer<CopyItem>(original)(self, sel, from, to, error);
+		if (answering)
+		{
+			Log($"{kind} END {result}");
+		}
+
+		return result;
+	}
+
+	static string Stack() => string.Concat(NSThread.NativeCallStack.Where(line => !line.Contains("coreclr", StringComparison.Ordinal) && !line.Contains("DeviceTests", StringComparison.Ordinal)).Take(30).Select(line => line + "\n"));
 
 	[MonoPInvokeCallback(typeof(Begin))]
 	static void OnBegin(IntPtr self, IntPtr sel, IntPtr block) => Capture("begin", self, block);
@@ -189,11 +246,20 @@ public class SavePanelProbeTests : FilesTestBase
 	}
 
 	[MonoPInvokeCallback(typeof(GetUrl))]
-	static IntPtr OnUrl(IntPtr self, IntPtr sel) => panelUrl;
+	static IntPtr OnUrl(IntPtr self, IntPtr sel)
+	{
+		if (!answering)
+		{
+			return Marshal.GetDelegateForFunctionPointer<GetUrl>(originalUrl)(self, sel);
+		}
+
+		handled = true;
+		return panelUrl;
+	}
 
 	static void Capture(string how, IntPtr self, IntPtr block)
 	{
-		Log($"{how} {Marshal.PtrToStringUTF8(object_getClassName(self))}\n{NSThread.NativeCallStack[..Math.Min(14, NSThread.NativeCallStack.Length)].Aggregate("", (all, line) => all + line + "\n")}");
+		Log($"{how} {Marshal.PtrToStringUTF8(object_getClassName(self))}\n{Stack()}");
 		answer = _Block_copy(block);
 	}
 
