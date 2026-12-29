@@ -6,8 +6,8 @@ using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// AVAudioSession is process-wide, so each test first moves it to SoloAmbient, a category that no mode uses: whatever a test then reads was
-// set by the manager, not left behind by an earlier test.
+// AVAudioSession is process-wide, so a test first moves it to SoloAmbient, a category that no mode uses, or checks the category that it
+// starts from: whatever it then reads was set by the manager, not left behind by an earlier test.
 [Category(TestCategory.MediaElementApple)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
@@ -200,6 +200,33 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			// Assert
 			Assert.Equal(newVolume, mediaElement.Volume, precision: 4);
 			Assert.Equal(isAudible ? playback : ambient, session.Category.ToString());
+		});
+	}
+
+	// The user unmutes a video with the player's own controls
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task NativeMutedChangeUpdatesTheAudioSession(bool isMuted)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+		mediaElement.ShouldMute = !isMuted;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+			var session = AVAudioSession.SharedInstance();
+			Assert.Equal(isMuted ? playback : ambient, session.Category.ToString());
+
+			// Act
+			handler.Manager.NativePlayer!.Muted = isMuted;
+
+			// Assert
+			Assert.Equal(isMuted, mediaElement.ShouldMute);
+			Assert.Equal(isMuted ? ambient : playback, session.Category.ToString());
 		});
 	}
 
