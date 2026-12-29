@@ -40,10 +40,9 @@ indent_size = 2
 # Organize usings
 dotnet_sort_system_directives_first = true
 
-# StyleCop.Analyzers: only the Element Positioning rules below are enabled, reported as warnings.
-# All other StyleCop rule categories are explicitly disabled.
+# No project references StyleCop.Analyzers, so builds and IDEs don't report these. eng/format.ps1 references it for its own run only, to
+# put members in order.
 # See the "Element Positioning" section of .github/instructions/codestyle.instructions.md
-# Violations don't fail the build; fix them via the IDE code fix (lightbulb) or ask GitHub Copilot to reorder the members.
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpecialRules.severity = none
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.SpacingRules.severity = none
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.ReadabilityRules.severity = none
@@ -53,7 +52,7 @@ dotnet_analyzer_diagnostic.category-StyleCop.CSharp.MaintainabilityRules.severit
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.LayoutRules.severity = none
 dotnet_analyzer_diagnostic.category-StyleCop.CSharp.DocumentationRules.severity = none
 
-# SA1201: Elements should appear in the correct order (fields -> constructors -> finalizers -> delegates -> events -> enums -> interfaces -> properties -> indexers -> methods)
+# SA1201: Elements should appear in the correct order (fields -> constructors -> finalizers -> delegates -> events -> enums -> interfaces -> extension blocks -> properties -> indexers -> conversion operators -> operators -> methods -> structs -> classes)
 dotnet_diagnostic.SA1201.severity = warning
 
 # SA1202: Elements should be ordered by access (public -> internal -> protected internal -> protected -> private protected -> private)
@@ -65,7 +64,7 @@ dotnet_diagnostic.SA1204.severity = warning
 # SA1214: Readonly fields should appear before non-readonly fields
 dotnet_diagnostic.SA1214.severity = warning
 
-# SA1215: Instance readonly elements should appear before instance non-readonly elements
+# SA1215: Instance readonly elements should appear before instance non-readonly elements (current StyleCop versions report this as SA1214)
 dotnet_diagnostic.SA1215.severity = warning
 
 # IDE0160: Use file scoped namespace
@@ -120,7 +119,7 @@ dotnet_diagnostic.IDE0303.severity = suggestion
 
 dotnet_diagnostic.IDE1006.severity = error
 
-## Public Fields are kept Pascal Case
+## Public and Internal Fields are kept Pascal Case
 dotnet_naming_symbols.public_symbols.applicable_kinds           = field
 dotnet_naming_symbols.public_symbols.applicable_accessibilities = public, internal
 
@@ -158,6 +157,8 @@ csharp_preferred_modifier_order = public,private,protected,internal,static,exter
 
 # CA1822: Member does not access instance data and can be marked as static
 dotnet_diagnostic.CA1822.severity = suggestion
+# Public and protected members stay instance members: making them static would break callers
+dotnet_code_quality.CA1822.api_surface = private, internal
 
 # CA1050: Declare types in namespaces
 dotnet_diagnostic.CA1050.severity = error

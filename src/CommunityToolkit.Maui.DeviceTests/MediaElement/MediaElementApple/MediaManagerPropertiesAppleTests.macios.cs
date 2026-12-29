@@ -12,11 +12,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerPropertiesAppleTests : AppleMediaElementTestBase
 {
-	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
-
-	static NSValue Range(double startInSeconds, double durationInSeconds) =>
-		NSValue.FromCMTimeRange(new CMTimeRange { Start = CMTime.FromSeconds(startInSeconds, 1000), Duration = CMTime.FromSeconds(durationInSeconds, 1000) });
-
 	[Theory]
 	[InlineData(Aspect.AspectFit, AVLayerVideoGravity.ResizeAspect)]
 	[InlineData(Aspect.AspectFill, AVLayerVideoGravity.ResizeAspectFill)]
@@ -440,4 +435,9 @@ public class MediaManagerPropertiesAppleTests : AppleMediaElementTestBase
 			manager.NativePlayer = player;
 		});
 	}
+
+	static NSValue Range(double startInSeconds, double durationInSeconds) =>
+		NSValue.FromCMTimeRange(new CMTimeRange { Start = CMTime.FromSeconds(startInSeconds, 1000), Duration = CMTime.FromSeconds(durationInSeconds, 1000) });
+
+	AppleMediaManager CreateManager(MediaElement mediaElement) => new(MauiContext, mediaElement, TestDispatcher.Current);
 }

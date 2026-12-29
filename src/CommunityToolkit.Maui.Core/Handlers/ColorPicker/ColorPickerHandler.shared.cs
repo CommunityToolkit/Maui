@@ -3,7 +3,8 @@
 namespace CommunityToolkit.Maui.Core.Handlers;
 
 /// <summary>
-/// Handler for the ColorPicker control.
+/// Handler of the toolkit's ColorPicker: a UIColorWell on iOS and Mac Catalyst, and a <c>MauiColorPicker</c> swatch button on Android and
+/// Windows, which opens a dialog with sliders and a hexadecimal field on Android and the WinUI ColorPicker in a flyout on Windows.
 /// </summary>
 public partial class ColorPickerHandler
 {

@@ -14,9 +14,6 @@ public partial class SnackbarTests
 {
 	static string? ActionCannotBeClickedReason => null;
 
-	// Disposing a snackbar that is shown only unsubscribes its action button here: nothing has to be taken off screen first.
-	static Task TakeTheSnackbarOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
-
 	[Fact]
 	public async Task ShowAddsOneAlertViewToTheKeyWindowWithTheLabelBeforeTheButton()
 	{
@@ -590,11 +587,8 @@ public partial class SnackbarTests
 		await AssertionExtensions.WaitForGC(snackbarReference, platformReference, alertViewReference);
 	}
 
-	// A subclass can reach the protected Dispose(bool): a Snackbar has no finalizer, so the false overload is otherwise unreachable.
-	sealed class DisposableSnackbar : Snackbar
-	{
-		public void CallDispose(bool isDisposing) => Dispose(isDisposing);
-	}
+	// Disposing a snackbar that is shown only unsubscribes its action button here: nothing has to be taken off screen first.
+	static Task TakeTheSnackbarOffScreenBeforeItIsDisposedAsync() => Task.CompletedTask;
 
 	// A Snackbar is the AlertView that has an action button; a Toast has none.
 	static IEnumerable<AlertView> GetSnackbarAlertViews() => AlertsApple.GetAlertViews().Where(alertView => alertView.GetActionButton() is not null);
@@ -610,5 +604,11 @@ public partial class SnackbarTests
 		var button = GetSnackbarAlertViews().FirstOrDefault()?.GetActionButton();
 		button?.SendActionForControlEvents(UIControlEvent.TouchUpInside);
 		return Task.FromResult(button is not null);
+	}
+
+	// A subclass can reach the protected Dispose(bool): a Snackbar has no finalizer, so the false overload is otherwise unreachable.
+	sealed class DisposableSnackbar : Snackbar
+	{
+		public void CallDispose(bool isDisposing) => Dispose(isDisposing);
 	}
 }

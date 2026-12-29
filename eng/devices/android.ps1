@@ -142,15 +142,71 @@ function Enable-AndroidRootShell {
     return $false
 }
 
+function Test-AndroidBluetoothOn {
+    param([string]$Adb, [string]$Serial)
+
+    $bluetoothState = Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('dumpsys', 'bluetooth_manager') -TimeoutSeconds 20
+    return $bluetoothState -match '(?m)^\s*enabled: true\s*$'
+}
+
+function Stop-AndroidBluetooth {
+    # Android 11's Bluetooth app can crash when a media session changes (MediaPlayerWrapper.isMetadataSynced). A second crash within a minute
+    # opens "Bluetooth keeps stopping", which keeps the window focus for 5 minutes, and no soft keyboard shows meanwhile. No device test uses
+    # Bluetooth. The shell user lacks BLUETOOTH_ADMIN, so 'svc bluetooth disable' only works once adbd runs as root.
+    param([string]$Adb, [string]$Serial)
+
+    $wasOn = Test-AndroidBluetoothOn -Adb $Adb -Serial $Serial
+    $isRooted = Enable-AndroidRootShell -Adb $Adb -Serial $Serial
+    if ($isRooted) {
+        [void](Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('svc', 'bluetooth', 'disable'))
+        if ($wasOn) {
+            $script:AndroidBluetoothTurnedOffSerial = $Serial
+        }
+    }
+
+    $deadline = (Get-Date).AddSeconds(15)
+    do {
+        $bluetoothState = Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('dumpsys', 'bluetooth_manager') -TimeoutSeconds 20
+        if ($bluetoothState -match '(?m)^\s*enabled: false\s*$') {
+            return
+        }
+
+        if (-not $isRooted) {
+            break
+        }
+
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+
+    Write-DeviceTestWarning "Bluetooth is still on for $Serial (API 30), so its crash dialog may take the window focus from the keyboard tests (adbd root: $isRooted)."
+}
+
+function Disable-AndroidFullScreenMessage {
+    # Android's message "Viewing full screen" is a window that takes the focus. It once stayed open for 45 minutes after a System UI restart: the status
+    # bar stayed hidden, and 117 tests that needed the bar or the focus failed. "confirmed" is what a tap on "Got it" saves.
+    param([string]$Adb, [string]$Serial)
+
+    if ($null -eq (Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'))) {
+        Write-DeviceTestWarning "$Serial may show the message 'Viewing full screen', which takes the window focus from the tests: its setting could not be changed."
+    }
+}
+
 function Start-AndroidEvidenceWatch {
     # A job and not a timer event: the main runspace is blocked in xharness's pipeline, which prints nothing while the app hangs.
-    param([string]$Adb, [string]$Serial, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
+    param([string]$Adb, [string]$Serial, [int]$ApiLevel, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
 
     try {
-        return Start-Job -ArgumentList @((Join-Path $PSScriptRoot 'devices-shared.ps1'), $Adb, $Serial, $PackageName, $Directory, $DeadlineUtc.Ticks) -ScriptBlock {
-            param($sharedScript, $adb, $serial, $packageName, $directory, $deadlineTicks)
+        return Start-Job -ArgumentList @((Join-Path $PSScriptRoot 'devices-shared.ps1'), $Adb, $Serial, $ApiLevel, $PackageName, $Directory, $DeadlineUtc.Ticks) -ScriptBlock {
+            param($sharedScript, $adb, $serial, $apiLevel, $packageName, $directory, $deadlineTicks)
             . $sharedScript
-            $wait = ([datetime]::new([long]$deadlineTicks, [System.DateTimeKind]::Utc) - [datetime]::UtcNow).TotalSeconds
+            $deadline = [datetime]::new([long]$deadlineTicks, [System.DateTimeKind]::Utc)
+            while ($apiLevel -eq 33 -and $deadline -gt [datetime]::UtcNow.AddMinutes(1)) {
+                Start-Sleep -Seconds 10
+                try { Restart-AndroidDeadlockedSystemUi -Adb $adb -Serial $serial }
+                catch { Write-Verbose "The next check may work: $($_.Exception.Message)" }
+            }
+
+            $wait = ($deadline - [datetime]::UtcNow).TotalSeconds
             if ($wait -gt 0) { Start-Sleep -Seconds ([int][Math]::Ceiling($wait)) }
             [void](Save-AndroidDeviceEvidence -Adb $adb -Serial $serial -PackageName $packageName -Directory $directory -Phase 'at -Timeout, while xharness still waited for the app')
         }
@@ -486,7 +542,7 @@ function Invoke-AndroidDeviceTests {
 
         $evidenceDirectory = Join-Path $androidOutput 'device-evidence'
         $watchDeadlineUtc = [datetime]::UtcNow.AddSeconds($Context.TimeoutSeconds)
-        $evidenceWatch = Start-AndroidEvidenceWatch -Adb $Adb -Serial $Serial -PackageName $applicationId -Directory $evidenceDirectory -DeadlineUtc $watchDeadlineUtc
+        $evidenceWatch = Start-AndroidEvidenceWatch -Adb $Adb -Serial $Serial -ApiLevel $ApiLevel -PackageName $applicationId -Directory $evidenceDirectory -DeadlineUtc $watchDeadlineUtc
         try {
             $androidExitCode = Invoke-XHarness -ArgumentList $androidArguments -OutputDirectory $androidOutput
         }
@@ -558,7 +614,7 @@ function Invoke-AndroidDeviceTests {
             }
 
             # A stuck camera close or lost CameraX state lives in the emulator's camera services, which outlive the app.
-            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-33') {
+            if ($null -ne $platformCrash -and $platformCrash.Id -ceq 'camera-wedge-api32-34') {
                 Restart-AndroidCameraStack -Adb $Adb -Serial $Serial
             }
         }
@@ -613,6 +669,7 @@ function Restart-AndroidCameraStack {
 
 $exitCode = 71
 $script:AndroidRootedSerial = ''
+$script:AndroidBluetoothTurnedOffSerial = ''
 $emulatorInstance = $null
 $adbPath = ''
 $coverageSession = $null
@@ -706,6 +763,14 @@ try {
             [void][int]::TryParse([string]$apiLevel, [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$apiLevelNumber)
             $context.DeviceDescription = "$serial, API $apiLevel, $abi"
 
+            if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 30) {
+                Stop-AndroidBluetooth -Adb $adbPath -Serial $serial
+            }
+
+            if ($serial -like 'emulator-*') {
+                Disable-AndroidFullScreenMessage -Adb $adbPath -Serial $serial
+            }
+
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
             # emulator's features itself, so only a local run is told.
             $isEmulatorStartedHere = $null -ne $emulatorInstance -and $emulatorInstance.Started
@@ -746,6 +811,11 @@ finally {
 
     # Leaves a developer's emulator as it was; an emulator this script stops anyway needs no unroot.
     $stoppingEmulator = $null -ne $emulatorInstance -and $emulatorInstance.Started -and -not $KeepDevice
+    # 'svc bluetooth disable' saves the setting, so a developer's emulator would otherwise keep Bluetooth off.
+    if ($script:AndroidBluetoothTurnedOffSerial -and $adbPath -and -not $stoppingEmulator -and (Test-AndroidDeviceListed -Adb $adbPath -Serial $script:AndroidBluetoothTurnedOffSerial)) {
+        [void](Invoke-AndroidShell -Adb $adbPath -Serial $script:AndroidBluetoothTurnedOffSerial -Command @('svc', 'bluetooth', 'enable'))
+    }
+
     if ($script:AndroidRootedSerial -and $adbPath -and -not $stoppingEmulator -and (Test-AndroidDeviceListed -Adb $adbPath -Serial $script:AndroidRootedSerial)) {
         [void](Invoke-DeviceTestProcess -FilePath $adbPath -ArgumentList @('-s', $script:AndroidRootedSerial, 'unroot') -TimeoutSeconds 30)
     }

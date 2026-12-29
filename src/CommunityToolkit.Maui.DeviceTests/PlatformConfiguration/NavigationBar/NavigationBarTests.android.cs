@@ -938,6 +938,69 @@ public partial class NavigationBarTests
 		}
 	}
 
+	static void SetLightNavigationBars(bool isLight)
+	{
+		var window = AndroidSystemBars.ActivityWindow;
+		var controller = AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) ?? throw new InvalidOperationException("The window has no insets controller.");
+		controller.AppearanceLightNavigationBars = isLight;
+		Assert.Equal(isLight, AndroidSystemBars.IsLightNavigationBars(window));
+	}
+
+	// From API 35 on the window ignores its own navigation bar color (NavigationBar shows its color in an overlay instead), so only the older
+	// versions get one.
+	static void SetWindowNavigationBarColor(Color color)
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+		{
+			var window = AndroidSystemBars.ActivityWindow;
+			window.SetNavigationBarColor(color.ToPlatform());
+			Assert.Equal(color.ToPlatform().ToArgb(), window.NavigationBarColor);
+		}
+	}
+
+	static bool IsPortrait(Android.App.Activity activity) => activity.Window?.DecorView is Android.Views.View decor && decor.Height > decor.Width;
+
+	static bool IsLandscape(Android.App.Activity activity) =>
+		activity.Resources?.Configuration?.Orientation is Android.Content.Res.Orientation.Landscape
+		&& activity.Window?.DecorView is Android.Views.View decor
+		&& decor.Width > decor.Height;
+
+	static Android.Views.SurfaceOrientation DisplayRotation(Android.App.Activity activity)
+	{
+		if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			throw new PlatformNotSupportedException("Context.Display needs API 30.");
+		}
+
+		return activity.Display?.Rotation ?? throw new InvalidOperationException("The activity has no display.");
+	}
+
+	static Task AssertOwnNavigationBarAsync(int windowNavigationBarColor, TestDialogFragment? dialog = null) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var window = dialog?.DialogWindow ?? AndroidSystemBars.ActivityWindow;
+			Assert.Empty(AndroidSystemBars.FindTagged(window, AndroidSystemBars.NavigationBarOverlayTag));
+			if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+			{
+				Assert.Equal(windowNavigationBarColor, window.NavigationBarColor);
+			}
+		});
+
+	// The field names are loop variables, which NativeAOT cannot see through.
+	[DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(NavigationBar))]
+	static void ForgetWindowChanges()
+	{
+		foreach (var fieldName in new[] { "colorChanges", "styleChanges" })
+		{
+			var windowChanges = typeof(NavigationBar).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) as System.Collections.IList
+				?? throw new InvalidOperationException($"NavigationBar no longer keeps the windows it changed in a private static list '{fieldName}'.");
+			lock (windowChanges)
+			{
+				windowChanges.Clear();
+			}
+		}
+	}
+
 	PageHandler CreatePageHandlerWithApplicationContext()
 	{
 		var applicationContext = new MauiContext(ApplicationServices, Platform.CurrentActivity?.ApplicationContext ?? throw new InvalidOperationException("The test needs the runner's current activity."));
@@ -959,26 +1022,6 @@ public partial class NavigationBarTests
 	{
 		await InvokeOnMainThreadAsync(() => Assert.Equal(before, AndroidSystemBars.WindowState.Read(AndroidSystemBars.ActivityWindow)));
 		await AssertNavigationBarUntouchedAsync();
-	}
-
-	static void SetLightNavigationBars(bool isLight)
-	{
-		var window = AndroidSystemBars.ActivityWindow;
-		var controller = AndroidX.Core.View.WindowCompat.GetInsetsController(window, window.DecorView) ?? throw new InvalidOperationException("The window has no insets controller.");
-		controller.AppearanceLightNavigationBars = isLight;
-		Assert.Equal(isLight, AndroidSystemBars.IsLightNavigationBars(window));
-	}
-
-	// From API 35 on the window ignores its own navigation bar color (NavigationBar shows its color in an overlay instead), so only the older
-	// versions get one.
-	static void SetWindowNavigationBarColor(Color color)
-	{
-		if (!OperatingSystem.IsAndroidVersionAtLeast(35))
-		{
-			var window = AndroidSystemBars.ActivityWindow;
-			window.SetNavigationBarColor(color.ToPlatform());
-			Assert.Equal(color.ToPlatform().ToArgb(), window.NavigationBarColor);
-		}
 	}
 
 	// The window is new, so it has no navigation bar color of its own yet, and Android 15+ forces light navigation bars on it when it enforces
@@ -1038,34 +1081,6 @@ public partial class NavigationBarTests
 		}
 	}
 
-	static bool IsPortrait(Android.App.Activity activity) => activity.Window?.DecorView is Android.Views.View decor && decor.Height > decor.Width;
-
-	static bool IsLandscape(Android.App.Activity activity) =>
-		activity.Resources?.Configuration?.Orientation is Android.Content.Res.Orientation.Landscape
-		&& activity.Window?.DecorView is Android.Views.View decor
-		&& decor.Width > decor.Height;
-
-	static Android.Views.SurfaceOrientation DisplayRotation(Android.App.Activity activity)
-	{
-		if (!OperatingSystem.IsAndroidVersionAtLeast(30))
-		{
-			throw new PlatformNotSupportedException("Context.Display needs API 30.");
-		}
-
-		return activity.Display?.Rotation ?? throw new InvalidOperationException("The activity has no display.");
-	}
-
-	Task AssertOwnNavigationBarAsync(int windowNavigationBarColor, TestDialogFragment? dialog = null) =>
-		InvokeOnMainThreadAsync(() =>
-		{
-			var window = dialog?.DialogWindow ?? AndroidSystemBars.ActivityWindow;
-			Assert.Empty(AndroidSystemBars.FindTagged(window, AndroidSystemBars.NavigationBarOverlayTag));
-			if (!OperatingSystem.IsAndroidVersionAtLeast(35))
-			{
-				Assert.Equal(windowNavigationBarColor, window.NavigationBarColor);
-			}
-		});
-
 	// The page is created in this method only, so that no caller local keeps it alive.
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	async Task<WeakReference> ApplyColorAndStyleOfANewPageAsync()
@@ -1084,20 +1099,5 @@ public partial class NavigationBarTests
 		await AssertNavigationBarShowsAsync(Colors.Red);
 		await AssertNavigationBarStyleAsync(NavigationBarStyle.DarkContent);
 		return new WeakReference(page);
-	}
-
-	// The field names are loop variables, which NativeAOT cannot see through.
-	[DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(NavigationBar))]
-	static void ForgetWindowChanges()
-	{
-		foreach (var fieldName in new[] { "colorChanges", "styleChanges" })
-		{
-			var windowChanges = typeof(NavigationBar).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) as System.Collections.IList
-				?? throw new InvalidOperationException($"NavigationBar no longer keeps the windows it changed in a private static list '{fieldName}'.");
-			lock (windowChanges)
-			{
-				windowChanges.Clear();
-			}
-		}
 	}
 }

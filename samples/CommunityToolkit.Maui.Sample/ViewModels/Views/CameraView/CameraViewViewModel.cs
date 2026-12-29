@@ -21,11 +21,26 @@ public partial class CameraViewViewModel : BaseViewModel
 
 	public ICollection<CameraFlashMode> FlashModes { get; } = Enum.GetValues<CameraFlashMode>();
 
+	// Fill and Center look like these two in a camera preview
+	public IReadOnlyList<Aspect> PreviewAspects { get; } = [Aspect.AspectFit, Aspect.AspectFill];
+
+	[ObservableProperty]
+	public partial Aspect PreviewAspect { get; set; } = Aspect.AspectFit;
+
 	[ObservableProperty]
 	public partial CameraFlashMode FlashMode { get; set; }
 
 	[ObservableProperty]
 	public partial bool IsTorchOn { get; set; }
+
+	[ObservableProperty]
+	public partial CameraPhotoEffect? PhotoEffect { get; set; }
+
+	public bool ShouldShrinkPhotos
+	{
+		get => PhotoEffect is ResizePhotoEffect;
+		set => PhotoEffect = value ? new ResizePhotoEffect() : null;
+	}
 
 	[ObservableProperty]
 	public partial CameraInfo? SelectedCamera { get; set; }
@@ -53,6 +68,8 @@ public partial class CameraViewViewModel : BaseViewModel
 
 	[ObservableProperty]
 	public partial string ResolutionText { get; set; } = string.Empty;
+
+	partial void OnPhotoEffectChanged(CameraPhotoEffect? value) => OnPropertyChanged(nameof(ShouldShrinkPhotos));
 
 	partial void OnFlashModeChanged(CameraFlashMode value)
 	{

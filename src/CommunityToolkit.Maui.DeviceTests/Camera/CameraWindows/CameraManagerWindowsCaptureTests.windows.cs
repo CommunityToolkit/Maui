@@ -93,6 +93,26 @@ public class CameraManagerWindowsCaptureTests : CameraHandlerTestBase
 	}
 
 	[Fact]
+	public async Task CaptureImageAppliesThePhotoEffect()
+	{
+		var effect = new MarkerPhotoEffect();
+
+		await RunWithConnectedCameraAsync(async (scope, _) =>
+		{
+			scope.View.PhotoEffect = effect;
+			var recorder = new WindowsMediaRecorder(scope.View);
+
+			var stream = await scope.View.CaptureImage(token => scope.Manager.TakePicture(token), CancellationToken.None).WaitAsync(captureTimeout);
+
+			MarkerPhotoEffect.AssertReceivedAJpeg(effect);
+			MarkerPhotoEffect.AssertIsMarker(stream);
+			Assert.Same(stream, Assert.Single(recorder.Captured));
+			Assert.Empty(recorder.Failures);
+			GC.KeepAlive(recorder);
+		});
+	}
+
+	[Fact]
 	public async Task TakePictureWhenBothTheMediaCapturedAndTheMediaCaptureFailedHandlersThrowRaisesMediaCaptureFailedOnceReportsTheHandlersExceptionAndTheNextCaptureSucceeds()
 	{
 		const string subscriberFailureMessage = "The subscriber failed.";
@@ -828,13 +848,6 @@ public class CameraManagerWindowsCaptureTests : CameraHandlerTestBase
 		});
 	}
 
-	static void SkipUnlessTheCameraCanRecord(WindowsCameraManagerScope scope)
-	{
-		var mediaCapture = scope.Access.MediaCapture ?? throw new InvalidOperationException("No MediaCapture.");
-		Skip.IfNot(mediaCapture.FrameSources.Any(source => source.Value.Info.MediaStreamType == MediaStreamType.VideoRecord && source.Value.Info.SourceKind == MediaFrameSourceKind.Color),
-			"The camera has no color frame source for MediaStreamType.VideoRecord, so recording does not start.");
-	}
-
 	// Needs a camera with a color frame source, see above. The video goes to the stream of the latest start, as on Android, iOS and Mac Catalyst:
 	// the running recording is finished (its MP4 gets no moov box otherwise) and its stream goes back to the length and the position it had at its
 	// start, the camera that the first recording turned on stays on in between, and the new recording turns it off.
@@ -905,18 +918,6 @@ public class CameraManagerWindowsCaptureTests : CameraHandlerTestBase
 			Assert.Equal(0, destination.Position);
 			Assert.Equal(1, CountOccurrences(destination.ToArray(), "moov"u8));
 		});
-	}
-
-	static int CountOccurrences(ReadOnlySpan<byte> data, ReadOnlySpan<byte> pattern)
-	{
-		var count = 0;
-		while (data.IndexOf(pattern) is int index and >= 0)
-		{
-			count++;
-			data = data[(index + pattern.Length)..];
-		}
-
-		return count;
 	}
 
 	// Needs a camera with a color frame source, see above. The video that a cancelled stop left for the next stop is discarded by a start, as the
@@ -1096,6 +1097,25 @@ public class CameraManagerWindowsCaptureTests : CameraHandlerTestBase
 			view.Handler?.DisconnectHandler();
 			view.Handler = null;
 		});
+	}
+
+	static void SkipUnlessTheCameraCanRecord(WindowsCameraManagerScope scope)
+	{
+		var mediaCapture = scope.Access.MediaCapture ?? throw new InvalidOperationException("No MediaCapture.");
+		Skip.IfNot(mediaCapture.FrameSources.Any(source => source.Value.Info.MediaStreamType == MediaStreamType.VideoRecord && source.Value.Info.SourceKind == MediaFrameSourceKind.Color),
+			"The camera has no color frame source for MediaStreamType.VideoRecord, so recording does not start.");
+	}
+
+	static int CountOccurrences(ReadOnlySpan<byte> data, ReadOnlySpan<byte> pattern)
+	{
+		var count = 0;
+		while (data.IndexOf(pattern) is int index and >= 0)
+		{
+			count++;
+			data = data[(index + pattern.Length)..];
+		}
+
+		return count;
 	}
 
 	// An unsupported control may not report a value, so the type of the exception that reading it throws stands in for it.

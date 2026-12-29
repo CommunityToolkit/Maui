@@ -17,7 +17,7 @@ from .data_types import SafeChange, ThingToCheck
 from .errors import GitHubApiError
 from .line_editor import apply_changes_to_texts
 from .markers import COMMIT_TRAILER, PIN_FILES, WORKFLOW_FILE
-from .pinned_versions import DEFAULT_ANDROID_TARGET, DEVICE_TESTS_FILE, read_android_legs
+from .pinned_versions import DEFAULT_ANDROID_TARGET, DEVICE_TESTS_FILE, SIXTEEN_KB_TARGET, read_android_legs
 from .required_checks import read_branch_rules
 from .version_numbers import AndroidLevel, parse_android_level, parse_utc
 
@@ -40,7 +40,7 @@ REFUSAL_REASONS: Dict[str, str] = {
     'files': 'the pull request changes a file that is not one of the three version files',
     'exact-changes': 'the files differ from the planned version changes',
     'validator': 'an edit is not one the bot is allowed to make on its own',
-    'levels-rise': 'an Android API level does not rise above the existing ones',
+    'levels-rise': 'an Android API level does not rise above the existing ones, or a removed leg is not a 16 KB leg',
     'threads': 'a review conversation is not resolved',
     'conflicts': 'the pull request has merge conflicts',
     'last-push-rule': 'the base branch no longer requires approval of the most recent push',
@@ -186,6 +186,11 @@ def _level_problems(changes: List[SafeChange], base_device_tests: str) -> List[s
         if change.kind == 'replace-api-level':
             if parse_android_level(change.new or '') <= parse_android_level(change.old or ''):
                 problems.append('API %s does not rise above %s' % (change.new, change.old))
+        elif change.kind == 'remove-android-leg':
+            matching_legs = [leg for leg in legs if leg.api_level_line == change.line]
+            if (len(matching_legs) != 1 or matching_legs[0].target != SIXTEEN_KB_TARGET
+                    or matching_legs[0].level.text != change.old):
+                problems.append('a removed Android leg is not the 16 KB leg %s' % change.old)
         elif change.kind == 'insert-android-leg':
             level, target = _inserted_leg_level_and_target(change)
             if level is None:

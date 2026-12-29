@@ -127,6 +127,67 @@ public class HintNameTests : BaseTest
 		}
 		""";
 
+	const string caseOnlyDifferencesSource =
+		/* language=C#-test */
+		//lang=csharp
+		$$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui;
+		using Microsoft.Maui.Controls;
+		using Microsoft.Maui.Graphics;
+
+		namespace CaseOnly;
+
+		public partial class CaseView : View { [BindableProperty] public partial string Upper { get; set; } = "a"; }
+		public partial class caseView : View { [BindableProperty] public partial string Lower { get; set; } = "b"; }
+
+		[AttachedBindableProperty<int>("Upper")] public partial class CaseHost : View { }
+		[AttachedBindableProperty<int>("Lower")] public partial class caseHost : View { }
+
+		public class CaseText : VisualElement, ITextStyle
+		{
+			{{textStyleMembers}}
+		}
+
+		public class caseText : VisualElement, ITextStyle
+		{
+			{{textStyleMembers}}
+		}
+		""";
+
+	// A combining accent is a valid identifier character, so "A\u0301View" and "A_View" are two types that must not share a file.
+	static readonly string accentedNamesSource =
+		"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui;
+		using Microsoft.Maui.Controls;
+		using Microsoft.Maui.Graphics;
+
+		namespace Accented;
+
+		public partial class A
+		""" + "\u0301" + """
+		View : View { [BindableProperty] public partial string Accent { get; set; } = "a"; }
+		public partial class A_View : View { [BindableProperty] public partial string Underscore { get; set; } = "b"; }
+
+		[AttachedBindableProperty<int>("Accent")] public partial class A
+		""" + "\u0301" + """
+		Host : View { }
+		[AttachedBindableProperty<int>("Underscore")] public partial class A_Host : View { }
+
+		public class A
+		""" + "\u0301" + $$"""
+		Text : VisualElement, ITextStyle
+		{
+			{{textStyleMembers}}
+		}
+
+		public class A_Text : VisualElement, ITextStyle
+		{
+			{{textStyleMembers}}
+		}
+		""";
+
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
@@ -183,34 +244,6 @@ public class HintNameTests : BaseTest
 		Assert.Contains("SecondProperty", hostSource, StringComparison.Ordinal);
 	}
 
-	const string caseOnlyDifferencesSource =
-		/* language=C#-test */
-		//lang=csharp
-		$$"""
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui;
-		using Microsoft.Maui.Controls;
-		using Microsoft.Maui.Graphics;
-
-		namespace CaseOnly;
-
-		public partial class CaseView : View { [BindableProperty] public partial string Upper { get; set; } = "a"; }
-		public partial class caseView : View { [BindableProperty] public partial string Lower { get; set; } = "b"; }
-
-		[AttachedBindableProperty<int>("Upper")] public partial class CaseHost : View { }
-		[AttachedBindableProperty<int>("Lower")] public partial class caseHost : View { }
-
-		public class CaseText : VisualElement, ITextStyle
-		{
-			{{textStyleMembers}}
-		}
-
-		public class caseText : VisualElement, ITextStyle
-		{
-			{{textStyleMembers}}
-		}
-		""";
-
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
@@ -226,39 +259,6 @@ public class HintNameTests : BaseTest
 		Assert.Contains("UpperProperty", result.Sources.Single(pair => pair.Value.Contains("partial class CaseView", StringComparison.Ordinal)).Value, StringComparison.Ordinal);
 		Assert.Contains("LowerProperty", result.Sources.Single(pair => pair.Value.Contains("partial class caseView", StringComparison.Ordinal)).Value, StringComparison.Ordinal);
 	}
-
-	// A combining accent is a valid identifier character, so "A\u0301View" and "A_View" are two types that must not share a file.
-	static readonly string accentedNamesSource =
-		"""
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui;
-		using Microsoft.Maui.Controls;
-		using Microsoft.Maui.Graphics;
-
-		namespace Accented;
-
-		public partial class A
-		""" + "\u0301" + """
-		View : View { [BindableProperty] public partial string Accent { get; set; } = "a"; }
-		public partial class A_View : View { [BindableProperty] public partial string Underscore { get; set; } = "b"; }
-
-		[AttachedBindableProperty<int>("Accent")] public partial class A
-		""" + "\u0301" + """
-		Host : View { }
-		[AttachedBindableProperty<int>("Underscore")] public partial class A_Host : View { }
-
-		public class A
-		""" + "\u0301" + $$"""
-		Text : VisualElement, ITextStyle
-		{
-			{{textStyleMembers}}
-		}
-
-		public class A_Text : VisualElement, ITextStyle
-		{
-			{{textStyleMembers}}
-		}
-		""";
 
 	[Theory]
 	[InlineData("")]

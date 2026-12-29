@@ -9,6 +9,11 @@ namespace CommunityToolkit.Maui.UnitTests.Essentials;
 
 public class SpeechRecognitionFromStreamTests : BaseTest
 {
+	const string firstUtterance = "Chapter 1 of Walden this liver box recording is in the public domain Walden by Henry David throw chapter 1 economy part five";
+
+	const string secondUtterance = "For more than five years I maintain myself and I lost my time into the bargain";
+	const string thirdUtterance = "As I did not teach for the good of my fellow men what is called a good business";
+	const string lastUtterance = "End of chapter 1 part five";
 	public static TheoryData<bool> Implementations { get; } = [false, true];
 
 	[Theory]
@@ -153,11 +158,6 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 	{
 		SpeechTranscriptJoiner.AppendTranscript(transcript, text).Should().Be(expectedTranscript);
 	}
-
-	const string firstUtterance = "Chapter 1 of Walden this liver box recording is in the public domain Walden by Henry David throw chapter 1 economy part five";
-	const string secondUtterance = "For more than five years I maintain myself and I lost my time into the bargain";
-	const string thirdUtterance = "As I did not teach for the good of my fellow men what is called a good business";
-	const string lastUtterance = "End of chapter 1 part five";
 
 	[Fact]
 	public void SpeechUtteranceTranscriptJoinsTheUtterancesOfAnOnDeviceRecognitionThatEndsWithAnEmptyResult()
@@ -508,8 +508,6 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 		create.Should().Throw<ArgumentOutOfRangeException>();
 	}
 
-	static ISpeechToText CreateSpeechToText(bool isOffline) => isOffline ? new OfflineSpeechToTextImplementation() : new SpeechToTextImplementation();
-
 	[Fact]
 	public void WaveFilePcmDataFindsTheSamplesAfterOtherChunks()
 	{
@@ -619,6 +617,8 @@ public class SpeechRecognitionFromStreamTests : BaseTest
 
 		getDataRange.Should().Throw<NotSupportedException>().WithMessage("*format chunk*is incomplete*");
 	}
+
+	static ISpeechToText CreateSpeechToText(bool isOffline) => isOffline ? new OfflineSpeechToTextImplementation() : new SpeechToTextImplementation();
 
 	static MemoryStream CreateWave(ushort formatTag, ushort channelCount, uint sampleRate, ushort bitsPerSample, byte[] samples, byte[]? extraChunkBeforeData = null, byte[]? extraChunkAfterData = null, uint? declaredDataLength = null)
 	{

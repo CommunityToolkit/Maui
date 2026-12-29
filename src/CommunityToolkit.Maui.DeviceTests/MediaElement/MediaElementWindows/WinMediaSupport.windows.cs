@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -12,136 +13,6 @@ using WinMediaSource = Windows.Media.Core.MediaSource;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// The WinMedia prefix keeps the type names unique in the shared CommunityToolkit.Maui.DeviceTests namespace of the app.
-
-/// <summary>
-/// The assets under Resources/Raw/mediaplayer are generated, not downloaded (ffmpeg 8.1, bit-exact, so regenerating gives the same bytes):
-/// <code>
-/// ffmpeg -f lavfi -i testsrc=size=128x96:rate=10:duration=2 -c:v libx264 -profile:v baseline -level 3.0 -pix_fmt yuv420p -g 5 -bf 0 -an
-///        -movflags +faststart -map_metadata -1 -fflags +bitexact -flags:v +bitexact video.mp4
-/// ffmpeg -f lavfi -i color=c=0x2060c0:s=16x16 -frames:v 1 -map_metadata -1 artwork.png
-/// ffmpeg -i video.mp4 -c copy -bsf:v h264_mp4toannexb -f mpegts -fflags +bitexact -flags:v +bitexact -map_metadata -1
-///        -muxdelay 0 -muxpreload 0 segment.ts
-/// </code>
-/// </summary>
-static class WinMediaAssets
-{
-	/// <summary>Has no audio track, so playing it needs no audio endpoint.</summary>
-	public const string VideoRelativePath = "mediaplayer/video.mp4";
-
-	public const string CorruptRelativePath = "mediaplayer/corrupt.mp4";
-
-	public const string ArtworkRelativePath = "mediaplayer/artwork.png";
-
-	public const string SegmentRelativePath = "mediaplayer/segment.ts";
-
-	public const int VideoWidth = 128;
-	public const int VideoHeight = 96;
-
-	public static readonly TimeSpan VideoDuration = TimeSpan.FromSeconds(2);
-
-	public static string VideoPath => FullPath(VideoRelativePath);
-
-	public static string CorruptPath => FullPath(CorruptRelativePath);
-
-	public static string ArtworkPath => FullPath(ArtworkRelativePath);
-
-	public static Uri VideoUri => new(VideoPath);
-
-	/// <summary>
-	/// Only for XAML (BitmapImage): RandomAccessStreamReference.CreateFromUri, which the toolkit uses for the thumbnail of the system media
-	/// controls, accepts only http, https, ms-appx and ms-appdata, not this file: URI, so the metadata tests serve the artwork with
-	/// <see cref="StartArtworkServer"/> instead.
-	/// </summary>
-	public static Uri ArtworkUri => new(ArtworkPath);
-
-	public static Uri CorruptUri => new(CorruptPath);
-
-	public const string ArtworkServerPath = "artwork.png";
-
-	// Tests open media on a MediaPlayer through this, never SetUriSource: a MediaPlaybackItem becomes the player's current item when it is set,
-	// while for a SetUriSource source the player looks that item up as the media opens, and Windows.Media.Playback.MediaPlayer.dll
-	// 10.0.26100.33438 (the Windows Server 2025 runners, where Feature_Servicing_MediaPlayer_CurrentMediaPlaybackItem_RaceConditionFix is off)
-	// can get null there and dereference it: the access violation at +0x3299d that ended CI runs 38115049024 and 39907681941.
-	public static MediaPlaybackItem NewPlaybackItem(Uri source) => new(WinMediaSource.CreateFromUri(source));
-
-	// A Source assignment starts an engine load whose async error work item races MediaPlayer.Dispose (an MFMediaEngine access violation), so
-	// only a player that has a source gets Source = null.
-	public static IDisposable? TakeSource(MediaPlayer player)
-	{
-		var attachedSource = player.Source;
-		if (attachedSource is null)
-		{
-			return null;
-		}
-
-		player.Source = null;
-		return attachedSource is MediaPlaybackItem item ? item.Source : attachedSource as IDisposable;
-	}
-
-	public static byte[] ReadVideoBytes() => File.ReadAllBytes(VideoPath);
-
-	public static byte[] ReadArtworkBytes() => File.ReadAllBytes(ArtworkPath);
-
-	public static byte[] ReadSegmentBytes() => File.ReadAllBytes(FullPath(SegmentRelativePath));
-
-	public static string FullPath(string relativePath) =>
-		Path.Combine(WinMediaPackaging.ExpectedPackageFilePath, relativePath.Replace('/', Path.DirectorySeparatorChar));
-
-	public static WinMediaHttpServer StartArtworkServer()
-	{
-		var artwork = ReadArtworkBytes();
-		return new WinMediaHttpServer
-		{
-			Handler = request => request.Path == "/" + ArtworkServerPath ? WinMediaResponse.ServeBytes(request, artwork, "image/png") : WinMediaResponse.NotFound(),
-		}.Start();
-	}
-
-	// The HRESULTs, in order: RPC_E_SERVER_DIED_DNE, RPC_E_SERVER_DIED, RPC_E_DISCONNECTED and RPC_S_SERVER_UNAVAILABLE.
-	public static bool IsOutOfProcessServerGone(Exception exception) =>
-		exception is COMException { HResult: unchecked((int)0x80010012) or unchecked((int)0x80010007) or unchecked((int)0x80010108) or unchecked((int)0x800706BA) };
-
-	/// <summary>
-	/// The out-of-process stream behind a thumbnail fails now and then for reasons unrelated to what was published: the process that serves it
-	/// went away (<see cref="IsOutOfProcessServerGone"/>; seen on the Windows Server 2025 runners), or the stream reported its file missing
-	/// (FileNotFoundException, 0x80070002; seen in WinMediaProbe's DisplayUpdater probe on the Windows 11 VM, whose next run read the same artwork). CI runs 43659048173, 43710310626 and 43871375088 hit it too.
-	/// The logs show the system fetches the same URI at the same moment; opening the thumbnail again read it.
-	/// </summary>
-	public static bool IsTransientThumbnailReadFailure(Exception exception) =>
-		IsOutOfProcessServerGone(exception) || exception is FileNotFoundException { HResult: unchecked((int)0x80070002) };
-
-	public const int ThumbnailReadAttempts = 3;
-
-	public static readonly TimeSpan ThumbnailReadTimeout = TimeSpan.FromSeconds(15);
-
-	public static Task<byte[]> ReadThumbnailOnceAsync(IRandomAccessStreamReference thumbnail) => ReadAllBytesAsync(thumbnail).WaitAsync(ThumbnailReadTimeout);
-
-	public static async Task<byte[]> ReadThumbnailAsync(Func<Task<byte[]>> readOnce, Action<int, Exception>? onTransientFailure = null)
-	{
-		for (var attempt = 1; ; attempt++)
-		{
-			try
-			{
-				return await readOnce();
-			}
-			catch (Exception ex) when (attempt < ThumbnailReadAttempts && IsTransientThumbnailReadFailure(ex))
-			{
-				onTransientFailure?.Invoke(attempt, ex);
-				await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt));
-			}
-		}
-	}
-
-	public static async Task<byte[]> ReadAllBytesAsync(IRandomAccessStreamReference reference)
-	{
-		using var stream = await reference.OpenReadAsync();
-		using var managedStream = stream.AsStreamForRead();
-		using var copy = new MemoryStream();
-		await managedStream.CopyToAsync(copy);
-		return copy.ToArray();
-	}
-}
-
 public enum WinMediaSeekOutsideTheMedia
 {
 	BeforeTheStart,
@@ -149,179 +20,6 @@ public enum WinMediaSeekOutsideTheMedia
 	BeyondTheEnd,
 
 	TheEnd
-}
-
-static class WinMediaSeeks
-{
-	public static (TimeSpan Requested, TimeSpan Expected) OutsideTheMedia(WinMediaSeekOutsideTheMedia target, TimeSpan duration) => target switch
-	{
-		WinMediaSeekOutsideTheMedia.BeforeTheStart => (TimeSpan.FromSeconds(-1), TimeSpan.Zero),
-		WinMediaSeekOutsideTheMedia.BeyondTheEnd => (duration + TimeSpan.FromSeconds(3), duration),
-		WinMediaSeekOutsideTheMedia.TheEnd => (duration, duration),
-		_ => throw new ArgumentOutOfRangeException(nameof(target), target, null)
-	};
-}
-
-/// <summary>
-/// MauiMediaElement toggles the window that hosts the element and falls back to GetForegroundWindow when it cannot resolve that window, so the
-/// full-screen tests bring their own window to the front first (Windows may refuse; the tests then skip visibly).
-/// </summary>
-static class WinMediaWindowing
-{
-	[DllImport("user32.dll")]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	static extern bool SetForegroundWindow(IntPtr hWnd);
-
-	[DllImport("user32.dll")]
-	static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
-	[DllImport("user32.dll")]
-	[return: MarshalAs(UnmanagedType.Bool)]
-	static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
-
-	[DllImport("kernel32.dll")]
-	static extern uint GetCurrentThreadId();
-
-	public static IntPtr GetHandle(Microsoft.UI.Xaml.Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
-
-	/// <summary>Call it on the thread of the window.</summary>
-	public static async Task<bool> TryBringToForegroundAsync(IntPtr handle)
-	{
-		for (var attempt = 0; attempt < 20; attempt++)
-		{
-			var foreground = Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow();
-			if (foreground == handle)
-			{
-				return true;
-			}
-
-			// Windows lets a thread take the foreground only when its process owns it (or received the last input). With its input attached to
-			// the thread of the window that holds the foreground, as in a long run where the windows of earlier tests came and went, it may.
-			var foregroundThread = foreground is IntPtr foregroundWindow ? GetWindowThreadProcessId(foregroundWindow, out _) : 0;
-			var thisThread = GetCurrentThreadId();
-			var isAttached = foregroundThread is not 0 && foregroundThread != thisThread && AttachThreadInput(thisThread, foregroundThread, true);
-
-			try
-			{
-				SetForegroundWindow(handle);
-			}
-			finally
-			{
-				if (isAttached)
-				{
-					AttachThreadInput(thisThread, foregroundThread, false);
-				}
-			}
-
-			await Task.Delay(100);
-		}
-
-		return Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow() == handle;
-	}
-
-	public static string DescribeForegroundWindow()
-	{
-		if (Maui.Core.Views.MauiMediaElement.TryGetForegroundWindow() is not IntPtr foreground)
-		{
-			return "there is no foreground window";
-		}
-
-		GetWindowThreadProcessId(foreground, out var processId);
-
-		try
-		{
-			using var process = Process.GetProcessById((int)processId);
-			return $"the foreground window belongs to {process.ProcessName} ({(processId == Environment.ProcessId ? "this app" : $"process {processId}")})";
-		}
-		catch (ArgumentException)
-		{
-			return $"the foreground window belongs to process {processId}, which has ended";
-		}
-	}
-}
-
-/// <summary>
-/// Asking the session of this app to play, pause or skip raises SystemMediaTransportControls.ButtonPressed on the app's own controls exactly as
-/// a key press does, without touching any other app: the session is found by a unique title that the test published itself.
-/// </summary>
-static class WinMediaMediaSessions
-{
-	/// <summary>
-	/// The system media session service runs out of process: an answer that never comes must end the test (or the lookup), not hang the whole run.
-	/// </summary>
-	public static Task<T> Bounded<T>(Windows.Foundation.IAsyncOperation<T> operation, int timeoutMilliseconds = 15000) =>
-		operation.AsTask().WaitAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds));
-
-	public static async Task<GlobalSystemMediaTransportControlsSession?> FindAsync(string title, int timeoutMilliseconds = 15000)
-	{
-		GlobalSystemMediaTransportControlsSessionManager manager;
-		try
-		{
-			manager = await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
-		}
-		catch (Exception)
-		{
-			// The media session service is not part of this Windows installation or this session, or it did not answer in time.
-			return null;
-		}
-
-		var stopwatch = Stopwatch.StartNew();
-		do
-		{
-			foreach (var session in manager.GetSessions())
-			{
-				try
-				{
-					var properties = await Bounded(session.TryGetMediaPropertiesAsync(), 5000);
-					if (properties.Title == title)
-					{
-						return session;
-					}
-				}
-				catch (Exception)
-				{
-					// A session of another app that went away (or did not answer) while it was being read.
-				}
-			}
-
-			await Task.Delay(100);
-		}
-		while (stopwatch.ElapsedMilliseconds < timeoutMilliseconds);
-
-		return null;
-	}
-}
-
-static class WinMediaAutomation
-{
-	public static void Invoke(Microsoft.UI.Xaml.Controls.AppBarButton button)
-	{
-		var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(button);
-		var invoker = (Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
-		invoker.Invoke();
-	}
-}
-
-/// <summary>
-/// Asks the Win32 package API rather than the toolkit's AppPackageService, which is the code under test.
-/// </summary>
-static class WinMediaPackaging
-{
-	const int appModelErrorNoPackage = 15700;
-
-	[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-	static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
-
-	public static bool IsPackaged
-	{
-		get
-		{
-			uint length = 0;
-			return GetCurrentPackageFullName(ref length, IntPtr.Zero) != appModelErrorNoPackage;
-		}
-	}
-
-	public static string ExpectedPackageFilePath => IsPackaged ? Package.Current.InstalledPath : AppContext.BaseDirectory;
 }
 
 /// <summary>
@@ -338,8 +36,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events queue (<see cref="PlayerEventDispatchCount"/>): the player
-	/// raises those events on a worker thread, also for a volume or mute that the manager wrote inline or applied when it connected, so they
+	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue
+	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
+	/// wrote inline or applied when it connected, and for seeks and state changes, so they
 	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
 	public int DispatchCount => Volatile.Read(ref dispatchCount);
@@ -348,7 +47,8 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 
 	/// <summary>
 	/// Runs on the calling thread right before an action is queued, so a test can act at the moment the manager hands work to the UI thread
-	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it).
+	/// (for example, subscribe to the AdaptiveMediaSource the manager has just created, before the player can request anything from it). Not run for
+	/// the updates that player events queue, which arrive at any time.
 	/// </summary>
 	public Action? BeforeDispatch { get; set; }
 
@@ -361,9 +61,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 		else
 		{
 			Interlocked.Increment(ref dispatchCount);
+			BeforeDispatch?.Invoke();
 		}
 
-		BeforeDispatch?.Invoke();
 		return inner.Dispatch(action);
 	}
 
@@ -372,11 +72,13 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
-	// player's VolumeChanged and IsMutedChanged events each queue one. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart
-	// fails if these names stop matching.
+	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
+	// itself. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if these names stop matching.
 	static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal);
+		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
+		|| action.Method.Name is "PlatformUpdatePosition";
 }
 
 /// <summary>
@@ -440,6 +142,513 @@ public sealed class WinMediaOpenWatcher
 		// Completes only after the UI-thread work queued so far has run.
 		await CommunityToolkit.Maui.DeviceTests.Runners.TestDispatcher.Current.DispatchAsync(static () => { });
 	}
+}
+
+public sealed class WinMediaLoggerFactory : ILoggerFactory
+{
+	readonly Lock gate = new();
+	readonly List<(LogLevel Level, string Message, Exception? Exception)> entries = [];
+
+	public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Entries
+	{
+		get
+		{
+			lock (gate)
+			{
+				return [.. entries];
+			}
+		}
+	}
+
+	public void AddProvider(ILoggerProvider provider)
+	{
+	}
+
+	public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
+
+	public void Dispose()
+	{
+	}
+
+	sealed class CapturingLogger(WinMediaLoggerFactory owner) : ILogger
+	{
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			lock (owner.gate)
+			{
+				owner.entries.Add((logLevel, formatter(state, exception), exception));
+			}
+		}
+	}
+}
+// The WinMedia prefix keeps the type names unique in the shared CommunityToolkit.Maui.DeviceTests namespace of the app.
+
+/// <summary>
+/// The assets under Resources/Raw/mediaplayer are generated, not downloaded (ffmpeg 8.1, bit-exact, so regenerating gives the same bytes):
+/// <code>
+/// ffmpeg -f lavfi -i testsrc=size=128x96:rate=10:duration=2 -c:v libx264 -profile:v baseline -level 3.0 -pix_fmt yuv420p -g 5 -bf 0 -an
+///        -movflags +faststart -map_metadata -1 -fflags +bitexact -flags:v +bitexact video.mp4
+/// ffmpeg -f lavfi -i color=c=0x2060c0:s=16x16 -frames:v 1 -map_metadata -1 artwork.png
+/// ffmpeg -i video.mp4 -c copy -bsf:v h264_mp4toannexb -f mpegts -fflags +bitexact -flags:v +bitexact -map_metadata -1
+///        -muxdelay 0 -muxpreload 0 segment.ts
+/// </code>
+/// </summary>
+static class WinMediaAssets
+{
+	/// <summary>Has no audio track, so playing it needs no audio endpoint.</summary>
+	public const string VideoRelativePath = "mediaplayer/video.mp4";
+
+	public const string CorruptRelativePath = "mediaplayer/corrupt.mp4";
+
+	public const string ArtworkRelativePath = "mediaplayer/artwork.png";
+
+	public const string SegmentRelativePath = "mediaplayer/segment.ts";
+
+	/// <summary>A 3 s tone, shared with the Android tests.</summary>
+	public const string ToneRelativePath = "exoplayer/tone.wav";
+
+	public const int VideoWidth = 128;
+	public const int VideoHeight = 96;
+
+	public const string ArtworkServerPath = "artwork.png";
+
+	public const int ThumbnailReadAttempts = 3;
+
+	public static readonly TimeSpan VideoDuration = TimeSpan.FromSeconds(2);
+
+	public static readonly TimeSpan ThumbnailReadTimeout = TimeSpan.FromSeconds(15);
+
+	public static string VideoPath => FullPath(VideoRelativePath);
+
+	public static string CorruptPath => FullPath(CorruptRelativePath);
+
+	public static string ArtworkPath => FullPath(ArtworkRelativePath);
+
+	public static string TonePath => FullPath(ToneRelativePath);
+
+	public static Uri VideoUri => new(VideoPath);
+
+	/// <summary>
+	/// Only for XAML (BitmapImage): RandomAccessStreamReference.CreateFromUri, which the toolkit uses for the thumbnail of the system media
+	/// controls, accepts only http, https, ms-appx and ms-appdata, not this file: URI, so the metadata tests serve the artwork with
+	/// <see cref="StartArtworkServer"/> instead.
+	/// </summary>
+	public static Uri ArtworkUri => new(ArtworkPath);
+
+	public static Uri CorruptUri => new(CorruptPath);
+
+	// Tests open media on a MediaPlayer through this, never SetUriSource: a MediaPlaybackItem becomes the player's current item when it is set,
+	// while for a SetUriSource source the player looks that item up as the media opens, and Windows.Media.Playback.MediaPlayer.dll
+	// 10.0.26100.33438 (the Windows Server 2025 runners, where Feature_Servicing_MediaPlayer_CurrentMediaPlaybackItem_RaceConditionFix is off)
+	// can get null there and dereference it: the access violation at +0x3299d that ended CI runs 38115049024 and 39907681941.
+	public static MediaPlaybackItem NewPlaybackItem(Uri source) => new(WinMediaSource.CreateFromUri(source));
+
+	// A Source assignment starts an engine load whose async error work item races MediaPlayer.Dispose (an MFMediaEngine access violation), so
+	// only a player that has a source gets Source = null.
+	public static IDisposable? TakeSource(MediaPlayer player)
+	{
+		var attachedSource = player.Source;
+		if (attachedSource is null)
+		{
+			return null;
+		}
+
+		player.Source = null;
+		return attachedSource is MediaPlaybackItem item ? item.Source : attachedSource as IDisposable;
+	}
+
+	public static byte[] ReadVideoBytes() => File.ReadAllBytes(VideoPath);
+
+	public static byte[] ReadArtworkBytes() => File.ReadAllBytes(ArtworkPath);
+
+	public static byte[] ReadSegmentBytes() => File.ReadAllBytes(FullPath(SegmentRelativePath));
+
+	public static string FullPath(string relativePath) =>
+		Path.Combine(WinMediaPackaging.ExpectedPackageFilePath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+	public static WinMediaHttpServer StartArtworkServer()
+	{
+		var artwork = ReadArtworkBytes();
+		return new WinMediaHttpServer
+		{
+			Handler = request => request.Path == "/" + ArtworkServerPath ? WinMediaResponse.ServeBytes(request, artwork, "image/png") : WinMediaResponse.NotFound(),
+		}.Start();
+	}
+
+	// The HRESULTs, in order: RPC_E_SERVER_DIED_DNE, RPC_E_SERVER_DIED, RPC_E_DISCONNECTED and RPC_S_SERVER_UNAVAILABLE.
+	public static bool IsOutOfProcessServerGone(Exception exception) =>
+		exception is COMException { HResult: unchecked((int)0x80010012) or unchecked((int)0x80010007) or unchecked((int)0x80010108) or unchecked((int)0x800706BA) };
+
+	/// <summary>
+	/// The out-of-process stream behind a thumbnail fails now and then for reasons unrelated to what was published: the process that serves it
+	/// went away (<see cref="IsOutOfProcessServerGone"/>; seen on the Windows Server 2025 runners), or the stream reported its file missing
+	/// (FileNotFoundException, 0x80070002; seen in WinMediaProbe's DisplayUpdater probe on the Windows 11 VM, whose next run read the same artwork). CI runs 43659048173, 43710310626 and 43871375088 hit it too.
+	/// The logs show the system fetches the same URI at the same moment; opening the thumbnail again read it.
+	/// </summary>
+	public static bool IsTransientThumbnailReadFailure(Exception exception) =>
+		IsOutOfProcessServerGone(exception) || exception is FileNotFoundException { HResult: unchecked((int)0x80070002) };
+
+	public static Task<byte[]> ReadThumbnailOnceAsync(IRandomAccessStreamReference thumbnail) => ReadAllBytesAsync(thumbnail).WaitAsync(ThumbnailReadTimeout);
+
+	public static async Task<byte[]> ReadThumbnailAsync(Func<Task<byte[]>> readOnce, Action<int, Exception>? onTransientFailure = null)
+	{
+		for (var attempt = 1; ; attempt++)
+		{
+			try
+			{
+				return await readOnce();
+			}
+			catch (Exception ex) when (attempt < ThumbnailReadAttempts && IsTransientThumbnailReadFailure(ex))
+			{
+				onTransientFailure?.Invoke(attempt, ex);
+				await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt));
+			}
+		}
+	}
+
+	public static async Task<byte[]> ReadAllBytesAsync(IRandomAccessStreamReference reference)
+	{
+		using var stream = await reference.OpenReadAsync();
+		using var managedStream = stream.AsStreamForRead();
+		using var copy = new MemoryStream();
+		await managedStream.CopyToAsync(copy);
+		return copy.ToArray();
+	}
+}
+
+static class WinMediaSeeks
+{
+	public static (TimeSpan Requested, TimeSpan Expected) OutsideTheMedia(WinMediaSeekOutsideTheMedia target, TimeSpan duration) => target switch
+	{
+		WinMediaSeekOutsideTheMedia.BeforeTheStart => (TimeSpan.FromSeconds(-1), TimeSpan.Zero),
+		WinMediaSeekOutsideTheMedia.BeyondTheEnd => (duration + TimeSpan.FromSeconds(3), duration),
+		WinMediaSeekOutsideTheMedia.TheEnd => (duration, duration),
+		_ => throw new ArgumentOutOfRangeException(nameof(target), target, null)
+	};
+}
+
+/// <summary>
+/// MauiMediaElement toggles the window that hosts the element, whichever window is in front. A test that checks this puts another window in
+/// front first (Windows may refuse; the test then skips visibly).
+/// </summary>
+static class WinMediaWindowing
+{
+	public static IntPtr GetHandle(Microsoft.UI.Xaml.Window window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
+
+	/// <summary>Call it on the thread of the window.</summary>
+	public static async Task<bool> TryBringToForegroundAsync(IntPtr handle)
+	{
+		for (var attempt = 0; attempt < 20; attempt++)
+		{
+			var foreground = FindForegroundWindow();
+			if (foreground == handle)
+			{
+				return true;
+			}
+
+			// Windows lets a thread take the foreground only when its process owns it (or received the last input). With its input attached to
+			// the thread of the window that holds the foreground, as in a long run where the windows of earlier tests came and went, it may.
+			var foregroundThread = foreground is IntPtr foregroundWindow ? GetWindowThreadProcessId(foregroundWindow, out _) : 0;
+			var thisThread = GetCurrentThreadId();
+			var isAttached = foregroundThread is not 0 && foregroundThread != thisThread && AttachThreadInput(thisThread, foregroundThread, true);
+
+			try
+			{
+				SetForegroundWindow(handle);
+			}
+			finally
+			{
+				if (isAttached)
+				{
+					AttachThreadInput(thisThread, foregroundThread, false);
+				}
+			}
+
+			await Task.Delay(100);
+		}
+
+		return FindForegroundWindow() == handle;
+	}
+
+	public static string DescribeForegroundWindow()
+	{
+		if (FindForegroundWindow() is not IntPtr foreground)
+		{
+			return "there is no foreground window";
+		}
+
+		GetWindowThreadProcessId(foreground, out var processId);
+
+		try
+		{
+			using var process = Process.GetProcessById((int)processId);
+			return $"the foreground window belongs to {process.ProcessName} ({(processId == Environment.ProcessId ? "this app" : $"process {processId}")})";
+		}
+		catch (ArgumentException)
+		{
+			return $"the foreground window belongs to process {processId}, which has ended";
+		}
+	}
+
+	[DllImport("user32.dll")]
+	static extern IntPtr GetForegroundWindow();
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	static extern bool SetForegroundWindow(IntPtr hWnd);
+
+	[DllImport("user32.dll")]
+	static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+	[DllImport("user32.dll")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+	[DllImport("kernel32.dll")]
+	static extern uint GetCurrentThreadId();
+
+	static IntPtr? FindForegroundWindow() => GetForegroundWindow() is var handle && handle != IntPtr.Zero ? handle : null;
+}
+
+/// <summary>
+/// Asking the session of this app to play, pause or skip raises SystemMediaTransportControls.ButtonPressed on the app's own controls exactly as
+/// a key press does, without touching any other app: the session is found by a unique title that the test published itself.
+/// </summary>
+static class WinMediaMediaSessions
+{
+	const int roundMilliseconds = 2500;
+	const int sessionReadTimeoutMilliseconds = 2000;
+
+	/// <summary>
+	/// The system media session service runs out of process: an answer that never comes must end the test (or the lookup), not hang the whole run.
+	/// </summary>
+	public static Task<T> Bounded<T>(Windows.Foundation.IAsyncOperation<T> operation, int timeoutMilliseconds = 15000) =>
+		operation.AsTask().WaitAsync(TimeSpan.FromMilliseconds(timeoutMilliseconds));
+
+	// A lookup cannot tell a session that the service never showed from one that its session manager missed (CTM#3519), so each round asks for a
+	// new manager and, when the caller passes publishAgain, publishes the session again first.
+	public static async Task<GlobalSystemMediaTransportControlsSession?> FindAsync(string title, int timeoutMilliseconds = 15000, Func<Task>? publishAgain = null)
+	{
+		var stopwatch = Stopwatch.StartNew();
+		for (var round = 0; stopwatch.ElapsedMilliseconds < timeoutMilliseconds; round++)
+		{
+			if (round > 0 && publishAgain is not null)
+			{
+				await publishAgain();
+			}
+
+			var roundEndMilliseconds = Math.Min(stopwatch.ElapsedMilliseconds + roundMilliseconds, timeoutMilliseconds);
+			var manager = await RequestManagerAsync((int)Math.Max(1, timeoutMilliseconds - stopwatch.ElapsedMilliseconds));
+			if (manager is null)
+			{
+				await Task.Delay(250);
+				continue;
+			}
+
+			do
+			{
+				if (await FindInAsync(manager, title) is GlobalSystemMediaTransportControlsSession session)
+				{
+					if (round > 0)
+					{
+						// A session found only in a later round is the platform miss of CTM#3519: logged so that CI shows how often it still happens.
+						Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] Found the session titled {title} in round {round + 1}, after {stopwatch.ElapsedMilliseconds} ms."));
+					}
+
+					return session;
+				}
+
+				await Task.Delay(100);
+			}
+			while (stopwatch.ElapsedMilliseconds < roundEndMilliseconds);
+		}
+
+		return null;
+	}
+
+	// For a failure message: what a new session manager lists now, so that a missing session, a session with another title and a service that does
+	// not answer can be told apart.
+	public static async Task<string> DescribeSessionsAsync()
+	{
+		GlobalSystemMediaTransportControlsSessionManager manager;
+		try
+		{
+			manager = await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 5000);
+		}
+		catch (Exception ex)
+		{
+			return $"no session manager ({Describe(ex)})";
+		}
+
+		var descriptions = new List<string>();
+		foreach (var session in manager.GetSessions())
+		{
+			descriptions.Add(await DescribeAsync(session));
+		}
+
+		return descriptions.Count is 0 ? "no sessions" : string.Join("; ", descriptions);
+	}
+
+	static async Task<GlobalSystemMediaTransportControlsSessionManager?> RequestManagerAsync(int timeoutMilliseconds)
+	{
+		try
+		{
+			return await Bounded(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), timeoutMilliseconds);
+		}
+		catch (Exception ex)
+		{
+			Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[WinMediaMediaSessions] A session manager request failed: {Describe(ex)}."));
+
+			// The media session service is not part of this Windows installation or this session, it did not answer in time, or one request failed
+			// (a NullReferenceException with E_POINTER in a packaged CI run, CTM#3519): the next round asks again.
+			return null;
+		}
+	}
+
+	static async Task<GlobalSystemMediaTransportControlsSession?> FindInAsync(GlobalSystemMediaTransportControlsSessionManager manager, string title)
+	{
+		foreach (var session in manager.GetSessions())
+		{
+			try
+			{
+				var properties = await Bounded(session.TryGetMediaPropertiesAsync(), sessionReadTimeoutMilliseconds);
+				if (properties.Title == title)
+				{
+					return session;
+				}
+			}
+			catch (Exception)
+			{
+				// A session that went away (or did not answer) while it was being read.
+			}
+		}
+
+		return null;
+	}
+
+	static async Task<string> DescribeAsync(GlobalSystemMediaTransportControlsSession session)
+	{
+		var app = Read(() => session.SourceAppUserModelId);
+		string title;
+		try
+		{
+			title = $"title \"{(await Bounded(session.TryGetMediaPropertiesAsync(), sessionReadTimeoutMilliseconds)).Title}\"";
+		}
+		catch (Exception ex)
+		{
+			title = $"title unreadable ({Describe(ex)})";
+		}
+
+		var status = Read(() => session.GetPlaybackInfo().PlaybackStatus.ToString());
+		return $"{app}: {title}, {status}";
+
+		static string Read(Func<string> read)
+		{
+			try
+			{
+				return read();
+			}
+			catch (Exception ex)
+			{
+				return $"unreadable ({Describe(ex)})";
+			}
+		}
+	}
+
+	static string Describe(Exception ex) => $"{ex.GetType().Name}, HRESULT 0x{ex.HResult:X8}";
+}
+
+static class WinMediaAutomation
+{
+	public static void Invoke(Microsoft.UI.Xaml.Controls.AppBarButton button)
+	{
+		var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(button);
+		var invoker = (Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
+		invoker.Invoke();
+	}
+
+	// What UI Automation, and so Narrator, reads as the element's name
+	public static string GetName(Microsoft.UI.Xaml.UIElement element) =>
+		Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(element).GetName();
+
+	// WinUI's MediaTransportControls stores a ToolTip whose Content is the text; a text set from code stays a string
+	public static string? GetToolTipText(Microsoft.UI.Xaml.DependencyObject element) =>
+		Microsoft.UI.Xaml.Controls.ToolTipService.GetToolTip(element) switch
+		{
+			string text => text,
+			Microsoft.UI.Xaml.Controls.ToolTip { Content: string text } => text,
+			_ => null
+		};
+}
+
+/// <summary>
+/// Changes the preferred UI language of one new thread only, so that Win32 string resources load in that language while the app keeps its own.
+/// </summary>
+static partial class WinMediaUILanguages
+{
+	const uint muiLanguageName = 0x8;
+
+	public static string LoadInLanguage(string languageName, Func<string> loadText)
+	{
+		string? text = null;
+		Exception? failure = null;
+		var thread = new Thread(() =>
+		{
+			try
+			{
+				// A multi-string: the marshaller's terminator after this one ends the list
+				if (!SetThreadPreferredUILanguages(muiLanguageName, languageName + "\0", out _))
+				{
+					throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
+				}
+
+				text = loadText();
+			}
+			catch (Exception ex)
+			{
+				failure = ex;
+			}
+		});
+		thread.Start();
+		thread.Join();
+
+		if (failure is not null)
+		{
+			ExceptionDispatchInfo.Throw(failure);
+		}
+
+		return text ?? throw new InvalidOperationException($"Loading the text in {languageName} returned nothing.");
+	}
+
+	[LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	private static partial bool SetThreadPreferredUILanguages(uint flags, string languages, out uint languageCount);
+}
+
+/// <summary>
+/// Asks the Win32 package API rather than the toolkit's AppPackageService, which is the code under test.
+/// </summary>
+static class WinMediaPackaging
+{
+	const int appModelErrorNoPackage = 15700;
+
+	public static bool IsPackaged
+	{
+		get
+		{
+			uint length = 0;
+			return GetCurrentPackageFullName(ref length, IntPtr.Zero) != appModelErrorNoPackage;
+		}
+	}
+
+	public static string ExpectedPackageFilePath => IsPackaged ? Package.Current.InstalledPath : AppContext.BaseDirectory;
+
+	[DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+	static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, IntPtr packageFullName);
 }
 
 /// <summary>
@@ -514,47 +723,6 @@ static class WinMediaDisplayRequests
 	}
 }
 
-sealed class WinMediaNonSeekableStream(byte[] content) : Stream
-{
-	readonly MemoryStream inner = new(content, writable: false);
-
-	public override bool CanRead => true;
-
-	public override bool CanSeek => false;
-
-	public override bool CanWrite => false;
-
-	public override long Length => throw new NotSupportedException();
-
-	public override long Position
-	{
-		get => throw new NotSupportedException();
-		set => throw new NotSupportedException();
-	}
-
-	public override void Flush()
-	{
-	}
-
-	public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-
-	public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-	public override void SetLength(long value) => throw new NotSupportedException();
-
-	public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing)
-		{
-			inner.Dispose();
-		}
-
-		base.Dispose(disposing);
-	}
-}
-
 /// <summary>
 /// Used where the Windows platform exposes no observable for what the toolkit decided, or where a private handler cannot be reached
 /// otherwise. A renamed member fails the test loudly (MissingMemberException) instead of silently passing.
@@ -591,6 +759,11 @@ static class WinMediaReflection
 
 	public static object? Invoke(object target, string name, params object?[] arguments) =>
 		InvokeCore(target.GetType(), target, name, arguments);
+
+	// What MediaOpened runs once the media has opened (OnMediaElementMediaOpened), for the source update that is current. The manager uses the
+	// method itself, so a trimmed build keeps it.
+	public static ValueTask UpdateMetadataOfTheOpenedSource(object manager) =>
+		(ValueTask)Invoke(manager, "UpdateMetadataOfTheOpenedSource", GetField<int>(manager, "sourceUpdateVersion"))!;
 
 	public static object? InvokeStatic(Type type, string name, params object?[] arguments) =>
 		InvokeCore(type, null, name, arguments);
@@ -631,6 +804,47 @@ static class WinMediaReflection
 		}
 
 		return null;
+	}
+}
+
+sealed class WinMediaNonSeekableStream(byte[] content) : Stream
+{
+	readonly MemoryStream inner = new(content, writable: false);
+
+	public override bool CanRead => true;
+
+	public override bool CanSeek => false;
+
+	public override bool CanWrite => false;
+
+	public override long Length => throw new NotSupportedException();
+
+	public override long Position
+	{
+		get => throw new NotSupportedException();
+		set => throw new NotSupportedException();
+	}
+
+	public override void Flush()
+	{
+	}
+
+	public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+	public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+	public override void SetLength(long value) => throw new NotSupportedException();
+
+	public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+	protected override void Dispose(bool disposing)
+	{
+		if (disposing)
+		{
+			inner.Dispose();
+		}
+
+		base.Dispose(disposing);
 	}
 }
 
@@ -722,46 +936,4 @@ sealed class WinMediaFakeApplication : Application
 
 	protected override Window CreateWindow(IActivationState? activationState) =>
 		createWindow?.Invoke() ?? throw new InvalidOperationException("This fake application was created without a window factory.");
-}
-
-public sealed class WinMediaLoggerFactory : ILoggerFactory
-{
-	readonly Lock gate = new();
-	readonly List<(LogLevel Level, string Message, Exception? Exception)> entries = [];
-
-	public IReadOnlyList<(LogLevel Level, string Message, Exception? Exception)> Entries
-	{
-		get
-		{
-			lock (gate)
-			{
-				return [.. entries];
-			}
-		}
-	}
-
-	public void AddProvider(ILoggerProvider provider)
-	{
-	}
-
-	public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
-
-	public void Dispose()
-	{
-	}
-
-	sealed class CapturingLogger(WinMediaLoggerFactory owner) : ILogger
-	{
-		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-		public bool IsEnabled(LogLevel logLevel) => true;
-
-		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-		{
-			lock (owner.gate)
-			{
-				owner.entries.Add((logLevel, formatter(state, exception), exception));
-			}
-		}
-	}
 }

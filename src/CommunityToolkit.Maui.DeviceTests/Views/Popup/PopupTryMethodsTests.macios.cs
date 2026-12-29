@@ -6,6 +6,13 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class PopupTryMethodsTests
 {
+	public enum PopupStateWhenTheWindowIsDestroyed
+	{
+		ClosedWithTryClosePopupAsync,
+		PoppedWithPopModalAsync,
+		StillOpen
+	}
+
 	[Fact]
 	public Task TryShowPopupAsyncReturnsTheResultOfTryClosePopupAsync() =>
 		RunInShellAsync((shell, host) => PopupTryMethodsScenarios.TryShowPopupAsyncReturnsTheResultOfTryClosePopupAsync(shell, isPresented => AssertPopupIsPresentedAsync(host, isPresented)));
@@ -79,13 +86,6 @@ public partial class PopupTryMethodsTests
 	public Task TryShowPopupAsyncWithAResultThroughIPopupServiceOnAShellReturnsTheResultOfTryClosePopupAsync() =>
 		RunInShellAsync((shell, _) => PopupTryMethodsScenarios.TryShowPopupAsyncWithAResultThroughIPopupServiceOnAShellReturnsTheResultOfTryClosePopupAsync(shell, MauiContext.Services.GetRequiredService<IPopupService>()), PopupTryMethodsOnPageScenarios.RegisterPopup);
 
-	public enum PopupStateWhenTheWindowIsDestroyed
-	{
-		ClosedWithTryClosePopupAsync,
-		PoppedWithPopModalAsync,
-		StillOpen
-	}
-
 	// .NET MAUI disconnects the handlers of a popped modal page itself on iOS and Mac Catalyst, so only the StillOpen row proves the product disconnects the PopupPage and the Popup at Destroying.
 	// The window of the host is built on the MauiContext of the test, so Destroying does not dispose anything here: only the handlers of the PopupPage and the Popup show it.
 	[Theory]
@@ -152,13 +152,5 @@ public partial class PopupTryMethodsTests
 		return RunInMauiWindowAsync(pageOfFirstWindow, isPagePresentedModally: false, pageOfFirstWindow, _ =>
 			RunInMauiWindowAsync(pageOfSecondWindow, isPagePresentedModally: false, pageOfSecondWindow, _ =>
 				PopupTryMethodsOnPageScenarios.TryClosePopupAsyncClosesOnlyThePopupOfItsOwnWindow(pageOfFirstWindow, pageOfSecondWindow)));
-	}
-
-	Task RunInContentPageAsync(Func<ContentPage, Task> scenario, Action<MauiAppBuilder>? configureBuilder = null)
-	{
-		SetupBuilder(configureBuilder);
-		var page = new ContentPage();
-
-		return RunInMauiWindowAsync(page, isPagePresentedModally: false, page, _ => scenario(page));
 	}
 }

@@ -16,6 +16,36 @@ public abstract partial class StatusBarTestBase
 	// Red because the tests read the status bar's white or black content from the screen, and the background must be neither.
 	protected static ContentPage CreateStyleTestPage() => new() { Title = "Status bar style", BackgroundColor = Colors.Red };
 
+	// Default gives the view controller its own style back (IosStatusBarStyle.UIKitStyle), which on iOS 26 is not Default for a UINavigationController.
+	protected static async Task AssertStatusBarStyleAsync(HostedMauiWindow mauiWindow, UIStatusBarStyle expected)
+	{
+		var provider = IosStatusBarStyle.StyleProvider(mauiWindow.PlatformWindow);
+		var expectedStyle = expected is UIStatusBarStyle.Default ? IosStatusBarStyle.UIKitStyle(provider) : expected;
+		var preferred = provider.PreferredStatusBarStyle();
+		Assert.True(preferred == expectedStyle, $"{provider.GetType().Name}, which UIKit asks for the status bar style of the window, returned {IosStatusBarStyle.Name(preferred)} instead of {IosStatusBarStyle.Name(expectedStyle)}{(expected is UIStatusBarStyle.Default ? ", the style of UIKit's own implementation" : string.Empty)}.");
+
+		var statusBarManager = mauiWindow.Scene.StatusBarManager ?? throw new InvalidOperationException("The scene has no status bar.");
+		var sceneStyle = IosStatusBarStyle.SceneStyle(expectedStyle, provider.TraitCollection);
+		var isApplied = await AssertHelpers.Wait(() => statusBarManager.StatusBarStyle == sceneStyle, timeout: 3000, interval: 20);
+		Assert.True(isApplied, $"UIKit shows {IosStatusBarStyle.Name(statusBarManager.StatusBarStyle)} in the status bar of the scene instead of {IosStatusBarStyle.Name(sceneStyle)}.");
+
+		// Default is not read from the screen: UIKit chooses its color itself (on iOS 27 the content kept its previous color over the same page).
+		if (expected is UIStatusBarStyle.LightContent or UIStatusBarStyle.DarkContent)
+		{
+			var isLight = expected is UIStatusBarStyle.LightContent;
+			var content = default(StatusBarContent);
+			var isShown = await AssertHelpers.Wait(() =>
+			{
+				content = IosStatusBarStyle.CaptureContent(mauiWindow.Scene);
+				return isLight ? content.IsLight : content.IsDark;
+			}, timeout: 3000, interval: 50);
+			Assert.True(isShown, $"The status bar on the screen does not show the {(isLight ? "white" : "black")} content of {IosStatusBarStyle.Name(expected)}: it has {content}.");
+		}
+	}
+
+	protected Task RunInMauiWindowAsync(StatusBarWindowPage kind, ContentPage page, Func<HostedMauiWindow, Task> action) =>
+		RunInMauiWindowAsync(CreateRootPage(kind, page), kind is StatusBarWindowPage.ModalPage, page, action);
+
 	// The runner's Info.plist has no UIViewControllerBasedStatusBarAppearance key, and UIKit reads the real one at launch, so only the value that
 	// the toolkit reads is replaced.
 	private protected static CapturingTraceListener CaptureTraceWithViewControllerBasedStatusBarAppearance(bool? value, Action action)
@@ -54,36 +84,6 @@ public abstract partial class StatusBarTestBase
 		finally
 		{
 			StatusBar.TrySetApplicationStatusBarStyle = trySetApplicationStatusBarStyle;
-		}
-	}
-
-	protected Task RunInMauiWindowAsync(StatusBarWindowPage kind, ContentPage page, Func<HostedMauiWindow, Task> action) =>
-		RunInMauiWindowAsync(CreateRootPage(kind, page), kind is StatusBarWindowPage.ModalPage, page, action);
-
-	// Default gives the view controller its own style back (IosStatusBarStyle.UIKitStyle), which on iOS 26 is not Default for a UINavigationController.
-	protected static async Task AssertStatusBarStyleAsync(HostedMauiWindow mauiWindow, UIStatusBarStyle expected)
-	{
-		var provider = IosStatusBarStyle.StyleProvider(mauiWindow.PlatformWindow);
-		var expectedStyle = expected is UIStatusBarStyle.Default ? IosStatusBarStyle.UIKitStyle(provider) : expected;
-		var preferred = provider.PreferredStatusBarStyle();
-		Assert.True(preferred == expectedStyle, $"{provider.GetType().Name}, which UIKit asks for the status bar style of the window, returned {IosStatusBarStyle.Name(preferred)} instead of {IosStatusBarStyle.Name(expectedStyle)}{(expected is UIStatusBarStyle.Default ? ", the style of UIKit's own implementation" : string.Empty)}.");
-
-		var statusBarManager = mauiWindow.Scene.StatusBarManager ?? throw new InvalidOperationException("The scene has no status bar.");
-		var sceneStyle = IosStatusBarStyle.SceneStyle(expectedStyle, provider.TraitCollection);
-		var isApplied = await AssertHelpers.Wait(() => statusBarManager.StatusBarStyle == sceneStyle, timeout: 3000, interval: 20);
-		Assert.True(isApplied, $"UIKit shows {IosStatusBarStyle.Name(statusBarManager.StatusBarStyle)} in the status bar of the scene instead of {IosStatusBarStyle.Name(sceneStyle)}.");
-
-		// Default is not read from the screen: UIKit chooses its color itself (on iOS 27 the content kept its previous color over the same page).
-		if (expected is UIStatusBarStyle.LightContent or UIStatusBarStyle.DarkContent)
-		{
-			var isLight = expected is UIStatusBarStyle.LightContent;
-			var content = default(StatusBarContent);
-			var isShown = await AssertHelpers.Wait(() =>
-			{
-				content = IosStatusBarStyle.CaptureContent(mauiWindow.Scene);
-				return isLight ? content.IsLight : content.IsDark;
-			}, timeout: 3000, interval: 50);
-			Assert.True(isShown, $"The status bar on the screen does not show the {(isLight ? "white" : "black")} content of {IosStatusBarStyle.Name(expected)}: it has {content}.");
 		}
 	}
 

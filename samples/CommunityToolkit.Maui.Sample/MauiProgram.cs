@@ -246,6 +246,10 @@ public static class MauiProgram
 		services.AddTransientWithShellRoute<NavigationBarPage, NavigationBarAndroidViewModel>();
 
 		// Add Views Pages + ViewModels
+		services.AddTransientWithShellRoute<PlatformSpecificBarcodeScanningPage, PlatformSpecificBarcodeScanningViewModel>();
+		services.AddTransientWithShellRoute<SharedBarcodeScanningPage, SharedBarcodeScanningViewModel>();
+		services.AddTransientWithShellRoute<LivePreviewEffectPage, LivePreviewEffectViewModel>();
+		services.AddTransientWithShellRoute<CameraViewsPage, CameraViewsViewModel>();
 		services.AddTransientWithShellRoute<CameraViewPage, CameraViewViewModel>();
 		services.AddTransientWithShellRoute<DrawingViewPage, DrawingViewViewModel>();
 		services.AddTransientWithShellRoute<ColorPickerPage, ColorPickerViewModel>();
@@ -257,9 +261,11 @@ public static class MauiProgram
 		services.AddTransientWithShellRoute<MediaElementCarouselViewPage, MediaElementCarouselViewViewModel>();
 		services.AddTransientWithShellRoute<MediaElementCollectionViewPage, MediaElementCollectionViewViewModel>();
 		services.AddTransientWithShellRoute<MediaElementMultipleWindowsPage, MediaElementMultipleWindowsViewModel>();
+		services.AddTransientWithShellRoute<PopoverPage, PopoverViewModel>();
 		services.AddTransientWithShellRoute<PopupsPage, PopupsViewModel>();
 		services.AddTransientWithShellRoute<PopupLayoutAlignmentPage, PopupLayoutAlignmentViewModel>();
 		services.AddTransientWithShellRoute<PopupPositionPage, PopupPositionViewModel>();
+		services.AddTransientWithShellRoute<RangeSliderPage, RangeSliderViewModel>();
 		services.AddTransientWithShellRoute<RatingViewsPage, RatingViewsViewModel>();
 		services.AddTransientWithShellRoute<RatingViewCsharpPage, RatingViewCsharpViewModel>();
 		services.AddTransientWithShellRoute<RatingViewShowcasePage, RatingViewShowcaseViewModel>();
@@ -295,6 +301,8 @@ public static class MauiProgram
 		services.AddTransientPopup<XamlBindingPopup, XamlBindingPopupViewModel>();
 		services.AddTransientPopup<SoftInputKeyboardPopup>();
 		services.AddTransientPopup<AppThemePopup>();
+		services.AddTransientPopup<BarcodeResultPopup, BarcodeResultPopupViewModel>();
+
 	}
 
 	static void RegisterEssentials(in IServiceCollection services)

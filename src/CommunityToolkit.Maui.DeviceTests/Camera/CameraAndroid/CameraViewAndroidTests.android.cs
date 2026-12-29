@@ -10,23 +10,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public class CameraViewAndroidTests : CameraAndroidTestBase
 {
-	static async Task<byte[]> CaptureJpegAsync(CameraView view)
-	{
-		using var cancellation = new CancellationTokenSource(CameraTimeout);
-		var stream = await view.CaptureImage(cancellation.Token);
-		var jpeg = await ReadAllBytesAsync(stream);
-		Assert.True(IsJpeg(jpeg), "The captured stream is not a JPEG.");
-		return jpeg;
-	}
-
-	static Task WaitUntilAsync(Func<bool> condition, string message) => AssertionExtensions.AssertEventually(condition, 30000, 50, message);
-
-	static object CreateImageCallbackOf(CameraView view)
-	{
-		var type = typeof(CameraManager).GetNestedType("ImageCallBack", System.Reflection.BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ImageCallBack");
-		return Activator.CreateInstance(type, view)!;
-	}
-
 	[Fact]
 	public async Task SetExtensionModeBindsTheUseCasesOfAHostedViewAgain()
 	{
@@ -115,11 +98,6 @@ public class CameraViewAndroidTests : CameraAndroidTestBase
 			await WaitForNativeTorchAsync(camera.DeviceId, host.View.IsTorchOn,
 				message: $"After SetExtensionMode the native torch of camera {camera.DeviceId} does not match CameraView.IsTorchOn ({host.View.IsTorchOn}).");
 		}, new CameraView { SelectedCamera = camera });
-	}
-
-	sealed class ViewThatDisposesWithoutDisposing : CameraView
-	{
-		public void DisposeWithoutDisposing() => Dispose(false);
 	}
 
 	[Fact]
@@ -548,8 +526,10 @@ public class CameraViewAndroidTests : CameraAndroidTestBase
 
 			host.View.StopVideoRecordingCommand.Execute(CancellationToken.None);
 
-			// The command copies the recording into the stream and then rewinds it.
-			await WaitUntilAsync(() => stream.Length > 0 && stream.Position == 0, "The stop command never delivered the video.");
+			// The command returns no task to await, and the stream can't tell when the video is complete: MemoryStream sets its length before
+			// it copies the bytes, and its position is 0 before the rewind too. The manager clears its recording state after the rewind.
+			await WaitUntilAsync(() => host.Native<VideoRecordingState>("videoRecordingState") is null, "The stop command never ended the recording.");
+			Assert.Equal(0, stream.Position);
 			AssertIsAPlayableVideo(stream.ToArray());
 		}, includeRecordAudio: true);
 	}
@@ -929,5 +909,27 @@ public class CameraViewAndroidTests : CameraAndroidTestBase
 			await WaitForNativeTorchAsync(camera.DeviceId, host.View.IsTorchOn,
 				message: $"After the recording the native torch of camera {camera.DeviceId} does not match CameraView.IsTorchOn ({host.View.IsTorchOn}).");
 		}, new CameraView { SelectedCamera = camera }, includeRecordAudio: true);
+	}
+
+	static async Task<byte[]> CaptureJpegAsync(CameraView view)
+	{
+		using var cancellation = new CancellationTokenSource(CameraTimeout);
+		var stream = await view.CaptureImage(cancellation.Token);
+		var jpeg = await ReadAllBytesAsync(stream);
+		Assert.True(IsJpeg(jpeg), "The captured stream is not a JPEG.");
+		return jpeg;
+	}
+
+	static Task WaitUntilAsync(Func<bool> condition, string message) => AssertionExtensions.AssertEventually(condition, 30000, 50, message);
+
+	static object CreateImageCallbackOf(CameraView view)
+	{
+		var type = typeof(CameraManager).GetNestedType("ImageCallBack", System.Reflection.BindingFlags.NonPublic) ?? throw new MissingMemberException("CameraManager.ImageCallBack");
+		return Activator.CreateInstance(type, view)!;
+	}
+
+	sealed class ViewThatDisposesWithoutDisposing : CameraView
+	{
+		public void DisposeWithoutDisposing() => Dispose(false);
 	}
 }

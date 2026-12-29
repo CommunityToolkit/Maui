@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that will rotate the supplied view by the specified <see cref="Rotation"/> and then return it to its original rotation.
 /// </summary>
 /// <remarks>
-/// The view turns by <see cref="Rotation"/> degrees (clockwise for a positive value) from its original rotation over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to it at once.
+/// The view turns by <see cref="Rotation"/> degrees (clockwise for a positive value) from its original rotation over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 400 milliseconds), and then returns to it at once.
 /// The default, 360 degrees, is one full turn, so the return is invisible.
 /// Starting it again while it runs finishes the same turn, so repeated starts never leave the view turned.
 /// Starting it stops a running <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> or <see cref="WobbleAnimation"/>, which returns the view to its original values first.
@@ -31,7 +31,7 @@ public partial class RotateAnimation : BaseAnimation
 	/// <summary>
 	/// Initializes a new instance of <see cref="RotateAnimation"/>.
 	/// </summary>
-	/// <param name="defaultLength">The default length of the animation.</param>
+	/// <param name="defaultLength">The default <see cref="BaseAnimation{TAnimatable}.Length"/>, in milliseconds.</param>
 	protected RotateAnimation(uint defaultLength) : base(defaultLength)
 	{
 	}
@@ -41,13 +41,15 @@ public partial class RotateAnimation : BaseAnimation
 	/// </summary>
 	/// <remarks>
 	/// <see cref="RotateAnimation"/> turns the view by this angle from its original rotation; <see cref="FlipHorizontalAnimation"/> and <see cref="FlipVerticalAnimation"/> turn the view to this angle about the y- or x-axis.
+	/// The default is 360 for <see cref="RotateAnimation"/> (a full turn) and 90 for the two flip animations.
+	/// A negative angle turns <see cref="RotateAnimation"/> counterclockwise.
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite), DefaultValueCreatorMethodName = nameof(CreateRotationDefaultValue))]
 	public partial double Rotation { get; set; }
 
 	/// <summary>
-	/// Gets the default rotation used by the animation.
+	/// Gets the default <see cref="Rotation"/>, in degrees.
 	/// </summary>
 	protected virtual double DefaultRotation => RotateAnimationDefaults.Rotation;
 

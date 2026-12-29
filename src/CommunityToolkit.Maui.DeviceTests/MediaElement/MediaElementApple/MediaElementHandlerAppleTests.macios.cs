@@ -17,6 +17,12 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 {
+	static readonly System.Reflection.PropertyInfo mediaElementHandlerManager =
+		typeof(MediaElementHandler).GetProperty("MediaManager", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+	static readonly System.Reflection.PropertyInfo mediaManagerPlayerViewController =
+		typeof(MediaManager).GetProperty("PlayerViewController", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
 	[Fact]
 	public async Task HandlerCreatesAMauiMediaElementWithAMediaManager()
 	{
@@ -178,6 +184,31 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// A handler that is disconnected while its player is shown full screen reports nothing more: without the reset the MediaElement would
+	// stay in FullScreen, and the first full screen of its next handler would raise no FullScreenStateChanged.
+	[Fact]
+	public async Task DisconnectHandlerSetsTheFullScreenStateOfTheMediaElementBackToDefault()
+	{
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+			List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+			((IMediaElement)mediaElement).ReportFullScreenState(MediaElementScreenState.FullScreen);
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+			handler.Disconnect();
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			var change = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.FullScreen, change.PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, change.NewState);
+		});
+	}
+
 	[Fact]
 	public async Task DisconnectHandlerRemovesThePlayerViewControllerFromItsParentViewController()
 	{
@@ -231,7 +262,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 				await WaitUntilAsync(() => secondPlayer.CurrentTime.Seconds > 0.3, "The playhead of the new player did not advance.");
 				Assert.True(secondPlayer.Rate > 0);
-				await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "Position did not follow the new player: the status timer did not start again.");
+				await WaitUntilAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "Position did not follow the new player: its position observer was not added.");
 			});
 		}
 		finally
@@ -347,6 +378,29 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 	}
 
 	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ChangingShouldAllowPictureInPictureReachesThePlayerViewController(bool shouldAllowPictureInPicture)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.ShouldAllowPictureInPicture = !shouldAllowPictureInPicture;
+
+		await HostAsync(mediaElement, handler =>
+		{
+			var controller = handler.Manager?.NativePlayerViewController ?? throw new InvalidOperationException("The handler has no AVPlayerViewController.");
+
+			// Act
+			mediaElement.ShouldAllowPictureInPicture = shouldAllowPictureInPicture;
+
+			// Assert
+			Assert.Equal(shouldAllowPictureInPicture, controller.AllowsPictureInPicturePlayback);
+			return Task.CompletedTask;
+		});
+	}
+
+	[Theory]
 	[InlineData(nameof(MediaElementHandler.MapAspect))]
 	[InlineData(nameof(MediaElementHandler.MapShouldShowPlaybackControls))]
 	[InlineData(nameof(MediaElementHandler.MapSource))]
@@ -354,12 +408,14 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 	[InlineData(nameof(MediaElementHandler.MapVolume))]
 	[InlineData(nameof(MediaElementHandler.MapShouldKeepScreenOn))]
 	[InlineData(nameof(MediaElementHandler.MapShouldMute))]
+	[InlineData(nameof(MediaElementHandler.MapShouldAllowPictureInPicture))]
 	[InlineData(nameof(MediaElementHandler.MapStatusUpdated))]
 	[InlineData(nameof(MediaElementHandler.MapPlayRequested))]
 	[InlineData(nameof(MediaElementHandler.MapPauseRequested))]
 	[InlineData(nameof(MediaElementHandler.MapStopRequested))]
 	public async Task MappingWithoutAMediaManagerDoesNothing(string mapMethod)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 
@@ -369,6 +425,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 			handler.Disconnect();
 			Assert.Null(handler.ManagerOrNull);
 
+			// Act
 			var exception = Record.Exception(() =>
 			{
 				switch (mapMethod)
@@ -380,6 +437,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 					case nameof(MediaElementHandler.MapVolume): MediaElementHandler.MapVolume(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapShouldKeepScreenOn): MediaElementHandler.MapShouldKeepScreenOn(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapShouldMute): MediaElementHandler.MapShouldMute(handler, mediaElement); break;
+					case nameof(MediaElementHandler.MapShouldAllowPictureInPicture): MediaElementHandler.MapShouldAllowPictureInPicture(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapStatusUpdated): MediaElementHandler.MapStatusUpdated(handler, mediaElement, null); break;
 					case nameof(MediaElementHandler.MapPlayRequested): MediaElementHandler.MapPlayRequested(handler, mediaElement, null); break;
 					case nameof(MediaElementHandler.MapPauseRequested): MediaElementHandler.MapPauseRequested(handler, mediaElement, null); break;
@@ -388,6 +446,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 				}
 			});
 
+			// Assert
 			Assert.Null(exception);
 			Assert.Null(handler.ManagerOrNull);
 		});
@@ -567,10 +626,6 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		}
 	}
 
-	// A separate method, so that no local of the test keeps the task alive.
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static WeakReference GetSeekRequestTask(MediaElement mediaElement) => new(((IAsynchronousMediaElementHandler)mediaElement).SeekCompletedTCS.Task);
-
 	[Fact]
 	public void PropertyMapperMapsTheMediaElementProperties()
 	{
@@ -622,12 +677,6 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 			});
 		}
 	}
-
-	static readonly System.Reflection.PropertyInfo mediaElementHandlerManager =
-		typeof(MediaElementHandler).GetProperty("MediaManager", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-
-	static readonly System.Reflection.PropertyInfo mediaManagerPlayerViewController =
-		typeof(MediaManager).GetProperty("PlayerViewController", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
 
 	[Fact]
 	public async Task AndroidOnlyOptionsDoNotChangeTheAppleHandler()
@@ -703,9 +752,13 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		await AssertionExtensions.WaitForGC(references);
 	}
 
+	// A separate method, so that no local of the test keeps the task alive.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static WeakReference GetSeekRequestTask(MediaElement mediaElement) => new(((IAsynchronousMediaElementHandler)mediaElement).SeekCompletedTCS.Task);
+
 	// Its own method, so that no local of the test keeps the popped page or its MediaElement alive while the garbage collector runs.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> PushPlayAndPopMediaPageAsync(NavigationPage navigation)
+	static async Task<WeakReference[]> PushPlayAndPopMediaPageAsync(NavigationPage navigation)
 	{
 		var mediaElement = CreateMediaElement();
 		var mediaPage = new ContentPage { Content = new VerticalStackLayout { mediaElement } };

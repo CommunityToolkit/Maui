@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Maui.Storage;
 using Foundation;
-using ObjCRuntime;
 using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -11,6 +10,10 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public partial class FileSaverTests
 {
 	static readonly byte[] sample = Enumerable.Range(0, 10_000).Select(i => (byte)(i % 251)).ToArray();
+
+	static readonly TimeSpan timeToFinishPresenting = TimeSpan.FromSeconds(3);
+
+	static string TemporaryRoot => NSFileManager.DefaultManager.GetTemporaryDirectory().Path!;
 
 	[Fact]
 	public async Task SaveAsyncPresentsTheDocumentPickerToExportATemporaryCopyOfTheFile()
@@ -557,34 +560,31 @@ public partial class FileSaverTests
 	}
 
 	[Fact]
-	public async Task ThePickerAndItsDelegateAreNotKeptAliveOnceTheSaveIsDone()
+	public async Task AClosedPickerIsKeptForAWhileAndThenReleasedWithItsDelegate()
 	{
+		// Arrange
 		var fileName = UniqueName("report", ".txt");
 		TrackTemporaryFolders(fileName);
 		var (operation, picker, pickerDelegate) = await StartSaveAsync(fileName, new MemoryStream([1]));
 		var references = new[] { new WeakReference(picker), new WeakReference(pickerDelegate) };
+
+		// Act
 		await FilesApplePicker.SimulateUserCancelsAsync(picker);
 		await operation.WaitAsync(operationTimeout);
 		await InvokeOnMainThreadAsync(FilesApplePicker.DismissAnyPickerAsync);
 		picker = null!;
 		pickerDelegate = null!;
 		operation = null!;
+		await Task.Delay(FilesApplePicker.TimeAPickerIsKept - TimeSpan.FromSeconds(5));
 
+		// Assert
+		Assert.True(FilesApplePicker.IsKept(references[0]), "The picker was released too early.");
+
+		// Act
 		await FilesApplePicker.WaitUntilReleasedAsync(references[0]);
+
+		// Assert
 		await VisualBehaviorHelpers.WaitForGCAsync(references);
-	}
-
-	[Fact]
-	public async Task ThePickerIsKeptUntilItHasBeenOffScreenForAWhile()
-	{
-		var fileName = UniqueName("report", ".txt");
-		TrackTemporaryFolders(fileName);
-		var (operation, picker, _) = await StartSaveAsync(fileName, new MemoryStream([1]));
-		await FilesApplePicker.SimulateUserCancelsAsync(picker);
-		await operation.WaitAsync(operationTimeout);
-
-		Assert.NotEqual(NativeHandle.Zero, picker.Handle);
-		await AssertionExtensions.AssertEventuallyAsync(() => Task.FromResult(picker.Handle == NativeHandle.Zero), timeout: 10000, message: "The picker was never released.");
 	}
 
 	// iOS 18 and earlier crash the app when the view service of a picker messages the picker after it was released
@@ -619,7 +619,7 @@ public partial class FileSaverTests
 			await FilesApplePicker.WaitUntilAnyViewControllerIsPresentedAsync();
 			if (i % 2 is 0)
 			{
-				await Task.Delay(viewServiceSettleTime);
+				await Task.Delay(timeToFinishPresenting);
 			}
 
 			var cancellationTimestamp = Stopwatch.GetTimestamp();
@@ -628,32 +628,15 @@ public partial class FileSaverTests
 			await FilesApplePicker.AssertNothingStaysPresentedAsync(FormattableString.Invariant($"The document picker is still on screen after the save was canceled. Iteration {i} of the canceled saves."), viewControllerPresentedBeforeTheStart, Stopwatch.GetElapsedTime(cancellationTimestamp));
 		}
 
-		// Lets the last pickers be released inside this test, where a crash is blamed on it: the library's settle time plus a 1 s margin
-		// (two 500 ms check intervals)
-		GC.Collect();
-		GC.WaitForPendingFinalizers();
-		await Task.Delay(viewServiceSettleTime + TimeSpan.FromSeconds(1));
+		await FilesApplePicker.WaitUntilEveryClosedPickerIsReleasedAsync();
 	}
-
-	static readonly TimeSpan viewServiceSettleTime = TimeSpan.FromSeconds(3);
-
-	Task PrepareHostAsync() => Task.CompletedTask;
 
 	static async Task AssertNoPickerWasStartedAsync() =>
 		Assert.False(await FilesApplePicker.IsPickerPresentedAsync(), "A document picker is on screen.");
 
-	static string TemporaryRoot => NSFileManager.DefaultManager.GetTemporaryDirectory().Path!;
-
 	static string UniqueName(string stem, string extension) => $"{stem}-{Guid.NewGuid():N}{extension}";
 
-	TemporaryFolders TrackTemporaryFolders(string fileName)
-	{
-		var folders = new TemporaryFolders(fileName);
-		AddCleanup(folders.DeleteCreated);
-		return folders;
-	}
-
-	async Task<(Task<FileSaverResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartSaveAsync(string fileName, Stream stream, IProgress<double>? progress = null, string? initialPath = null, CancellationToken token = default)
+	static async Task<(Task<FileSaverResult> Operation, UIDocumentPickerViewController Picker, object PickerDelegate)> StartSaveAsync(string fileName, Stream stream, IProgress<double>? progress = null, string? initialPath = null, CancellationToken token = default)
 	{
 		var operation = await StartOnMainThreadAsync(() => (initialPath, progress) switch
 		{
@@ -665,6 +648,15 @@ public partial class FileSaverTests
 
 		var picker = await FilesApplePicker.WaitForPickerAsync();
 		return (operation, picker, await FilesApplePicker.GetDelegateAsync(picker));
+	}
+
+	Task PrepareHostAsync() => Task.CompletedTask;
+
+	TemporaryFolders TrackTemporaryFolders(string fileName)
+	{
+		var folders = new TemporaryFolders(fileName);
+		AddCleanup(folders.DeleteCreated);
+		return folders;
 	}
 
 	async Task RemoveRootViewControllersAsync()

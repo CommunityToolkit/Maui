@@ -9,7 +9,7 @@ public partial class TouchBehaviorCollectionViewMultipleSelectionViewModel : Bas
 	public ObservableCollection<ContentCreator> ContentCreators { get; } = [.. ContentCreator.GetContentCreators()];
 
 	[RelayCommand]
-	void OnRowTapped(ContentCreator creatorTapped)
+	static void OnRowTapped(ContentCreator creatorTapped)
 	{
 		Trace.TraceInformation($"{creatorTapped.Name} Tapped");
 	}

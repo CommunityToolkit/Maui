@@ -10,7 +10,20 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class GestureManagerStateTests : TouchBehaviorTestBase
 {
+	const string appColorKey = "AppBackground";
+
+	const string mauiAppThemeResourceKey = "__MAUI_ApplicationTheme__";
+
 	static readonly BindingFlags anyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+
+	public enum AppColorSource
+	{
+		Binding,
+		DynamicResource,
+		AppThemeBinding,
+		LocalValue,
+		Style
+	}
 
 	[Fact]
 	public async Task BackgroundColorFollowsEachState()
@@ -951,6 +964,9 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 	// The long press was triggered by multiple short taps (https://github.com/CommunityToolkit/Maui/issues/1818).
 	// Catches: the release of a tap stopping its timer with an un-awaited CancelAsync() and disposing the token source at once, which drops
 	// the cancellation callbacks: the timer of each tap would fire during a later tap, while it is pressed, a few milliseconds into it.
+	// A second cause: the release cancels the timer, but the cancellation reaches the pending Task.Delay on a thread pool item that a busy device
+	// can run after the Delay's own timer, so the timer completes the Delay and a later tap that is pressed by then gets the long press
+	// (ReleasedPressWhoseCancellationIsLateRaisesNoLongPressDuringTheNextPress holds the cancellation back to prove it).
 	// A tap that a stall of the device (a GC pause, a busy emulator) holds past the LongPressDuration raises a genuine long press of its own,
 	// at least the LongPressDuration into the tap: the test only fails on a long press that comes earlier into the tap it is raised in.
 	[Fact]
@@ -993,6 +1009,69 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 			{
 				AotSafeAssert.All(millisecondsIntoThePress, milliseconds => Assert.True(milliseconds >= longPressDuration - 50,
 					$"A long press came {milliseconds} ms into a tap of 80 ms: the timer of an earlier tap raised it (long presses at {string.Join(", ", millisecondsIntoThePress)} ms)."));
+			}
+
+			Assert.Equal(longPressLog.Count, longPressCommand.ExecuteCount);
+		});
+	}
+
+	// The release cancels the long press timer, but the cancellation of the Task.Delay can run after the Delay's own timer fired. The test holds the
+	// Delay's cancellation back with a callback of its own (callbacks run newest first) for longer than the timer takes.
+	// Catches: a timer that completed after its press was released still raising a long press, during the next press.
+	[Fact]
+	public async Task ReleasedPressWhoseCancellationIsLateRaisesNoLongPressDuringTheNextPress()
+	{
+		SetupBuilder();
+
+		const int longPressDuration = 1000;
+		var longPressCommand = new CountingCommand();
+		var behavior = new TouchBehavior { LongPressCommand = longPressCommand, LongPressDuration = longPressDuration };
+		var longPressLog = new EventLog<LongPressCompletedEventArgs>();
+		behavior.LongPressCompleted += longPressLog.Handle;
+		var sinceTheSecondPress = new Stopwatch();
+		var millisecondsIntoTheSecondPress = new List<long>();
+		behavior.LongPressCompleted += (_, _) =>
+		{
+			lock (millisecondsIntoTheSecondPress)
+			{
+				millisecondsIntoTheSecondPress.Add(sinceTheSecondPress.IsRunning ? sinceTheSecondPress.ElapsedMilliseconds : -1);
+			}
+		};
+
+		await RunAttachedAsync(CreateHost(), behavior, async _ =>
+		{
+			SimulatePress(behavior);
+			var manager = GetGestureManager(behavior);
+			await WaitUntilAsync(() => GetLongPressTokenSource(manager) is not null, "The long press timer did not start.");
+			var releasedPressSource = GetLongPressTokenSource(manager);
+			Assert.NotNull(releasedPressSource);
+
+			using var cancellationMayFinish = new ManualResetEventSlim(false);
+			using var slowCallback = releasedPressSource.Token.Register(() => cancellationMayFinish.Wait(EventTimeout));
+
+			try
+			{
+				SimulateRelease(behavior);
+
+				// Scenario timing, not synchronization: the timer of the released press ends 500 ms into the next press.
+				await Task.Delay(500);
+				sinceTheSecondPress.Start();
+				SimulatePress(behavior);
+				await Task.Delay(750);
+				SimulateRelease(behavior);
+			}
+			finally
+			{
+				cancellationMayFinish.Set();
+			}
+
+			// Past the timer of the second press, to see every long press raised meanwhile.
+			await Task.Delay(500);
+
+			lock (millisecondsIntoTheSecondPress)
+			{
+				AotSafeAssert.All(millisecondsIntoTheSecondPress, milliseconds => Assert.True(milliseconds >= longPressDuration - 50,
+					$"A long press came {milliseconds} ms into the second press: the timer of the released first press raised it (long presses at {string.Join(", ", millisecondsIntoTheSecondPress)} ms)."));
 			}
 
 			Assert.Equal(longPressLog.Count, longPressCommand.ExecuteCount);
@@ -1925,41 +2004,6 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 		});
 	}
 
-	static Task<bool> RunAnimationTaskAsync(GestureManager manager, TouchBehavior behavior, TouchState touchState, double? durationMultiplier)
-	{
-		var runAnimationTask = typeof(GestureManager).GetMethod("RunAnimationTask", anyMember) ?? throw new MissingMethodException(nameof(GestureManager), "RunAnimationTask");
-		return (Task<bool>)runAnimationTask.Invoke(manager, [behavior, touchState, HoverState.Default, CancellationToken.None, durationMultiplier])!;
-	}
-
-	static async Task AssertAnimatesAsync(Func<double> read, double start, double target, string what)
-	{
-		// The effect starts moving a moment after the change (a pending animation of the previous state is aborted first).
-		await WaitUntilAsync(() => Math.Abs(read() - start) > 0.01, $"{what}: the value never left {start}.");
-
-		var first = read();
-		Assert.True(Math.Abs(first - target) > 0.03, $"{what}: the value jumped to {first} (target {target}) instead of animating.");
-
-		await AssertNativeValueAsync(read, target, $"{what} after the animation", 0.02, 6000);
-	}
-
-	static async Task AssertBackgroundAsync(IPlatformViewHandler handler, Color expected, string step, int timeoutMilliseconds = 3000)
-	{
-		Color? last = null;
-
-		try
-		{
-			await WaitUntilAsync(() =>
-			{
-				last = GetNativeBackgroundColor(handler);
-				return last is not null && IsClose(last, expected);
-			}, $"{step}: expected {expected} but the platform view paints {last?.ToString() ?? "nothing"}.", timeoutMilliseconds);
-		}
-		catch (XunitException ex)
-		{
-			throw new XunitException($"Background {step}: expected {expected.ToArgbHex()} but the platform view paints {last?.ToArgbHex() ?? "nothing"}. {ex.Message}");
-		}
-	}
-
 	// Catches: a state colour written to BackgroundColor: MAUI 10.0.120+ and 11.0.10+ drop a DynamicResource set on the element as soon as
 	// anything else sets the property (dotnet/maui#38063), so the element stopped following its resource after the first state colour.
 	[Theory]
@@ -2014,6 +2058,41 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 		});
 	}
 
+	static Task<bool> RunAnimationTaskAsync(GestureManager manager, TouchBehavior behavior, TouchState touchState, double? durationMultiplier)
+	{
+		var runAnimationTask = typeof(GestureManager).GetMethod("RunAnimationTask", anyMember) ?? throw new MissingMethodException(nameof(GestureManager), "RunAnimationTask");
+		return (Task<bool>)runAnimationTask.Invoke(manager, [behavior, touchState, HoverState.Default, CancellationToken.None, durationMultiplier])!;
+	}
+
+	static async Task AssertAnimatesAsync(Func<double> read, double start, double target, string what)
+	{
+		// The effect starts moving a moment after the change (a pending animation of the previous state is aborted first).
+		await WaitUntilAsync(() => Math.Abs(read() - start) > 0.01, $"{what}: the value never left {start}.");
+
+		var first = read();
+		Assert.True(Math.Abs(first - target) > 0.03, $"{what}: the value jumped to {first} (target {target}) instead of animating.");
+
+		await AssertNativeValueAsync(read, target, $"{what} after the animation", 0.02, 6000);
+	}
+
+	static async Task AssertBackgroundAsync(IPlatformViewHandler handler, Color expected, string step, int timeoutMilliseconds = 3000)
+	{
+		Color? last = null;
+
+		try
+		{
+			await WaitUntilAsync(() =>
+			{
+				last = GetNativeBackgroundColor(handler);
+				return last is not null && IsClose(last, expected);
+			}, $"{step}: expected {expected} but the platform view paints {last?.ToString() ?? "nothing"}.", timeoutMilliseconds);
+		}
+		catch (XunitException ex)
+		{
+			throw new XunitException($"Background {step}: expected {expected.ToArgbHex()} but the platform view paints {last?.ToArgbHex() ?? "nothing"}. {ex.Message}");
+		}
+	}
+
 	static Color? ShownBackgroundColor(VisualElement element) => ((IView)element).Background is SolidPaint solidPaint ? solidPaint.Color : null;
 
 	static bool IsClose(Color actual, Color expected) =>
@@ -2047,36 +2126,6 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 		await WaitUntilAsync(() => group.CurrentState?.Name == expectedState, $"{step}: expected the visual state {expectedState} but it is {group.CurrentState?.Name}.");
 		await AssertNativeValueAsync(() => GetNativeScale(handler), expectedScale, $"Scale {step}");
 	}
-
-	sealed class RecordingEasing
-	{
-		int calls;
-
-		public RecordingEasing() => Easing = new(value =>
-		{
-			Interlocked.Increment(ref calls);
-			return value;
-		});
-
-		public int Calls => Volatile.Read(ref calls);
-
-		public Easing Easing { get; }
-
-		public void Reset() => Interlocked.Exchange(ref calls, 0);
-	}
-
-	public enum AppColorSource
-	{
-		Binding,
-		DynamicResource,
-		AppThemeBinding,
-		LocalValue,
-		Style
-	}
-
-	const string appColorKey = "AppBackground";
-
-	const string mauiAppThemeResourceKey = "__MAUI_ApplicationTheme__";
 
 	// Unlike CreateHost, which always sets BackgroundColor (even to null), this leaves the background colour without a value of the element.
 	static Grid CreateUnpaintedHost() => new() { WidthRequest = HostSize, HeightRequest = HostSize };
@@ -2181,5 +2230,22 @@ public class GestureManagerStateTests : TouchBehaviorTestBase
 				PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Color)));
 			}
 		}
+	}
+
+	sealed class RecordingEasing
+	{
+		int calls;
+
+		public RecordingEasing() => Easing = new(value =>
+		{
+			Interlocked.Increment(ref calls);
+			return value;
+		});
+
+		public int Calls => Volatile.Read(ref calls);
+
+		public Easing Easing { get; }
+
+		public void Reset() => Interlocked.Exchange(ref calls, 0);
 	}
 }

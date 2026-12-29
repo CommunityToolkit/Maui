@@ -928,18 +928,6 @@ public partial class TouchBehaviorInputTests
 		}
 	}
 
-	static Button CreateButtonWithAGestureRecognizer(bool withShadow, bool pointerGestureRecognizer)
-	{
-		var button = new Button { Text = "touch", WidthRequest = HostSize, HeightRequest = HostSize };
-		if (withShadow)
-		{
-			button.Shadow = new Shadow { Brush = Colors.Black, Offset = new Point(2, 2), Radius = 4 };
-		}
-
-		button.GestureRecognizers.Add(pointerGestureRecognizer ? new PointerGestureRecognizer() : new TapGestureRecognizer());
-		return button;
-	}
-
 	// The behavior must not take a button's click listener slot in touch exploration mode (TalkBack): the button would lose its listener for
 	// good when touch exploration ends.
 	[Theory]
@@ -1285,23 +1273,6 @@ public partial class TouchBehaviorInputTests
 		});
 	}
 
-	// IsOpen = false only hides the dialog of MAUI's DatePicker and TimePicker (MAUI 10.0.90), and the TimePicker's handler then forgets it:
-	// the hidden window stays attached to the activity, which logs android.view.WindowLeaked when it is destroyed.
-	static void DismissPickerDialogs(IPlatformViewHandler handler)
-	{
-		var dialogs = handler switch
-		{
-			DialogRecordingDatePickerHandler datePickerHandler => datePickerHandler.Dialogs,
-			DialogRecordingTimePickerHandler timePickerHandler => timePickerHandler.Dialogs,
-			_ => []
-		};
-
-		foreach (var dialog in dialogs)
-		{
-			dialog.Dismiss();
-		}
-	}
-
 	// The tap goes to the platform view, which hands it to the field under the finger, as Android delivers a finger's tap.
 	[Theory]
 	[InlineData(nameof(Entry))]
@@ -1479,6 +1450,62 @@ public partial class TouchBehaviorInputTests
 		});
 	}
 
+	static Button CreateButtonWithAGestureRecognizer(bool withShadow, bool pointerGestureRecognizer)
+	{
+		var button = new Button { Text = "touch", WidthRequest = HostSize, HeightRequest = HostSize };
+		if (withShadow)
+		{
+			button.Shadow = new Shadow { Brush = Colors.Black, Offset = new Point(2, 2), Radius = 4 };
+		}
+
+		button.GestureRecognizers.Add(pointerGestureRecognizer ? new PointerGestureRecognizer() : new TapGestureRecognizer());
+		return button;
+	}
+
+	// IsOpen = false only hides the dialog of MAUI's DatePicker and TimePicker (MAUI 10.0.90), and the TimePicker's handler then forgets it:
+	// the hidden window stays attached to the activity, which logs android.view.WindowLeaked when it is destroyed.
+	static void DismissPickerDialogs(IPlatformViewHandler handler)
+	{
+		var dialogs = handler switch
+		{
+			DialogRecordingDatePickerHandler datePickerHandler => datePickerHandler.Dialogs,
+			DialogRecordingTimePickerHandler timePickerHandler => timePickerHandler.Dialogs,
+			_ => []
+		};
+
+		foreach (var dialog in dialogs)
+		{
+			dialog.Dismiss();
+		}
+	}
+
+	static VisualElement CreateMaterial3TextField(string controlType) => controlType switch
+	{
+		nameof(Entry) => new Entry { Text = "text", WidthRequest = 200, HeightRequest = 60 },
+		nameof(SearchBar) => new SearchBar { Text = "text", WidthRequest = 200, HeightRequest = 60 },
+		nameof(Picker) => new Picker { ItemsSource = new List<string> { "a", "b" }, WidthRequest = 200, HeightRequest = 60 },
+		nameof(DatePicker) => new DatePicker { WidthRequest = 200, HeightRequest = 60 },
+		nameof(TimePicker) => new TimePicker { WidthRequest = 200, HeightRequest = 60 },
+		_ => throw new ArgumentOutOfRangeException(nameof(controlType), controlType, null)
+	};
+
+	// Android delivers key events to the focused view only: a ViewGroup dispatches a key event to its own key listener only while it
+	// has focus.
+	static void FocusForKeyboardInput(AView view)
+	{
+		view.Focusable = true;
+		view.FocusableInTouchMode = true;
+		Assert.True(view.RequestFocus(), "The view must be able to take focus to receive key events.");
+	}
+
+	static object? InvokePrivate(TouchBehavior behavior, string methodName, params object?[] arguments)
+	{
+		var method = typeof(TouchBehavior).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new MissingMethodException(nameof(TouchBehavior), methodName);
+
+		return method.Invoke(behavior, arguments);
+	}
+
 	async Task TapAndAssertThatTheDropdownOpensAsync(IPlatformViewHandler handler, VisualElement field, MaterialAutoCompleteTextView dropdown, string step)
 	{
 		try
@@ -1517,16 +1544,6 @@ public partial class TouchBehaviorInputTests
 			handlers.AddHandler<TimePicker, TimePickerHandler2>();
 		}));
 
-	static VisualElement CreateMaterial3TextField(string controlType) => controlType switch
-	{
-		nameof(Entry) => new Entry { Text = "text", WidthRequest = 200, HeightRequest = 60 },
-		nameof(SearchBar) => new SearchBar { Text = "text", WidthRequest = 200, HeightRequest = 60 },
-		nameof(Picker) => new Picker { ItemsSource = new List<string> { "a", "b" }, WidthRequest = 200, HeightRequest = 60 },
-		nameof(DatePicker) => new DatePicker { WidthRequest = 200, HeightRequest = 60 },
-		nameof(TimePicker) => new TimePicker { WidthRequest = 200, HeightRequest = 60 },
-		_ => throw new ArgumentOutOfRangeException(nameof(controlType), controlType, null)
-	};
-
 	async Task TapAndCloseThePickerAsync(IPlatformViewHandler handler, VisualElement picker, string step)
 	{
 		Func<bool> isOpen = picker is DatePicker datePicker ? () => datePicker.IsOpen : () => ((TimePicker)picker).IsOpen;
@@ -1552,23 +1569,6 @@ public partial class TouchBehaviorInputTests
 		}
 
 		await WaitUntilAsync(() => !isOpen(), $"The {picker.GetType().Name} did not close {step}.");
-	}
-
-	// Android delivers key events to the focused view only: a ViewGroup dispatches a key event to its own key listener only while it
-	// has focus.
-	static void FocusForKeyboardInput(AView view)
-	{
-		view.Focusable = true;
-		view.FocusableInTouchMode = true;
-		Assert.True(view.RequestFocus(), "The view must be able to take focus to receive key events.");
-	}
-
-	static object? InvokePrivate(TouchBehavior behavior, string methodName, params object?[] arguments)
-	{
-		var method = typeof(TouchBehavior).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
-			?? throw new MissingMethodException(nameof(TouchBehavior), methodName);
-
-		return method.Invoke(behavior, arguments);
 	}
 
 	sealed class DialogRecordingDatePickerHandler : DatePickerHandler

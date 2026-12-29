@@ -9,6 +9,7 @@ using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.UI;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
@@ -32,7 +33,18 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 	// How long a test watches the system bars to show that something did NOT change them; a change that does happen is seen well within it.
 	const int systemBarsWatchTimeout = 2000;
 
+	// Guards against a hang. Android 11 can freeze the UI thread for 4 s, twice in a row, while it waits for a graphics buffer, and an activity
+	// is destroyed on that thread. Android itself waits up to 10 s for an activity to become idle before it destroys a finished one.
+	const int activityDestroyTimeout = 30000;
+
 	static readonly FieldInfo fullScreenWindowRemovalWatcherField = typeof(MauiMediaElement).GetField("fullScreenWindowRemovalWatcher", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+	public enum FullscreenExit
+	{
+		Button,
+		Detaching,
+		Disposing
+	}
 
 	[Fact]
 	public async Task ConstructorsWithAContextCreateAnEmptyView()
@@ -367,6 +379,59 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 
 			button.PerformClick();
 
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
+	[Fact]
+	public async Task SystemBarsShownAgainAfterPictureInPictureHideWhenTheWindowGetsTheFocus()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var window = GetActivityWindow();
+			var button = GetFullscreenButton(mediaElement);
+			await ShowSystemBarsAsync(window);
+			button.PerformClick();
+			await WaitUntilSystemBarsSettleAsync(window, visible: false);
+
+			using var dialog = new Dialog(window.Context!);
+			dialog.Show();
+			try
+			{
+				await WaitUntilAsync(() => !platformView.HasWindowFocus, "The dialog never took the window focus.");
+
+				// Act
+				platformView.OnPictureInPictureStarted();
+				platformView.OnPictureInPictureEnded(wasClosed: false);
+
+				// What Android 8.1 does after an early return: it shows the bars again while the window has no focus yet
+				if (OperatingSystem.IsAndroidVersionAtLeast(30))
+				{
+					WindowCompat.GetInsetsController(window, window.DecorView)!.Show(WindowInsetsCompat.Type.SystemBars());
+				}
+				else
+				{
+					window.DecorView.SystemUiFlags = SystemUiFlags.Visible;
+				}
+			}
+			finally
+			{
+				dialog.Dismiss();
+			}
+
+			// Assert
+			await WaitUntilAsync(() => platformView.HasWindowFocus, "The window never got the focus back.");
+			await WaitUntilSystemBarsSettleAsync(window, visible: false);
+
+			// Act
+			button.PerformClick();
+
+			// Assert
 			await WaitUntilSystemBarsAsync(window, visible: true);
 		});
 	}
@@ -1111,13 +1176,6 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
-	public enum FullscreenExit
-	{
-		Button,
-		Detaching,
-		Disposing
-	}
-
 	// Leaving full screen stops the window listener of the view, which the window must then no longer reference. A stopped listener does
 	// nothing, so only its collection shows that it was taken out of the window. The window stays alive here (its activity does not finish), as
 	// the window of a page that removes the view does. Full screen is entered before the window attaches (the decor view's floating observer
@@ -1231,7 +1289,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 				Assert.Equal(runnerActivity, MauiProgramDefaults.DefaultContext);
 
 				hostActivity.Recreate();
-				await hostActivity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+				await hostActivity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(activityDestroyTimeout));
 				await WaitUntilAsync(() => MauiPlatform.CurrentActivity == runnerActivity, "The recreated activity never finished.");
 
 				Assert.Equal(runnerActivity, MauiProgramDefaults.DefaultContext);
@@ -1472,6 +1530,77 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	[Fact]
+	public async Task FullscreenButtonChangesTheFullScreenStateOfTheMediaElementAndRaisesFullScreenStateChanged()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+		List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+		List<bool> wereChangesOnTheMainThread = [];
+		mediaElement.FullScreenStateChanged += (_, e) =>
+		{
+			fullScreenStateChanges.Add(e);
+			wereChangesOnTheMainThread.Add(Microsoft.Maui.ApplicationModel.MainThread.IsMainThread);
+		};
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var window = GetActivityWindow();
+			var button = GetFullscreenButton(mediaElement);
+			await ShowSystemBarsAsync(window);
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+
+			button.PerformClick();
+
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			var entered = Assert.Single(fullScreenStateChanges);
+			Assert.Equal(MediaElementScreenState.Default, entered.PreviousState);
+			Assert.Equal(MediaElementScreenState.FullScreen, entered.NewState);
+			await WaitUntilSystemBarsAsync(window, visible: false);
+
+			button.PerformClick();
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.FullScreen, fullScreenStateChanges[1].PreviousState);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
+			Assert.Equal(2, wereChangesOnTheMainThread.Count);
+			Assert.True(wereChangesOnTheMainThread[0]);
+			Assert.True(wereChangesOnTheMainThread[1]);
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+	}
+
+	// The view leaves full screen without its button when it is detached, which the MediaElement must also be told
+	[Fact]
+	public async Task DetachingTheViewWhileInFullscreenSetsTheFullScreenStateOfTheMediaElementToDefault()
+	{
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.ShouldShowPlaybackControls = true);
+		List<FullScreenStateChangedEventArgs> fullScreenStateChanges = [];
+		mediaElement.FullScreenStateChanged += (_, e) => fullScreenStateChanges.Add(e);
+
+		await HostAsync(mediaElement, async _ =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var window = GetActivityWindow();
+			await ShowSystemBarsAsync(window);
+			GetFullscreenButton(mediaElement).PerformClick();
+			Assert.Equal(MediaElementScreenState.FullScreen, mediaElement.FullScreenState);
+			await WaitUntilSystemBarsAsync(window, visible: false);
+
+			((ViewGroup)platformView.Parent!).RemoveView(platformView);
+
+			Assert.Equal(MediaElementScreenState.Default, mediaElement.FullScreenState);
+			Assert.Equal(2, fullScreenStateChanges.Count);
+			Assert.Equal(MediaElementScreenState.Default, fullScreenStateChanges[1].NewState);
+			await WaitUntilSystemBarsAsync(window, visible: true);
+		});
+
+		// The disconnect that HostAsync ends with must not report the same leave a second time
+		Assert.Equal(2, fullScreenStateChanges.Count);
+	}
+
 	// Full screen on Android 11 and later goes through the window insets controller; before that it sets (and later restores) the
 	// decor view's system UI flags.
 	static void AssertFullscreenSystemUi(AWindow window, SystemUiFlags flagsBefore)
@@ -1487,37 +1616,11 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		}
 	}
 
-	// A view that was in a window is collected later than one that never was. On the API 36 emulator the view and its player view were collected
-	// about 1.9 s after their removal, whether or not they had been in full screen, and the shared collection loop gives up before that. The
-	// window listener was collected after about 150 ms. A listener the window still referenced would keep the view alive as long as the window.
-	static async Task AssertCollectedWithinAsync(TimeSpan timeout, params (string Name, WeakReference Reference)[] references)
-	{
-		var stopwatch = Stopwatch.StartNew();
-		while (stopwatch.Elapsed < timeout && references.Any(reference => reference.Reference.IsAlive))
-		{
-			await AssertionExtensions.Collect();
-			await Task.Delay(100);
-		}
-
-		await AssertCollectedAsync(references);
-	}
-
 	static AWindow GetActivityWindow() =>
 		MauiPlatform.CurrentActivity?.Window ?? throw new InvalidOperationException("The runner has no activity window.");
 
 	static Activity GetRunnerActivity() =>
 		MauiPlatform.CurrentActivity ?? throw new InvalidOperationException("The runner has no activity.");
-
-	// MauiMediaElement.Dispose releases the player and disposes the PlayerView.
-	static MauiMediaElement CreateMauiMediaElementWithAPlayer(Activity activity, out PlayerView playerView)
-	{
-		playerView = new PlayerView(activity)
-		{
-			Player = new ExoPlayerBuilder(activity).Build()
-		};
-
-		return new MauiMediaElement(activity, playerView);
-	}
 
 	static async Task ShowInActivityAsync(Activity activity, MauiMediaElement platformView)
 	{
@@ -1533,7 +1636,7 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			activity.Finish();
 		}
 
-		await activity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(waitTimeout));
+		await activity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(activityDestroyTimeout));
 	}
 
 	static AView GetFullscreenButton(MediaElement mediaElement) => GetFullscreenButton(GetPlayerView(mediaElement));

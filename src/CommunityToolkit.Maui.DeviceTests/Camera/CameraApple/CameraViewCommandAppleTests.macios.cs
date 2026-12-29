@@ -116,7 +116,7 @@ public class CameraViewCommandAppleTests : CameraHandlerTestBase
 			var throwingFailureSubscriber = new AppleThrowingMediaCaptureFailedSubscriber(view);
 			access.PhotoOutput = new FakePhotoOutput
 			{
-				OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, new FakeCapturePhoto(() => NSData.FromArray([1, 2, 3])), null!)
+				OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, new FakeCapturePhoto(() => NSData.FromArray([1, 2, 3])))
 			};
 
 			using (context.Install())
@@ -145,7 +145,7 @@ public class CameraViewCommandAppleTests : CameraHandlerTestBase
 			var throwingSubscriber = new AppleThrowingMediaCapturedSubscriber(view);
 			access.PhotoOutput = new FakePhotoOutput
 			{
-				OnCapture = (fakeOutput, completion) => completion.DidFinishProcessingPhoto(fakeOutput, new FakeCapturePhoto(() => NSData.FromArray([1, 2, 3])), null!)
+				OnCapture = (fakeOutput, completion) => fakeOutput.DeliverPhoto(completion, new FakeCapturePhoto(() => NSData.FromArray([1, 2, 3])))
 			};
 
 			using (context.Install())
@@ -186,7 +186,7 @@ public class CameraViewCommandAppleTests : CameraHandlerTestBase
 			Assert.Empty(context.Drain());
 			Assert.Equal(["Camera permission is not granted. Please enable it in the app settings."], recorder.Failures);
 
-			completion.DidFinishProcessingPhoto(output, new FakeCapturePhoto(() => NSData.FromArray([1, 2, 3])), null);
+			output.DeliverPhoto(completion, new FakeCapturePhoto(() => NSData.FromArray([1, 2, 3])));
 			var photo = await capture.WaitAsync(TimeSpan.FromSeconds(5));
 
 			Assert.Equal(3, photo.Length);
@@ -211,7 +211,7 @@ public class CameraViewCommandAppleTests : CameraHandlerTestBase
 			using var movies = new AppleMovieRecordingStub { MovieBytes = null };
 			using var destination = new MemoryStream();
 			await view.StartVideoRecording(destination, CancellationToken.None);
-			movies.Finish(Assert.Single(movies.Recordings), CreateDiskFullError());
+			AppleMovieRecordingStub.Finish(Assert.Single(movies.Recordings), CreateDiskFullError());
 
 			using (context.Install())
 			{

@@ -16,6 +16,22 @@ public class AttachedAccessorDocumentationTests
 		public partial class Host { }
 		""";
 
+	public static TheoryData<string, string> ProseLinesThatLookLikeCode { get; } = new()
+	{
+		{ "BindablePropertyXmlDocumentation", "[0, 1]." },
+		{ "BindablePropertyXmlDocumentation", "[0, 1)." },
+		{ "GetterMethodXmlDocumentation", "#1 is the highest rank." },
+		{ "GetterMethodXmlDocumentation", "#512BD4 is the default." },
+		{ "SetterMethodXmlDocumentation", "[0, 1]." },
+	};
+
+	public static TheoryData<string, string, string> DirectiveDocumentation { get; } = new()
+	{
+		{ "BindablePropertyXmlDocumentation", "#if DEBUG\n/// <remarks>Debug only.</remarks>\n#endif", "#if DEBUG" },
+		{ "GetterMethodXmlDocumentation", "# if DEBUG\n/// <remarks>Debug only.</remarks>\n# endif", "#if DEBUG" },
+		{ "SetterMethodXmlDocumentation", "#pragma warning disable CS0618\n[System.Obsolete(\"x\")]\n#pragma warning restore CS0618", "#pragma warning disable CS0618" },
+	};
+
 	[Theory]
 	[InlineData("", "Rank")]
 	[InlineData("tr-TR", "Rank")]
@@ -37,15 +53,6 @@ public class AttachedAccessorDocumentationTests
 		Assert.Empty(setterDocumentation.Descendants("returns"));
 	}
 
-	public static TheoryData<string, string> ProseLinesThatLookLikeCode { get; } = new()
-	{
-		{ "BindablePropertyXmlDocumentation", "[0, 1]." },
-		{ "BindablePropertyXmlDocumentation", "[0, 1)." },
-		{ "GetterMethodXmlDocumentation", "#1 is the highest rank." },
-		{ "GetterMethodXmlDocumentation", "#512BD4 is the default." },
-		{ "SetterMethodXmlDocumentation", "[0, 1]." },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(ProseLinesThatLookLikeCode))]
 	public void ProseLineStartingWithBracketOrHash_GetsDocumentationPrefixInsteadOfBeingPastedAsCode(string cultureName, string optionName, string proseLine)
@@ -66,13 +73,6 @@ public class AttachedAccessorDocumentationTests
 		Assert.Contains($"/// {proseLine}", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, static diagnostic => diagnostic.Contains("MCTSG040", StringComparison.Ordinal));
 	}
-
-	public static TheoryData<string, string, string> DirectiveDocumentation { get; } = new()
-	{
-		{ "BindablePropertyXmlDocumentation", "#if DEBUG\n/// <remarks>Debug only.</remarks>\n#endif", "#if DEBUG" },
-		{ "GetterMethodXmlDocumentation", "# if DEBUG\n/// <remarks>Debug only.</remarks>\n# endif", "#if DEBUG" },
-		{ "SetterMethodXmlDocumentation", "#pragma warning disable CS0618\n[System.Obsolete(\"x\")]\n#pragma warning restore CS0618", "#pragma warning disable CS0618" },
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(DirectiveDocumentation))]

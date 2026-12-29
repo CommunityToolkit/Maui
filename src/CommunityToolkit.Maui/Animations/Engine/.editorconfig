@@ -1,0 +1,8 @@
+[*.cs]
+
+# A switch expression that misses a case, also when only a `when` arm covers it, must fail the build in the animation engine
+dotnet_diagnostic.CS8509.severity = error
+dotnet_diagnostic.CS8846.severity = error
+
+# The Engine's enums are internal, so no unnamed value can reach a switch, and a switch with no default arm lets CS8509 catch a new member
+dotnet_diagnostic.CS8524.severity = none

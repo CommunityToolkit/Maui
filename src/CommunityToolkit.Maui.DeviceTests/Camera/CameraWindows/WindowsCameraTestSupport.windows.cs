@@ -192,9 +192,9 @@ sealed class WindowsCameraManagerAccessor(CameraManager manager)
 
 	public Action OnLoaded => Get<Action>("onLoaded");
 
-	public Func<MediaCapture, string, CancellationToken, Task<bool>> InitializeMediaCapture
+	public Func<MediaCapture, string, MediaCaptureMemoryPreference, CancellationToken, Task<bool>> InitializeMediaCapture
 	{
-		get => Get<Func<MediaCapture, string, CancellationToken, Task<bool>>>("initializeMediaCapture");
+		get => Get<Func<MediaCapture, string, MediaCaptureMemoryPreference, CancellationToken, Task<bool>>>("initializeMediaCapture");
 		set => Set("initializeMediaCapture", value);
 	}
 
@@ -253,6 +253,8 @@ sealed class WindowsCameraManagerScope : IDisposable
 
 sealed class WindowsFakeCameraProvider : ICameraProvider
 {
+	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
+
 	public IReadOnlyList<CameraInfo>? AvailableCameras { get; set; }
 
 	public IReadOnlyList<CameraInfo> CamerasAfterRefresh { get; set; } = [];
@@ -261,8 +263,6 @@ sealed class WindowsFakeCameraProvider : ICameraProvider
 
 	// The discovery of a real provider waits for Media Foundation: a refresh waits until this task completes.
 	public Task Discovery { get; set; } = Task.CompletedTask;
-
-	public event EventHandler<IReadOnlyList<CameraInfo>?>? AvailableCamerasChanged;
 
 	public async Task RefreshAvailableCameras(CancellationToken token)
 	{
@@ -287,6 +287,8 @@ sealed class WindowsScriptedMediaFoundation
 	readonly List<Request<bool>> resolutionChanges = [];
 	readonly List<Request<LowLagMediaRecording>> recordingPreparations = [];
 
+	public MediaCaptureMemoryPreference? LastMemoryPreference { get; private set; }
+
 	public bool ObservesCancellation { get; init; }
 
 	public IReadOnlyList<Request<bool>> Initializations => initializations;
@@ -305,8 +307,11 @@ sealed class WindowsScriptedMediaFoundation
 		access.FindColorVideoFrameSource = static _ => null;
 	}
 
-	Task<bool> InitializeAsync(MediaCapture mediaCapture, string deviceId, CancellationToken token) =>
-		Add(initializations, mediaCapture, token);
+	Task<bool> InitializeAsync(MediaCapture mediaCapture, string deviceId, MediaCaptureMemoryPreference memoryPreference, CancellationToken token)
+	{
+		LastMemoryPreference = memoryPreference;
+		return Add(initializations, mediaCapture, token);
+	}
 
 	Task SetPhotoStreamPropertiesAsync(MediaCapture mediaCapture, ImageEncodingProperties properties, CancellationToken token) =>
 		Add(resolutionChanges, mediaCapture, token);
@@ -351,6 +356,21 @@ sealed class WindowsCreateViewCameraViewHandler : CameraViewHandler
 	public Microsoft.UI.Xaml.FrameworkElement CallCreatePlatformView() => CreatePlatformView();
 
 	public void CallDispose(bool disposing) => Dispose(disposing);
+
+	protected override void ConnectHandler(Microsoft.UI.Xaml.FrameworkElement platformView)
+	{
+	}
+}
+
+// Fills the view natively, as an app can do in its own handler. Like WindowsNoConnectCameraViewHandler it does not connect the camera.
+sealed class WindowsFillCameraViewHandler : CameraViewHandler
+{
+	protected override Microsoft.UI.Xaml.FrameworkElement CreatePlatformView()
+	{
+		var mediaElement = (MediaPlayerElement)base.CreatePlatformView();
+		mediaElement.Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill;
+		return mediaElement;
+	}
 
 	protected override void ConnectHandler(Microsoft.UI.Xaml.FrameworkElement platformView)
 	{

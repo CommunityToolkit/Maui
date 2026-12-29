@@ -27,6 +27,9 @@ sealed class WinMediaResponse
 
 	public TimeSpan Delay { get; init; }
 
+	// The response is sent once this task completes, so that a test can act while a download is running
+	public Task? ReleaseTask { get; init; }
+
 	public static WinMediaResponse NotFound() => new() { StatusCode = 404, ReasonPhrase = "Not Found" };
 
 	public static WinMediaResponse ServerError() => new() { StatusCode = 500, ReasonPhrase = "Internal Server Error" };
@@ -135,60 +138,6 @@ sealed class WinMediaHttpServer : IAsyncDisposable
 		cancellation.Dispose();
 	}
 
-	async Task AcceptLoopAsync()
-	{
-		try
-		{
-			while (!cancellation.IsCancellationRequested)
-			{
-				var client = await listener.AcceptTcpClientAsync(cancellation.Token);
-				var connection = Task.Run(() => HandleConnectionAsync(client));
-				lock (gate)
-				{
-					connections.Add(connection);
-				}
-			}
-		}
-		catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
-		{
-			// The server was stopped.
-		}
-	}
-
-	async Task HandleConnectionAsync(TcpClient client)
-	{
-		using (client)
-		{
-			try
-			{
-				var stream = client.GetStream();
-				var request = await ReadRequestAsync(stream, cancellation.Token);
-				if (request is null)
-				{
-					return;
-				}
-
-				request = request with { ReceivedAfter = uptime.Elapsed };
-				lock (gate)
-				{
-					requests.Add(request);
-				}
-
-				var response = Handler(request);
-				if (response.Delay > TimeSpan.Zero)
-				{
-					await Task.Delay(response.Delay, cancellation.Token);
-				}
-
-				await WriteResponseAsync(stream, request, response, cancellation.Token);
-			}
-			catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
-			{
-				// The client went away (it cancelled, or it read what it needed and closed the connection).
-			}
-		}
-	}
-
 	static async Task<WinMediaRequest?> ReadRequestAsync(NetworkStream stream, CancellationToken token)
 	{
 		var text = new StringBuilder();
@@ -248,5 +197,64 @@ sealed class WinMediaHttpServer : IAsyncDisposable
 		}
 
 		await stream.FlushAsync(token);
+	}
+
+	async Task AcceptLoopAsync()
+	{
+		try
+		{
+			while (!cancellation.IsCancellationRequested)
+			{
+				var client = await listener.AcceptTcpClientAsync(cancellation.Token);
+				var connection = Task.Run(() => HandleConnectionAsync(client));
+				lock (gate)
+				{
+					connections.Add(connection);
+				}
+			}
+		}
+		catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+		{
+			// The server was stopped.
+		}
+	}
+
+	async Task HandleConnectionAsync(TcpClient client)
+	{
+		using (client)
+		{
+			try
+			{
+				var stream = client.GetStream();
+				var request = await ReadRequestAsync(stream, cancellation.Token);
+				if (request is null)
+				{
+					return;
+				}
+
+				request = request with { ReceivedAfter = uptime.Elapsed };
+				lock (gate)
+				{
+					requests.Add(request);
+				}
+
+				var response = Handler(request);
+				if (response.Delay > TimeSpan.Zero)
+				{
+					await Task.Delay(response.Delay, cancellation.Token);
+				}
+
+				if (response.ReleaseTask is Task releaseTask)
+				{
+					await releaseTask.WaitAsync(cancellation.Token);
+				}
+
+				await WriteResponseAsync(stream, request, response, cancellation.Token);
+			}
+			catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
+			{
+				// The client went away (it cancelled, or it read what it needed and closed the connection).
+			}
+		}
 	}
 }

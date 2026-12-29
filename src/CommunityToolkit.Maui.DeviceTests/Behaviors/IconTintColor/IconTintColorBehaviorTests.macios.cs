@@ -13,6 +13,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class IconTintColorBehaviorTests
 {
+	const string objCLibrary = "/usr/lib/libobjc.dylib";
+
 	public enum TintRemoval
 	{
 		RemoveBehavior,
@@ -26,134 +28,11 @@ public partial class IconTintColorBehaviorTests
 		FromLimeToNone
 	}
 
-	const string objCLibrary = "/usr/lib/libobjc.dylib";
-
 	static bool CanAssertTintPixels => true;
 
 	static bool CanAssertButtonTintPixels => true;
 
 	static bool CanAssertPlatformViewIsCollected => true;
-
-	static UIImage? GetNativeImage(PlatformView platformView) => platformView switch
-	{
-		UIImageView imageView => imageView.Image,
-		UIButton button => button.CurrentImage,
-		_ => null
-	};
-
-	static UIColor? GetNativeTintColor(PlatformView platformView) => platformView switch
-	{
-		UIImageView imageView => imageView.TintColor,
-		UIButton button => button.TintColor,
-		_ => null
-	};
-
-	// A new image source gives a new UIImage.
-	static object? GetNativeImageIdentity(PlatformView platformView) => GetNativeImage(platformView);
-
-	static bool HasNativeImage(PlatformView platformView) => GetNativeImage(platformView) is not null;
-
-	static bool IsNativeTinted(PlatformView platformView, Color color) =>
-		GetNativeImage(platformView)?.RenderingMode == UIImageRenderingMode.AlwaysTemplate
-		&& IsSameColor(GetNativeTintColor(platformView), color)
-		&& (platformView is not UIButton button || IsSameColor(button.ImageView.TintColor, color));
-
-	static bool IsNativeUntinted(PlatformView platformView) =>
-		GetNativeImage(platformView)?.RenderingMode != UIImageRenderingMode.AlwaysTemplate;
-
-	static void ResetNativeTint(PlatformView platformView)
-	{
-		switch (platformView)
-		{
-			case UIImageView { Image: not null } imageView:
-				imageView.Image = imageView.Image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
-				break;
-			case UIButton { CurrentImage: not null } button:
-				button.SetImage(button.CurrentImage.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal), UIControlState.Normal);
-				break;
-			default:
-				throw new InvalidOperationException($"{platformView.GetType()} has no image to reset.");
-		}
-	}
-
-	static string DescribeNativeTint(PlatformView platformView)
-	{
-		var image = GetNativeImage(platformView);
-
-		return $"{platformView.GetType().Name}: image {(image is null ? "none" : image.RenderingMode.ToString())}, tintColor {DescribeColor(GetNativeTintColor(platformView))}";
-	}
-
-	// Every tint color the behavior writes: the view's own and, for a UIButton, the one of its image view.
-	static string DescribeNativeTintColors(PlatformView platformView) => platformView switch
-	{
-		UIButton button => $"button.tintColor {DescribeColor(button.TintColor)}, imageView.tintColor {DescribeColor(button.ImageView.TintColor)}",
-		_ => $"tintColor {DescribeColor(GetNativeTintColor(platformView))}"
-	};
-
-	// The title colors of the states whose title color MAUI's ButtonHandler sets.
-	static string DescribeTitleColors(UIButton button) =>
-		string.Join(", ", new[] { UIControlState.Normal, UIControlState.Highlighted, UIControlState.Disabled }.Select(state => $"{state} {DescribeColor(button.TitleColor(state))}"));
-
-	// Every color the behavior writes: the tint colors and, for a UIButton, the title colors.
-	static string DescribeNativeColors(PlatformView platformView) => platformView switch
-	{
-		UIButton button => $"{DescribeNativeTintColors(button)}, title colors {DescribeTitleColors(button)}",
-		_ => DescribeNativeTintColors(platformView)
-	};
-
-	// The observationInfo (NSKeyValueObserving) of the button's image view describes its key-value observations. The managed UIImageView is
-	// only used in here, so that nothing in the test keeps it alive.
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	static int CountImageObservations(UIButton button)
-	{
-		var imageView = button.ImageView;
-		var observationInfo = MessageReturningIntPtr(imageView.Handle, Selector.GetHandle("observationInfo"));
-
-		if (observationInfo == IntPtr.Zero)
-		{
-			return 0;
-		}
-
-		var description = Runtime.GetNSObject<NSString>(MessageReturningIntPtr(observationInfo, Selector.GetHandle("description")))?.ToString() ?? string.Empty;
-
-		return description.Split("Key path: image").Length - 1;
-	}
-
-	[DllImport(objCLibrary, EntryPoint = "objc_msgSend")]
-	static extern IntPtr MessageReturningIntPtr(IntPtr receiver, IntPtr selector);
-
-	// A dynamic color is described as it looks in an active window. On Mac Catalyst the colors that follow the window's tint color are
-	// dynamic, and look different while the window has the inactive appearance (it is not in front, or it presents an alert).
-	static string DescribeColor(UIColor? color)
-	{
-		if (color is null)
-		{
-			return "none";
-		}
-
-		if (OperatingSystem.IsIOSVersionAtLeast(17))
-		{
-			color = color.GetResolvedColor(UITraitCollection.CurrentTraitCollection.GetTraitCollectionByModifyingTraits(traits => traits.ActiveAppearance = UIUserInterfaceActiveAppearance.Active));
-		}
-
-		color.GetRGBA(out var red, out var green, out var blue, out var alpha);
-		return $"({red:0.##}, {green:0.##}, {blue:0.##}, {alpha:0.##})";
-	}
-
-	static bool IsSameColor(UIColor? nativeColor, Color expected)
-	{
-		if (nativeColor is null)
-		{
-			return false;
-		}
-
-		nativeColor.GetRGBA(out var red, out var green, out var blue, out var alpha);
-
-		return Math.Abs((double)red - expected.Red) < 0.02
-			&& Math.Abs((double)green - expected.Green) < 0.02
-			&& Math.Abs((double)blue - expected.Blue) < 0.02
-			&& Math.Abs((double)alpha - expected.Alpha) < 0.02;
-	}
 
 	[Fact]
 	public async Task ButtonWithoutAnImageIsIgnored()
@@ -381,16 +260,6 @@ public partial class IconTintColorBehaviorTests
 				await AssertNativeTintColorIsRestoredAsync(handler, kind, tintColorsBefore);
 			});
 		}
-	}
-
-	async Task AssertNativeTintColorIsRestoredAsync(IPlatformViewHandler handler, IconKind kind, string? tintColorsBefore)
-	{
-		await AssertUntintedAsync(handler, kind);
-
-		// The behavior shows the image in its own colors again (AlwaysOriginal); Automatic, the mode of an image that was never tinted,
-		// would let a template image or a button follow the tint color.
-		AotSafeAssert.Equal(UIImageRenderingMode.AlwaysOriginal, GetNativeImage(handler.PlatformView!)?.RenderingMode);
-		Assert.Equal(tintColorsBefore, DescribeNativeTintColors(handler.PlatformView!));
 	}
 
 	// On Android and Windows the title of a Button keeps its color; a UIButton's title follows its tintColor when the Button has no
@@ -812,28 +681,6 @@ public partial class IconTintColorBehaviorTests
 		}
 	}
 
-	// UIButton.CurrentImage is the image of setImage:forState:. A button that gets its image from its configuration shows an image in
-	// its image view while CurrentImage is null, which is the second condition of SetUIButtonTintColor's guard. MAUI never creates such
-	// a button; a custom handler can.
-	static UIButton CreateButtonWithConfigurationImage()
-	{
-		using var renderer = new UIGraphicsImageRenderer(new CGSize(20, 20));
-		var image = renderer.CreateImage(context =>
-		{
-			UIColor.Red.SetFill();
-			context.FillRect(new CGRect(0, 0, 20, 20));
-		});
-		var configuration = UIButtonConfiguration.PlainButtonConfiguration;
-		configuration.Image = image;
-
-		var button = new UIButton(UIButtonType.System)
-		{
-			Configuration = configuration
-		};
-
-		return button;
-	}
-
 	[Fact]
 	public async Task ButtonWhoseImageComesFromItsConfigurationIsNotLeftHalfTintedWhenTheBehaviorAttaches()
 	{
@@ -963,6 +810,159 @@ public partial class IconTintColorBehaviorTests
 
 			Assert.Contains(nameof(IconTintColorBehavior), exception.Message, StringComparison.Ordinal);
 		});
+	}
+
+	static UIImage? GetNativeImage(PlatformView platformView) => platformView switch
+	{
+		UIImageView imageView => imageView.Image,
+		UIButton button => button.CurrentImage,
+		_ => null
+	};
+
+	static UIColor? GetNativeTintColor(PlatformView platformView) => platformView switch
+	{
+		UIImageView imageView => imageView.TintColor,
+		UIButton button => button.TintColor,
+		_ => null
+	};
+
+	// A new image source gives a new UIImage.
+	static object? GetNativeImageIdentity(PlatformView platformView) => GetNativeImage(platformView);
+
+	static bool HasNativeImage(PlatformView platformView) => GetNativeImage(platformView) is not null;
+
+	static bool IsNativeTinted(PlatformView platformView, Color color) =>
+		GetNativeImage(platformView)?.RenderingMode == UIImageRenderingMode.AlwaysTemplate
+		&& IsSameColor(GetNativeTintColor(platformView), color)
+		&& (platformView is not UIButton button || IsSameColor(button.ImageView.TintColor, color));
+
+	static bool IsNativeUntinted(PlatformView platformView) =>
+		GetNativeImage(platformView)?.RenderingMode != UIImageRenderingMode.AlwaysTemplate;
+
+	static void ResetNativeTint(PlatformView platformView)
+	{
+		switch (platformView)
+		{
+			case UIImageView { Image: not null } imageView:
+				imageView.Image = imageView.Image.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal);
+				break;
+			case UIButton { CurrentImage: not null } button:
+				button.SetImage(button.CurrentImage.ImageWithRenderingMode(UIImageRenderingMode.AlwaysOriginal), UIControlState.Normal);
+				break;
+			default:
+				throw new InvalidOperationException($"{platformView.GetType()} has no image to reset.");
+		}
+	}
+
+	static string DescribeNativeTint(PlatformView platformView)
+	{
+		var image = GetNativeImage(platformView);
+
+		return $"{platformView.GetType().Name}: image {(image is null ? "none" : image.RenderingMode.ToString())}, tintColor {DescribeColor(GetNativeTintColor(platformView))}";
+	}
+
+	// Every tint color the behavior writes: the view's own and, for a UIButton, the one of its image view.
+	static string DescribeNativeTintColors(PlatformView platformView) => platformView switch
+	{
+		UIButton button => $"button.tintColor {DescribeColor(button.TintColor)}, imageView.tintColor {DescribeColor(button.ImageView.TintColor)}",
+		_ => $"tintColor {DescribeColor(GetNativeTintColor(platformView))}"
+	};
+
+	// The title colors of the states whose title color MAUI's ButtonHandler sets.
+	static string DescribeTitleColors(UIButton button) =>
+		string.Join(", ", new[] { UIControlState.Normal, UIControlState.Highlighted, UIControlState.Disabled }.Select(state => $"{state} {DescribeColor(button.TitleColor(state))}"));
+
+	// Every color the behavior writes: the tint colors and, for a UIButton, the title colors.
+	static string DescribeNativeColors(PlatformView platformView) => platformView switch
+	{
+		UIButton button => $"{DescribeNativeTintColors(button)}, title colors {DescribeTitleColors(button)}",
+		_ => DescribeNativeTintColors(platformView)
+	};
+
+	// The observationInfo (NSKeyValueObserving) of the button's image view describes its key-value observations. The managed UIImageView is
+	// only used in here, so that nothing in the test keeps it alive.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	static int CountImageObservations(UIButton button)
+	{
+		var imageView = button.ImageView;
+		var observationInfo = MessageReturningIntPtr(imageView.Handle, Selector.GetHandle("observationInfo"));
+
+		if (observationInfo == IntPtr.Zero)
+		{
+			return 0;
+		}
+
+		var description = Runtime.GetNSObject<NSString>(MessageReturningIntPtr(observationInfo, Selector.GetHandle("description")))?.ToString() ?? string.Empty;
+
+		return description.Split("Key path: image").Length - 1;
+	}
+
+	[DllImport(objCLibrary, EntryPoint = "objc_msgSend")]
+	static extern IntPtr MessageReturningIntPtr(IntPtr receiver, IntPtr selector);
+
+	// A dynamic color is described as it looks in an active window. On Mac Catalyst the colors that follow the window's tint color are
+	// dynamic, and look different while the window has the inactive appearance (it is not in front, or it presents an alert).
+	static string DescribeColor(UIColor? color)
+	{
+		if (color is null)
+		{
+			return "none";
+		}
+
+		if (OperatingSystem.IsIOSVersionAtLeast(17))
+		{
+			color = color.GetResolvedColor(UITraitCollection.CurrentTraitCollection.GetTraitCollectionByModifyingTraits(traits => traits.ActiveAppearance = UIUserInterfaceActiveAppearance.Active));
+		}
+
+		color.GetRGBA(out var red, out var green, out var blue, out var alpha);
+		return $"({red:0.##}, {green:0.##}, {blue:0.##}, {alpha:0.##})";
+	}
+
+	static bool IsSameColor(UIColor? nativeColor, Color expected)
+	{
+		if (nativeColor is null)
+		{
+			return false;
+		}
+
+		nativeColor.GetRGBA(out var red, out var green, out var blue, out var alpha);
+
+		return Math.Abs((double)red - expected.Red) < 0.02
+			&& Math.Abs((double)green - expected.Green) < 0.02
+			&& Math.Abs((double)blue - expected.Blue) < 0.02
+			&& Math.Abs((double)alpha - expected.Alpha) < 0.02;
+	}
+
+	// UIButton.CurrentImage is the image of setImage:forState:. A button that gets its image from its configuration shows an image in
+	// its image view while CurrentImage is null, which is the second condition of SetUIButtonTintColor's guard. MAUI never creates such
+	// a button; a custom handler can.
+	static UIButton CreateButtonWithConfigurationImage()
+	{
+		using var renderer = new UIGraphicsImageRenderer(new CGSize(20, 20));
+		var image = renderer.CreateImage(context =>
+		{
+			UIColor.Red.SetFill();
+			context.FillRect(new CGRect(0, 0, 20, 20));
+		});
+		var configuration = UIButtonConfiguration.PlainButtonConfiguration;
+		configuration.Image = image;
+
+		var button = new UIButton(UIButtonType.System)
+		{
+			Configuration = configuration
+		};
+
+		return button;
+	}
+
+	async Task AssertNativeTintColorIsRestoredAsync(IPlatformViewHandler handler, IconKind kind, string? tintColorsBefore)
+	{
+		await AssertUntintedAsync(handler, kind);
+
+		// The behavior shows the image in its own colors again (AlwaysOriginal); Automatic, the mode of an image that was never tinted,
+		// would let a template image or a button follow the tint color.
+		AotSafeAssert.Equal(UIImageRenderingMode.AlwaysOriginal, GetNativeImage(handler.PlatformView!)?.RenderingMode);
+		Assert.Equal(tintColorsBefore, DescribeNativeTintColors(handler.PlatformView!));
 	}
 
 	sealed partial class IconTintColorBehaviorProbe

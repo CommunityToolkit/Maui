@@ -83,6 +83,10 @@ public partial class Snackbar
 		}
 	}
 
+	// Material reads 0, -1 and -2 as its LENGTH_LONG, LENGTH_SHORT and LENGTH_INDEFINITE constants and only a positive duration as a
+	// number of milliseconds: a Duration below 1 ms is shown for 1 ms, so that the snackbar goes away at once, as on the other platforms
+	static int GetMaterialDuration(TimeSpan duration) => (int)Math.Max(duration.TotalMilliseconds, 1);
+
 	async Task DismissPlatform(CancellationToken token)
 	{
 		token.ThrowIfCancellationRequested();
@@ -133,10 +137,6 @@ public partial class Snackbar
 
 		PlatformSnackbar.Show();
 	}
-
-	// Material reads 0, -1 and -2 as its LENGTH_LONG, LENGTH_SHORT and LENGTH_INDEFINITE constants and only a positive duration as a
-	// number of milliseconds: a Duration below 1 ms is shown for 1 ms, so that the snackbar goes away at once, as on the other platforms
-	static int GetMaterialDuration(TimeSpan duration) => (int)Math.Max(duration.TotalMilliseconds, 1);
 
 	void SetContainerForView(in View snackbarView)
 	{

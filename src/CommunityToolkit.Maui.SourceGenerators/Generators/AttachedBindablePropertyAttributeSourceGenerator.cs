@@ -16,13 +16,13 @@ namespace CommunityToolkit.Maui.SourceGenerators;
 [Generator]
 public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGenerator
 {
-	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, ImmutableArray<AttachedBindablePropertyModel>.Empty);
-
 	const string typeOutputsTrackingName = "AttachedBindablePropertyTypes";
+
 	const string classModelsTrackingName = "AttachedBindablePropertyModels";
 	const string constructorModelsTrackingName = "AttachedBindablePropertyConstructorModels";
 	const string bindablePropertyFullName = "global::Microsoft.Maui.Controls.BindableProperty";
 	const string bindableObjectFullName = "global::Microsoft.Maui.Controls.BindableObject";
+	static readonly AttachedBindablePropertySemanticValues emptyAttachedBindablePropertySemanticValues = new(default, ImmutableArray<AttachedBindablePropertyModel>.Empty);
 
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -118,6 +118,9 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var source = GenerateSource(typeOutput.SemanticValues);
 		SourceStringService.FormatText(ref source);
 		context.AddSource($"{typeOutput.HintName}.g.cs", SourceText.From(source, Encoding.UTF8));
+
+		var inlineCallbacks = typeOutput.SemanticValues.BindableProperties.SelectMany(static info => info.InlineCallbacks);
+		InlineCallbackSources.AddSources(context, nameof(AttachedBindablePropertyAttributeSourceGenerator), typeOutput.HintName, typeOutput.SemanticValues.ClassInformation, inlineCallbacks);
 	}
 
 	static string GenerateSource(AttachedBindablePropertySemanticValues value)
@@ -409,6 +412,23 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 	const string nullBindableGuard = "global::System.ArgumentNullException.ThrowIfNull(bindable);\n";
 
+	// The implementation must repeat the declaration's type exactly, including nullable annotations, or the compiler reports a mismatch inside the generated file.
+	static readonly SymbolDisplayFormat declaredTypeDisplayFormat = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+	internal static string? GetAccessibilityKeyword(int enumValue)
+	{
+		return enumValue switch
+		{
+			0 => "public ",
+			1 => "internal ",
+			2 => "protected internal ",
+			3 => "protected ",
+			4 => "private protected ",
+			5 => "private ",
+			_ => null // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
+		};
+	}
+
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	static void GenerateGetter(in StringBuilder sb, in string getterMethodXmlDocumentation, in string getterAccessibility, in string returnType, in string propertyName, in string bindablePropertyName)
 	{
@@ -546,6 +566,7 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 
 		var isDeclaringTypeNullable = (bool)(attributeData.NamedArguments.FirstOrDefault(kvp => kvp.Key == "IsNullable").Value.Value ?? false);
 		var declaredField = DeclaredBindablePropertyFields.Find(hostSymbol, propertyName);
+		var isDeclaredFieldObsolete = declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField);
 
 		Func<IMethodSymbol, bool> getterMatches = method => IsGetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
 		Func<IMethodSymbol, bool> setterMatches = method => IsSetterSignatureValid(method, typeArg, isDeclaringTypeNullable);
@@ -556,11 +577,11 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var defaultValue = GetDefaultValueString(attributeData, typeArg, shouldPostpendNullable);
 		var isReadOnly = GetIsReadOnlyBindableProperty(attributeData);
 		var defaultBindingMode = attributeData.GetNamedTypeArgumentsAttributeValueForDefaultBindingMode("DefaultBindingMode", isReadOnly ? AttributeExtensions.ReadOnlyDefaultBindingMode : AttributeExtensions.WritableDefaultBindingMode);
-		var validateValueMethodName = callbacks.GetExpression("ValidateValueMethodName");
-		var propertyChangedMethodName = callbacks.GetExpression("PropertyChangedMethodName");
-		var propertyChangingMethodName = callbacks.GetExpression("PropertyChangingMethodName");
-		var coerceValueMethodName = callbacks.GetExpression("CoerceValueMethodName");
-		var defaultValueCreatorMethodName = callbacks.GetExpression("DefaultValueCreatorMethodName");
+		var validateValueMethodName = callbacks.GetCreateArgument("ValidateValueMethodName", propertyName);
+		var propertyChangedMethodName = callbacks.GetCreateArgument("PropertyChangedMethodName", propertyName);
+		var propertyChangingMethodName = callbacks.GetCreateArgument("PropertyChangingMethodName", propertyName);
+		var coerceValueMethodName = callbacks.GetCreateArgument("CoerceValueMethodName", propertyName);
+		var defaultValueCreatorMethodName = callbacks.GetCreateArgument("DefaultValueCreatorMethodName", propertyName);
 		if (defaultValueCreatorMethodName is "null" && HasNonEmptyArrayDefaultValue(attributeData))
 		{
 			// An array is mutable, so targets must not share the one instance that DefaultValue holds.
@@ -611,14 +632,15 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			declaredSetter?.TypeName ?? string.Empty,
 			declaredGetter?.NewKeywordText ?? string.Empty,
 			declaredSetter?.NewKeywordText ?? string.Empty,
-			declaredField is not null && DeclaredBindablePropertyFields.IsObsolete(declaredField)
+			isDeclaredFieldObsolete,
+			InlineCallbackSources.CreateCallbacks(callbacks, semanticModel, attributeData, propertyName, isDeclaredFieldObsolete, cancellationToken)
 		);
 
 		return true;
 
 		bool ResolveCallbacksAndCheckTheyCanBeGenerated()
 		{
-			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType, needsExpressions: true, cancellationToken);
+			callbacks = CallbackMethodResolver.ResolveAll(semanticModel, attributeData, hostSymbol.Name, fileLocalHostType, cancellationToken);
 			return callbacks.CanBeGenerated;
 		}
 	}
@@ -642,11 +664,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		var newKeywordText = modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.NewKeyword)) ? "new " : string.Empty;
 		return new DeclaredPartialAccessor(accessibility, declaration.IsExtensionMethod, declaration.PartialImplementationPart is not null, newKeywordText, getValueType(declaration).ToDisplayString(declaredTypeDisplayFormat));
 	}
-
-	// The implementation must repeat the declaration's type exactly, including nullable annotations, or the compiler reports a mismatch inside the generated file.
-	static readonly SymbolDisplayFormat declaredTypeDisplayFormat = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-
-	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser, string NewKeywordText, string TypeName);
 
 	static bool HasNonEmptyArrayDefaultValue(AttributeData attributeData)
 	{
@@ -748,20 +765,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 		}
 
 		return GetAccessibilityKeyword((int)accessibility.Value);
-	}
-
-	internal static string? GetAccessibilityKeyword(int enumValue)
-	{
-		return enumValue switch
-		{
-			0 => "public ",
-			1 => "internal ",
-			2 => "protected internal ",
-			3 => "protected ",
-			4 => "private protected ",
-			5 => "private ",
-			_ => null // None; out-of-range values never get here because TryFindInvalidAccessibilityArgument rejects them first
-		};
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -905,4 +908,6 @@ public class AttachedBindablePropertyAttributeSourceGenerator : IIncrementalGene
 			var value => ConstantFormatter.Format(value),
 		};
 	}
+
+	sealed record DeclaredPartialAccessor(string Accessibility, bool IsExtension, bool IsImplementedByUser, string NewKeywordText, string TypeName);
 }

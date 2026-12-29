@@ -33,29 +33,6 @@ public class AttachedArrayDefaultTests : BaseTest
 		}
 		""";
 
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public void GeneratedCode_CompilesWithoutDiagnostics_ForArrayDefaultValues(string cultureName)
-	{
-		GeneratedCodeCompilation.AssertCompilesCleanly(arrayDefaultsSource, cultureName, "ArrayHost");
-	}
-
-	[Fact]
-	public void GeneratedCode_CreatesTheArrayWithItsElementType_InsteadOfInferringIt()
-	{
-		var source = GeneratedCodeCompilation.Run(arrayDefaultsSource, "", TestContext.Current.CancellationToken).GetSource("ArrayHost.g.cs");
-
-		var sourceWithoutSpaces = source.Replace(" ", string.Empty, StringComparison.Ordinal);
-		Assert.DoesNotContain("new[]", sourceWithoutSpaces, StringComparison.Ordinal);
-		Assert.Contains("newobject?[]{typeof(string),(int)(1),null}", sourceWithoutSpaces, StringComparison.Ordinal);
-		Assert.Contains("newint[]{1,2,3}", sourceWithoutSpaces, StringComparison.Ordinal);
-		Assert.Contains("newstring?[]{\"a\",null}", sourceWithoutSpaces, StringComparison.Ordinal);
-		Assert.Contains("newglobal::System.Type[]{typeof(string),typeof(int)}", sourceWithoutSpaces, StringComparison.Ordinal);
-		Assert.Contains("newglobal::ArrayDefaults.Flavor[]{(global::ArrayDefaults.Flavor)(1),(global::ArrayDefaults.Flavor)(0)}", sourceWithoutSpaces, StringComparison.Ordinal);
-	}
-
 	const string ownTypeDefaultsSource =
 		/* language=C#-test */
 		//lang=csharp
@@ -82,6 +59,29 @@ public class AttachedArrayDefaultTests : BaseTest
 		{
 		}
 		""";
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public void GeneratedCode_CompilesWithoutDiagnostics_ForArrayDefaultValues(string cultureName)
+	{
+		GeneratedCodeCompilation.AssertCompilesCleanly(arrayDefaultsSource, cultureName, "ArrayHost");
+	}
+
+	[Fact]
+	public void GeneratedCode_CreatesTheArrayWithItsElementType_InsteadOfInferringIt()
+	{
+		var source = GeneratedCodeCompilation.Run(arrayDefaultsSource, "", TestContext.Current.CancellationToken).GetSource("ArrayHost.g.cs");
+
+		var sourceWithoutSpaces = source.Replace(" ", string.Empty, StringComparison.Ordinal);
+		Assert.DoesNotContain("new[]", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("newobject?[]{typeof(string),(int)(1),null}", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("newint[]{1,2,3}", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("newstring?[]{\"a\",null}", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("newglobal::System.Type[]{typeof(string),typeof(int)}", sourceWithoutSpaces, StringComparison.Ordinal);
+		Assert.Contains("newglobal::ArrayDefaults.Flavor[]{(global::ArrayDefaults.Flavor)(1),(global::ArrayDefaults.Flavor)(0)}", sourceWithoutSpaces, StringComparison.Ordinal);
+	}
 
 	[Theory]
 	[InlineData("")]

@@ -231,6 +231,7 @@ sealed class AppleDeviceInputStub : IDisposable
 	readonly ObjCMethodReplacement replacement;
 	readonly List<AVCaptureDevice?> devices = [];
 	readonly List<IntPtr> createdInputs = [];
+	readonly Dictionary<IntPtr, AVCaptureDevice?> inputDevices = [];
 
 	public AppleDeviceInputStub()
 	{
@@ -266,6 +267,15 @@ sealed class AppleDeviceInputStub : IDisposable
 
 	public void Dispose() => replacement.Dispose();
 
+	// The created inputs are uninitialized native objects, so AVCaptureDeviceInput.Device must never be called on them
+	public AVCaptureDevice? GetDevice(AVCaptureInput input)
+	{
+		lock (devices)
+		{
+			return inputDevices.GetValueOrDefault(input.Handle.Handle);
+		}
+	}
+
 	IntPtr Initialize(IntPtr self, IntPtr selector, IntPtr device, IntPtr errorOut)
 	{
 		var captureDevice = Runtime.GetNSObject<AVCaptureDevice>(device);
@@ -288,6 +298,7 @@ sealed class AppleDeviceInputStub : IDisposable
 		lock (devices)
 		{
 			createdInputs.Add(self);
+			inputDevices[self] = captureDevice;
 		}
 
 		return self;
@@ -404,6 +415,16 @@ sealed class AppleMovieOutputConnectionStub : IDisposable
 		}
 	}
 
+	static AVCaptureConnection? ResolvableFromArrays(AVCaptureConnection? connection)
+	{
+		if (connection is not null)
+		{
+			AppleNativeHandles.MakeResolvableFromArrays(connection);
+		}
+
+		return connection;
+	}
+
 	IntPtr ConnectionWithMediaType(IntPtr self, IntPtr selector, IntPtr mediaType)
 	{
 		if (Runtime.GetNSObject(self) is not AVCaptureMovieFileOutput)
@@ -479,16 +500,6 @@ sealed class AppleMovieOutputConnectionStub : IDisposable
 			return false;
 		}
 	}
-
-	static AVCaptureConnection? ResolvableFromArrays(AVCaptureConnection? connection)
-	{
-		if (connection is not null)
-		{
-			AppleNativeHandles.MakeResolvableFromArrays(connection);
-		}
-
-		return connection;
-	}
 }
 
 // A real session without a camera input cannot run (an empty session does not start at all), and CameraManager starts a session that does not
@@ -544,7 +555,7 @@ sealed class AppleMovieRecordingStub : IDisposable
 	}
 
 	// AVFoundation tells the delegate that the recording started, which a start with AcknowledgeStart = false leaves to the test
-	public void Start(Recording recording)
+	public static void Start(Recording recording)
 	{
 		var startedDelegate = Runtime.GetNSObject<AVCaptureFileOutputRecordingDelegate>(recording.Delegate)
 			?? throw new InvalidOperationException("The recording delegate is gone.");
@@ -554,7 +565,7 @@ sealed class AppleMovieRecordingStub : IDisposable
 		startedDelegate.DidStartRecording(output, NSUrl.FromFilename(recording.FilePath), []);
 	}
 
-	public void Finish(Recording recording, NSError? error = null)
+	public static void Finish(Recording recording, NSError? error = null)
 	{
 		if (recording.IsFinished)
 		{
@@ -688,6 +699,8 @@ sealed class ApplePreviewLayerConnectionStub : IDisposable
 	readonly ObjCImplementationObject original;
 	readonly IntPtr layer;
 
+	int readCount;
+
 	public ApplePreviewLayerConnectionStub(CALayer previewLayer, AVCaptureConnection connection)
 	{
 		layer = AppleNativeHandles.Of(previewLayer);
@@ -697,8 +710,6 @@ sealed class ApplePreviewLayerConnectionStub : IDisposable
 	}
 
 	public AVCaptureConnection Connection { get; }
-
-	int readCount;
 
 	public int ReadCount => Volatile.Read(ref readCount);
 

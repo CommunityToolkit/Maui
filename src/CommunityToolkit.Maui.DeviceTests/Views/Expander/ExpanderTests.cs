@@ -46,6 +46,7 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 	[Fact]
 	public async Task ReplacedContentIsShownAndHiddenOnThePlatformWithIsExpanded()
 	{
+		// Arrange
 		SetupBuilder();
 		var header = new Label { Text = "Header" };
 		var oldContent = new Label { Text = "Old content" };
@@ -55,16 +56,26 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 		await AttachAndRun(expander, async _ =>
 		{
 			await expander.OnLoadedAsync();
+
+			// Act
 			expander.IsExpanded = true;
+
+			// Assert
 			await AssertionExtensions.AssertEventually(() => IsPlatformViewVisible(oldContent), message: "The original content should be visible when expanded.");
 
+			// Act
 			expander.Content = newContent;
 
+			// Assert
 			await AssertionExtensions.AssertEventually(() => IsPlatformViewVisible(newContent), message: "The replaced content should be visible while the expander is expanded.");
-			Assert.DoesNotContain(oldContent, ((Grid)((ContentView)expander).Content!).Children);
+			var expanderGrid = (Grid)((ContentView)expander).Content!;
+			AotSafeAssert.DoesNotContain<IView>(oldContent, expanderGrid.Children);
+			AotSafeAssert.Contains<IView>(newContent, expanderGrid.Children);
 
+			// Act
 			expander.IsExpanded = false;
 
+			// Assert
 			await AssertionExtensions.AssertEventually(() => !IsPlatformViewVisible(newContent), message: "The replaced content should be hidden when the expander is collapsed.");
 		});
 	}
@@ -170,6 +181,7 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 	[Fact]
 	public async Task HeaderTapWithoutAHeaderTogglesAndDoesNotThrow()
 	{
+		// Arrange
 		SetupBuilder();
 		var expander = new Expander { Content = new Label { Text = "Content" } };
 
@@ -178,8 +190,8 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 			await expander.OnLoadedAsync();
 			Assert.Null(expander.Header);
 
-			// ResizeExpanderInItemsView returns before it walks the parents. On Windows it measures the Expander after a tap that expands
-			// and the header after a tap that collapses, so only the second tap would reach the missing header.
+			// Act
+			// Both directions, because the resize runs after every tap and must cope with the missing header.
 			var exception = Record.Exception(() =>
 			{
 				expander.HandleHeaderTap(new TappedEventArgs(null));
@@ -187,6 +199,7 @@ public partial class ExpanderTests : CommunityToolkitHandlerTestBase
 				expander.HandleHeaderTap(new TappedEventArgs(null));
 			});
 
+			// Assert
 			Assert.Null(exception);
 			Assert.False(expander.IsExpanded);
 		});

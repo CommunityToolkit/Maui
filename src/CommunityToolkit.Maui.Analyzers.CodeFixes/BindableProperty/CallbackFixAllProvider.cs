@@ -11,8 +11,6 @@ namespace CommunityToolkit.Maui.Analyzers.BindableProperty;
 /// </summary>
 sealed class CallbackFixAllProvider : FixAllProvider
 {
-	public static CallbackFixAllProvider Instance { get; } = new();
-
 	static readonly FixAllProvider generateMethodsProvider = FixAllProvider.Create(static async (fixAllContext, document, diagnostics) =>
 	{
 		// A containing type covers every part of a partial type, and the parts can sit in other documents, so each method's one owner is picked from the whole project.
@@ -21,6 +19,8 @@ sealed class CallbackFixAllProvider : FixAllProvider
 			: (await fixAllContext.GetAllDiagnosticsAsync(document.Project).ConfigureAwait(false)).Where(static diagnostic => diagnostic.Id == BindablePropertyGeneratorDiagnostics.CallbackMethodNotFound.Id).ToImmutableArray();
 		return await CallbackCodeFixProvider.GenerateMethodsAsync(document, diagnostics, scopeDiagnostics, fixAllContext.CancellationToken).ConfigureAwait(false);
 	});
+
+	public static CallbackFixAllProvider Instance { get; } = new();
 
 	public override IEnumerable<FixAllScope> GetSupportedFixAllScopes() => WellKnownFixAllProviders.BatchFixer.GetSupportedFixAllScopes();
 

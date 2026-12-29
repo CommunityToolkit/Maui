@@ -10,12 +10,12 @@ namespace CommunityToolkit.Maui.Media;
 public interface ISpeechToText : IAsyncDisposable
 {
 	/// <summary>
-	/// Triggers when SpeechToText has real time updates
+	/// Triggers when SpeechToText has real time updates, also while <see cref="RecognizeAsync"/> recognizes a stream (when <see cref="SpeechToTextOptions.ShouldReportPartialResults"/> is <see langword="true"/>).
 	/// </summary>
 	event EventHandler<SpeechToTextRecognitionResultUpdatedEventArgs> RecognitionResultUpdated;
 
 	/// <summary>
-	/// Triggers when SpeechToText has completed
+	/// Triggers when SpeechToText has completed. <see cref="RecognizeAsync"/> does not raise it: its final text is the result of the returned <see cref="Task"/>.
 	/// </summary>
 	event EventHandler<SpeechToTextRecognitionResultCompletedEventArgs> RecognitionResultCompleted;
 
@@ -39,6 +39,7 @@ public interface ISpeechToText : IAsyncDisposable
 	/// <param name="cancellationToken">A <see cref="CancellationToken"/> that provides the ability to cancel the starting process. Note that listening has started then you can only stop listening by calling <see cref="StopListenAsync"/>.</param>
 	/// <exception cref="ArgumentNullException">Thrown by the call itself, before a <see cref="Task"/> exists, when <paramref name="options"/> is null. This check comes before the check of <paramref name="cancellationToken"/>.</exception>
 	/// <exception cref="InvalidOperationException">A stream is being recognized with <see cref="RecognizeAsync"/> (the <see cref="Task"/> faults).</exception>
+	/// <exception cref="NotSupportedException">On Windows, for <see cref="OfflineSpeechToText"/> only: the app is trimmed and its project file does not set <c>BuiltInComInteropSupport</c> to <see langword="true"/> (the <see cref="Task"/> faults). NativeAOT does not support built-in COM.</exception>
 	Task StartListenAsync(SpeechToTextOptions options, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -68,6 +69,7 @@ public interface ISpeechToText : IAsyncDisposable
 	/// </para>
 	/// <para>
 	/// Android requires Android 13 (API 33) or later, and Android 14 (API 34) or later for offline recognition.
+	/// Called through <see cref="ISpeechToText"/>, the platform compatibility analyzer (CA1416) checks Android 13 only, also for <see cref="OfflineSpeechToText.Default"/>, so guard an offline call with <c>OperatingSystem.IsAndroidVersionAtLeast(34)</c>.
 	/// The app must hold the <c>RECORD_AUDIO</c> permission although no microphone is used, and list the <c>android.speech.RecognitionService</c> intent in the <c>&lt;queries&gt;</c> of its manifest.
 	/// Called right after <see cref="StopListenAsync"/>, this method first waits up to 10 seconds for the stopped session's result.
 	/// The default Android recognizer can send the audio to a server; use the offline implementation to keep it on the device.
@@ -129,9 +131,15 @@ public interface ISpeechToText : IAsyncDisposable
 	}
 
 	/// <summary>
-	/// Request permissions for speech to text.
+	/// Asks the user for the permissions that speech to text needs.
 	/// </summary>
+	/// <remarks>
+	/// Call this before <see cref="StartListenAsync"/>, and before <see cref="RecognizeAsync"/>, which never asks for a permission itself.
+	/// On Android it asks for the microphone permission (<c>RECORD_AUDIO</c>), which <see cref="RecognizeAsync"/> also needs although it uses no microphone.
+	/// On iOS and Mac Catalyst it asks only for the speech recognition authorization, not for the microphone permission: before <see cref="StartListenAsync"/>, also request <see cref="Permissions.Microphone"/>.
+	/// On Windows, <see cref="RecognizeAsync"/> needs no permission.
+	/// </remarks>
 	/// <param name="cancellationToken"><see cref="CancellationToken"/></param>
-	/// <returns>True if permissions granted</returns>
+	/// <returns><see langword="true"/> if the permissions were granted.</returns>
 	Task<bool> RequestPermissions(CancellationToken cancellationToken = default);
 }

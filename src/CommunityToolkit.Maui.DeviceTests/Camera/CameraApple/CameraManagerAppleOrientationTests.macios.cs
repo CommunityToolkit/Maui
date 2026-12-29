@@ -18,6 +18,26 @@ public class CameraManagerAppleOrientationTests : CameraHandlerTestBase
 		StatusBarBeforeOs26
 	}
 
+	public static IEnumerable<object[]> OrientationCases()
+	{
+		(UIInterfaceOrientation Interface, AVCaptureVideoOrientation Video)[] mappings =
+		[
+			(UIInterfaceOrientation.Portrait, AVCaptureVideoOrientation.Portrait),
+			(UIInterfaceOrientation.PortraitUpsideDown, AVCaptureVideoOrientation.PortraitUpsideDown),
+			(UIInterfaceOrientation.LandscapeRight, AVCaptureVideoOrientation.LandscapeRight),
+			(UIInterfaceOrientation.LandscapeLeft, AVCaptureVideoOrientation.LandscapeLeft),
+			(UIInterfaceOrientation.Unknown, AVCaptureVideoOrientation.Portrait)
+		];
+
+		foreach (var source in Enum.GetValues<OrientationSource>())
+		{
+			foreach (var (interfaceOrientation, videoOrientation) in mappings)
+			{
+				yield return [source, interfaceOrientation, videoOrientation];
+			}
+		}
+	}
+
 	[Theory]
 	[MemberData(nameof(OrientationCases))]
 	public async Task VideoOrientationMapsEveryInterfaceOrientationOfEveryOrientationSource(OrientationSource source, UIInterfaceOrientation interfaceOrientation, AVCaptureVideoOrientation expected)
@@ -178,26 +198,6 @@ public class CameraManagerAppleOrientationTests : CameraHandlerTestBase
 			Assert.Equal(AVCaptureVideoOrientation.LandscapeRight, scope.Access.VideoOrientation);
 			Assert.Null(scope.Access.PreviewView);
 		});
-	}
-
-	public static IEnumerable<object[]> OrientationCases()
-	{
-		(UIInterfaceOrientation Interface, AVCaptureVideoOrientation Video)[] mappings =
-		[
-			(UIInterfaceOrientation.Portrait, AVCaptureVideoOrientation.Portrait),
-			(UIInterfaceOrientation.PortraitUpsideDown, AVCaptureVideoOrientation.PortraitUpsideDown),
-			(UIInterfaceOrientation.LandscapeRight, AVCaptureVideoOrientation.LandscapeRight),
-			(UIInterfaceOrientation.LandscapeLeft, AVCaptureVideoOrientation.LandscapeLeft),
-			(UIInterfaceOrientation.Unknown, AVCaptureVideoOrientation.Portrait)
-		];
-
-		foreach (var source in Enum.GetValues<OrientationSource>())
-		{
-			foreach (var (interfaceOrientation, videoOrientation) in mappings)
-			{
-				yield return [source, interfaceOrientation, videoOrientation];
-			}
-		}
 	}
 
 	static void SkipUnlessTheRealOsIsAtLeast26() =>

@@ -12,11 +12,8 @@ public sealed partial class SpeechToTextTests
 {
 	static bool IsRecognitionAvailable => SpeechRecognizer.IsRecognitionAvailable(AppContext);
 
-	protected override Task<SpeechToTextOptions> GetStartableOptionsAsync()
-	{
-		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
-		return Task.FromResult(DefaultOptions);
-	}
+	// Android 12 and 13 answer a start busy while the app's own replaced recognizer still holds the single session at the recognition service.
+	static bool IsRecognizerBusyRetried => OperatingSystem.IsAndroidVersionAtLeast(31) && !OperatingSystem.IsAndroidVersionAtLeast(34);
 
 	[Fact]
 	public async Task StartListenAsyncThrowsWhenNoRecognitionServiceIsInstalled()
@@ -143,24 +140,6 @@ public sealed partial class SpeechToTextTests
 		Assert.Null(GetListener(speech));
 	}
 
-	// Android 12 and 13 answer a start busy while the app's own replaced recognizer still holds the single session at the recognition service.
-	static bool IsRecognizerBusyRetried => OperatingSystem.IsAndroidVersionAtLeast(31) && !OperatingSystem.IsAndroidVersionAtLeast(34);
-
-	// Must run on the main thread. The listener answers the way the platform does after the toolkit started the recognizer.
-	static IRecognitionListener AttachListeningSession(ISpeechToText speech, bool hadPreviousRecognizer)
-	{
-		var recognizer = SpeechRecognizer.CreateSpeechRecognizer(AppContext) ?? throw new InvalidOperationException("The recognizer could not be created.");
-		var scope = new ListenerScope(speech);
-		SetListenerProperty(speech, scope.Listener, "StartIntent", CreateSpeechIntent(speech, DefaultOptions));
-		SetListenerProperty(speech, scope.Listener, "HadPreviousRecognizer", hadPreviousRecognizer);
-		SetListenerPhase(speech, scope.Listener, "Listening");
-		recognizer.SetRecognitionListener(scope.Listener);
-		SpeechInternals.SetField(speech, "speechRecognizer", recognizer);
-		SpeechInternals.SetField(speech, "listener", scope.Listener);
-
-		return scope.Listener;
-	}
-
 	// The service's answer to the restart's StartListening proves that the restart reached it, and ends the session, so one session cannot
 	// show all three restarts: each row starts after the restarts that earlier busy answers made.
 	[Theory]
@@ -245,5 +224,26 @@ public sealed partial class SpeechToTextTests
 		});
 
 		await AssertNoLateRecognitionServiceAnswerAsync(events);
+	}
+
+	protected override Task<SpeechToTextOptions> GetStartableOptionsAsync()
+	{
+		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
+		return Task.FromResult(DefaultOptions);
+	}
+
+	// Must run on the main thread. The listener answers the way the platform does after the toolkit started the recognizer.
+	static IRecognitionListener AttachListeningSession(ISpeechToText speech, bool hadPreviousRecognizer)
+	{
+		var recognizer = SpeechRecognizer.CreateSpeechRecognizer(AppContext) ?? throw new InvalidOperationException("The recognizer could not be created.");
+		var scope = new ListenerScope(speech);
+		SetListenerProperty(speech, scope.Listener, "StartIntent", CreateSpeechIntent(speech, DefaultOptions));
+		SetListenerProperty(speech, scope.Listener, "HadPreviousRecognizer", hadPreviousRecognizer);
+		SetListenerPhase(speech, scope.Listener, "Listening");
+		recognizer.SetRecognitionListener(scope.Listener);
+		SpeechInternals.SetField(speech, "speechRecognizer", recognizer);
+		SpeechInternals.SetField(speech, "listener", scope.Listener);
+
+		return scope.Listener;
 	}
 }

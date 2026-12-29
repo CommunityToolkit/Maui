@@ -24,7 +24,7 @@ public interface ISegmentedControl : IView
 	Color? TextColor { get; }
 
 	/// <summary>
-	/// Gets the color of the text of the selected segment, or <see langword="null"/> for the platform's default color.
+	/// Gets the color of the text of the selected segment, or <see langword="null"/> for <see cref="TextColor"/> or the platform's default color.
 	/// </summary>
 	Color? SelectedTextColor { get; }
 

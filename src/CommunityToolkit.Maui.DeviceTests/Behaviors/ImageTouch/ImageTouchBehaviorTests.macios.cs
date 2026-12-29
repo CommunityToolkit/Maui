@@ -11,9 +11,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // HandleHover, which the recognizer calls too.
 public partial class ImageTouchBehaviorTests
 {
-	static bool CanAssertPlatformViewIsCollected => true;
-
 	const string touchRecognizerName = "TouchUITapGestureRecognizer";
+
+	static bool CanAssertPlatformViewIsCollected => true;
 
 	static Aspect? GetNativeAspect(PlatformView platformView)
 	{

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import tempfile
 import unittest
@@ -11,24 +12,34 @@ from ensure_ci_always_tests_latest_operating_systems import (issue_for_a_person,
                                                               xcode_changes)
 from ensure_ci_always_tests_latest_operating_systems.data_types import FamilyPlan, PinnedVersions
 from ensure_ci_always_tests_latest_operating_systems.pinned_versions import read_pinned_versions_from_texts
-from ensure_ci_always_tests_latest_operating_systems.version_numbers import major_minor
+from ensure_ci_always_tests_latest_operating_systems.required_xcode import DOTNET_RELEASES_INDEX, read_required_xcode
+from ensure_ci_always_tests_latest_operating_systems.version_numbers import (is_dotted_number, major_minor, numeric_key,
+                                                                              parse_workload_set_band)
 
-from .helpers import fixture
+from .helpers import FakeDownloader, fixture
 from .test_macos_runner_image import make_applications_folder
+from .test_required_xcode import downloads_for_band_11, pinned_with
 
 NOW = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
-LIBRARY_KEY = 'CommunityToolkitLibrary_Xcode_Version'
-SAMPLE_KEY = 'CommunityToolkitSample_Xcode_Version'
+THE_NIGHT_OF_THE_RELEASE_CANDIDATE = datetime(2026, 12, 18, 2, 17, tzinfo=timezone.utc)
+LIBRARY_SET_KEY = 'CommunityToolkitLibrary_WorkloadSet_Version'
+SAMPLE_SET_KEY = 'CommunityToolkitSample_WorkloadSet_Version'
+LIBRARY_XCODE_KEY = 'CommunityToolkitLibrary_Xcode_Version'
+SAMPLE_XCODE_KEY = 'CommunityToolkitSample_Xcode_Version'
 
 
 def repo_text(name: str) -> str:
     return fixture('repo/' + name).decode('utf-8')
 
 
-def pinned_versions(apple_label: str = 'xcode-27', xcode: str = '27.2') -> PinnedVersions:
+def pinned_versions(apple_label: str = 'xcode-27', xcode: str = '27.2', library_set: str = '11.0.100',
+                    sample_set: str = '11.0.101.1', library_xcode: Optional[str] = None) -> PinnedVersions:
     device_tests = repo_text('device-tests.yml').replace('runs-on: xcode-27', 'runs-on: ' + apple_label)
     dotnet_build = repo_text('dotnet-build.yml').replace('xcode-27', apple_label)
-    shared_env = repo_text('shared.env').replace('_Xcode_Version=27.2', '_Xcode_Version=' + xcode)
+    shared_env = (repo_text('shared.env').replace('_Xcode_Version=27.2', '_Xcode_Version=' + xcode)
+                  .replace(LIBRARY_SET_KEY + '=11.0.100', LIBRARY_SET_KEY + '=' + library_set)
+                  .replace(SAMPLE_SET_KEY + '=11.0.101.1', SAMPLE_SET_KEY + '=' + sample_set)
+                  .replace(LIBRARY_XCODE_KEY + '=' + xcode, LIBRARY_XCODE_KEY + '=' + (library_xcode or xcode)))
     return read_pinned_versions_from_texts(device_tests, dotnet_build, shared_env)
 
 
@@ -78,21 +89,53 @@ def listings(**overrides: Any) -> Dict[str, Any]:
     return result
 
 
-def required_xcode(library: str = '27.2', sample: Optional[str] = None, library_maccatalyst: Optional[str] = None,
-                   published: str = '2026-11-01T00:00:00Z', set_version: str = '11.0.100.1',
-                   extra_bands: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    def band_result(band: str, ios: str, maccatalyst: Optional[str]) -> Dict[str, Any]:
-        return {'status': 'ok', 'band': band, 'set_package_version': '11.100.1', 'set_version': set_version,
-                'published': published, 'ios': {'manifest': '27.2.11039', 'band': '11.0.100', 'xcode': ios},
-                'maccatalyst': {'manifest': '27.2.11039', 'band': '11.0.100', 'xcode': maccatalyst or ios}}
+@functools.lru_cache(maxsize=None)
+def _read_real_workload_sets() -> str:
+    downloader = FakeDownloader(dict(downloads_for_band_11(), **{DOTNET_RELEASES_INDEX: fixture('xcode/releases-index.json')}))
+    result = read_required_xcode(downloader, pinned_with('11.0.100', '11.0.x'))
+    return json.dumps(result['bands']['11.0.100']['sets'])
 
-    bands = {'11.0.100': band_result('11.0.100', library, library_maccatalyst)}
-    if sample is not None:
-        bands['11.0.200'] = band_result('11.0.200', sample, None)
-    bands.update(extra_bands or {})
-    return {'status': 'ok', 'toolkit_net_version': '11.0.100', 'latest_net_version': '11.0.x', 'latest_sdk': '11.0.100',
-            'library_pinned_band': '11.0.100', 'sample_band': '11.0.200' if sample is not None else '11.0.100',
-            'bands': bands}
+
+def real_workload_sets() -> List[Dict[str, Any]]:
+    """The five sets of band 11.0.100 that the reader finds in the saved NuGet answers of the night of 2026-12-17."""
+    return json.loads(_read_real_workload_sets())
+
+
+def workload_set(version: str, xcode: str, published: str = '2026-11-01T00:00:00+00:00', maccatalyst_xcode: Optional[str] = None,
+                 listed: bool = True) -> Dict[str, Any]:
+    ios = {'manifest': 'manifest', 'band': parse_workload_set_band(version), 'xcode': xcode}
+    return {'set_version': version, 'set_package_version': version, 'published': published, 'listed': listed, 'status': 'ok',
+            'ios': ios, 'maccatalyst': dict(ios, xcode=maccatalyst_xcode or xcode)}
+
+
+def sort_key_of_set(version: str) -> Any:
+    return numeric_key(version) if is_dotted_number(version) else (0,)
+
+
+def required_xcode(sets: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """What the reader gives the planner: the sets of each band, newest first. Without arguments, the real sets of 12/17."""
+    bands: Dict[str, Any] = {}
+    for entry in sorted(sets if sets is not None else real_workload_sets(), key=lambda entry: sort_key_of_set(entry['set_version']),
+                        reverse=True):
+        band = parse_workload_set_band(entry['set_version'])
+        bands.setdefault(band, {'status': 'ok', 'band': band, 'sets': []})['sets'].append(entry)
+    return {'status': 'ok', 'bands': bands}
+
+
+def required_xcode_with(*extra_sets: Dict[str, Any]) -> Dict[str, Any]:
+    return required_xcode(real_workload_sets() + list(extra_sets))
+
+
+def required_xcode_with_a_set_for_xcode_28() -> Dict[str, Any]:
+    return required_xcode_with(workload_set('11.0.102', '28.0'))
+
+
+def ready_images(build: str) -> Dict[str, Any]:
+    return runner_images(states={'xcode-27-arm64': rollout_state(build)})
+
+
+def release_candidate_night_listings() -> Dict[str, Any]:
+    return listings(**{'xcode-27': listing('xcode-27-20261216')})
 
 
 def branch_rules() -> Dict[str, Any]:
@@ -114,10 +157,10 @@ def with_ga_xcode(source: Dict[str, Any], version: str) -> Dict[str, Any]:
 
 def plan(pinned: Optional[PinnedVersions] = None, required: Optional[Dict[str, Any]] = None,
          the_listings: Optional[Dict[str, Any]] = None, images: Optional[Dict[str, Any]] = None,
-         rules: Optional[Dict[str, Any]] = None) -> FamilyPlan:
+         rules: Optional[Dict[str, Any]] = None, now: datetime = NOW) -> FamilyPlan:
     return xcode_changes.plan_xcode_changes(
         pinned or pinned_versions(), required or required_xcode(), the_listings or listings(),
-        images or runner_images(), rules or branch_rules(), NOW)
+        images or runner_images(), rules or branch_rules(), now)
 
 
 def change_pairs(family_plan: FamilyPlan) -> List[Any]:
@@ -192,9 +235,25 @@ class RolloutReadyTests(unittest.TestCase):
         self.assertTrue(xcode_changes.rollout_ready(listing('macos-26'), states)[0])
 
 
+RC_NIGHT_BUILD = '20261216.0451'
+SAMPLE_SET_LINE = 27
+LIBRARY_SET_LINE = 22
+
+
+def sample_pair_change(old: str, new: str) -> Any:
+    return ('env:' + SAMPLE_SET_KEY, old, new)
+
+
+def library_pair_change(old: str, new: str) -> Any:
+    return ('env:' + LIBRARY_SET_KEY, old, new)
+
+
 class TodayTests(unittest.TestCase):
     def test_today_needs_no_change_and_reports_nothing(self) -> None:
+        # Act
         result = plan()
+
+        # Assert
         self.assertEqual(result.safe_changes, [])
         self.assertEqual(result.changes_for_a_person, [])
         self.assertEqual(result.things_to_check, [])
@@ -202,137 +261,362 @@ class TodayTests(unittest.TestCase):
         self.assertEqual(result.deferred, [])
 
     def test_today_needs_nothing_even_when_the_rollout_state_is_unknown(self) -> None:
+        # Act
         result = plan(images=runner_images(states={'xcode-27-arm64': None}))
+
+        # Assert
         self.assertEqual(result.things_to_check, [])
         self.assertEqual(result.deferred, [])
 
 
-class SameLabelBumpTests(unittest.TestCase):
-    def newer_xcode_listing(self, source: str) -> Dict[str, Any]:
-        return with_ga_xcode(listing(source), '27.3')
+class TheNightOfTheReleaseCandidateTests(unittest.TestCase):
+    """CommunityToolkit/Maui#3569: the newest workload set needed Xcode 27.3, which xcode-27 had only as a release candidate."""
 
-    def test_both_values_change_when_the_listing_is_on_the_deployed_build(self) -> None:
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261104')}))
-        self.assertEqual(change_pairs(result), [
-            ('env:' + LIBRARY_KEY, '27.2', '27.3'), ('env:' + SAMPLE_KEY, '27.2', '27.3')])
+    def plan_the_night(self, the_listings: Optional[Dict[str, Any]] = None, **extra: Any) -> FamilyPlan:
+        return plan(required=extra.pop('required', None), the_listings=the_listings or release_candidate_night_listings(),
+                    images=ready_images(RC_NIGHT_BUILD), now=THE_NIGHT_OF_THE_RELEASE_CANDIDATE, **extra)
+
+    def test_nothing_changes_and_no_item_is_raised_while_the_xcode_is_only_a_release_candidate(self) -> None:
+        # Act
+        result = self.plan_the_night()
+
+        # Assert
+        self.assertEqual(result.safe_changes, [])
+        self.assertEqual(result.changes_for_a_person, [])
+        self.assertEqual(result.things_to_check, [])
+        self.assertEqual(result.source_problems, [])
         self.assertEqual(result.deferred, [])
+
+    def test_the_run_summary_names_the_newer_set_and_the_release_candidate_folder(self) -> None:
+        # Act
+        result = self.plan_the_night()
+
+        # Assert
+        self.assertEqual(result.notes, [
+            "The sample stays on workload set `11.0.101.1` with Xcode 27.2. The newer set `11.0.101.2` needs Xcode 27.3, which "
+            "`xcode-27` doesn't have as a GA release. Seen only as a beta or release candidate: "
+            "`Xcode_27.3_Release_Candidate.app` on `xcode-27`. The sample moves to it when a GA Xcode 27.3 is on the image."])
+
+    def test_the_sample_moves_to_the_new_set_with_its_xcode_once_a_ga_folder_is_on_the_image(self) -> None:
+        # Arrange
+        with_a_ga_folder = with_ga_xcode(listing('xcode-27-20261216'), '27.3')
+
+        # Act
+        result = self.plan_the_night(listings(**{'xcode-27': with_a_ga_folder}))
+
+        # Assert
+        self.assertEqual(change_pairs(result), [
+            sample_pair_change('11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.3')])
         change = result.safe_changes[0]
         self.assertEqual((change.family, change.kind, change.file, change.line, change.inserted_lines),
-                         ('xcode', 'set-xcode-version', '.github/workflows/shared.env', 18, []))
-        self.assertEqual(result.safe_changes[1].line, 21)
+                         ('xcode', 'set-workload-set-and-xcode', '.github/workflows/shared.env', SAMPLE_SET_LINE, []))
+        self.assertEqual(change.description, 'Use workload set 11.0.101.2 with Xcode 27.3 for the sample build')
+        self.assertEqual(change.source, 'workload-sets:11.0.101.2+macos-runner-image:xcode-27@20261216.0451.1')
+        self.assertEqual((result.things_to_check, result.deferred), ([], []))
 
-    def test_the_change_waits_when_the_listing_is_on_the_deploying_build(self) -> None:
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261119')}))
+    def test_the_library_keeps_its_set_while_the_xcode_of_that_set_is_ga(self) -> None:
+        # Arrange
+        with_a_ga_folder = with_ga_xcode(listing('xcode-27-20261216'), '27.3')
+
+        # Act
+        result = self.plan_the_night(listings(**{'xcode-27': with_a_ga_folder}))
+
+        # Assert
+        self.assertNotIn('env:' + LIBRARY_SET_KEY, [change.pin for change in result.safe_changes])
+
+    def test_the_image_preinstalling_a_newer_sdk_band_leaves_the_library_on_its_band(self) -> None:
+        # Arrange
+        with_a_newer_sdk_band = listing('xcode-27-20261216')
+        with_a_newer_sdk_band['dotnet_sdks'].append('11.0.203')
+        required = required_xcode_with(workload_set('11.0.200', '27.3'))
+
+        # Act
+        result = self.plan_the_night(listings(**{'xcode-27': with_a_newer_sdk_band}), required=required)
+
+        # Assert
+        self.assertEqual(result.safe_changes, [])
+        self.assertFalse([note for note in result.notes if '11.0.200' in note and 'band' in note], result.notes)
+
+
+class SetChangeTests(unittest.TestCase):
+    def test_a_set_that_keeps_its_xcode_moves_while_the_image_rolls_out(self) -> None:
+        # Arrange
+        rolling_out = listing('xcode-27-20261119')
+
+        # Act
+        result = plan(pinned=pinned_versions(sample_set='11.0.101'), the_listings=listings(**{'xcode-27': rolling_out}))
+
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101 with Xcode 27.2', '11.0.101.1 with Xcode 27.2')])
+        self.assertEqual(result.deferred, [])
+
+    def test_a_set_that_keeps_its_xcode_still_goes_through_when_nothing_else_waits(self) -> None:
+        # Act
+        result = plan(pinned=pinned_versions(sample_set='11.0.101'))
+
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101 with Xcode 27.2', '11.0.101.1 with Xcode 27.2')])
+        self.assertEqual(result.deferred, [])
+
+    def test_a_set_that_keeps_its_xcode_is_planned_beside_the_deferred_xcode_move_of_the_other_build(self) -> None:
+        # Arrange
+        library_with_an_xcode_that_its_set_does_not_need = pinned_versions(sample_set='11.0.101', library_xcode='27.1')
+        rolling_out = listing('xcode-27-20261119')
+
+        # Act
+        result = plan(pinned=library_with_an_xcode_that_its_set_does_not_need,
+                      the_listings=listings(**{'xcode-27': rolling_out}))
+
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101 with Xcode 27.2', '11.0.101.1 with Xcode 27.2')])
+        self.assertEqual(len(result.deferred), 1)
+        self.assertIn('rollout of `xcode-27-arm64` in progress', result.deferred[0])
+
+    def test_an_xcode_move_waits_while_the_image_rolls_out(self) -> None:
+        # Arrange
+        rolling_out_with_a_ga_xcode = with_ga_xcode(listing('xcode-27-20261119'), '27.3')
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': rolling_out_with_a_ga_xcode}))
+
+        # Assert
         self.assertEqual(result.safe_changes, [])
         self.assertEqual(len(result.deferred), 1)
         self.assertIn('rollout of `xcode-27-arm64` in progress', result.deferred[0])
         self.assertEqual(result.things_to_check, [])
 
+    def test_an_xcode_move_goes_through_when_the_listing_is_on_the_deployed_build(self) -> None:
+        # Arrange
+        with_a_ga_xcode = with_ga_xcode(listing('xcode-27-20261104'), '27.3')
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': with_a_ga_xcode}))
+
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.3')])
+        self.assertEqual(result.deferred, [])
+
     def test_an_unknown_rollout_state_defers_and_says_so(self) -> None:
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261104')}),
+        # Arrange
+        with_a_ga_xcode = with_ga_xcode(listing('xcode-27-20261104'), '27.3')
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': with_a_ga_xcode}),
                       images=runner_images(states={'xcode-27-arm64': None}))
+
+        # Assert
         self.assertEqual(result.safe_changes, [])
         self.assertEqual([thing.key for thing in result.things_to_check], ['rollout-state-unknown:xcode-27-arm64'])
         self.assertTrue(result.deferred)
 
     def test_a_duplicated_apple_label_defers_the_xcode_change_with_a_note(self) -> None:
+        # Arrange
+        with_a_ga_xcode = with_ga_xcode(listing('xcode-27-20261104'), '27.3')
         images = dict(runner_images(), duplicate_labels=['xcode-27'])
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261104')}), images=images)
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': with_a_ga_xcode}), images=images)
+
+        # Assert
         self.assertEqual(result.safe_changes, [])
         self.assertEqual(len(result.deferred), 1)
         self.assertIn('lists `xcode-27` twice', result.deferred[0])
         self.assertTrue(any('lists `xcode-27` twice' in note for note in result.notes), result.notes)
 
     def test_a_duplicated_apple_label_whose_first_row_is_another_image_names_no_unknown_rollout_state(self) -> None:
+        # Arrange
+        with_a_ga_xcode = with_ga_xcode(listing('xcode-27-20261104'), '27.3')
         rows_without_the_xcode_image = [row for row in runner_images()['rows'] if 'xcode-27' not in row['labels']]
         images = dict(runner_images(states={'xcode-27-arm64': None}), rows=rows_without_the_xcode_image,
                       duplicate_labels=['xcode-27'])
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261104')}), images=images)
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': with_a_ga_xcode}), images=images)
+
+        # Assert
         self.assertEqual([thing.key for thing in result.things_to_check], [])
         self.assertEqual(len(result.deferred), 1)
         self.assertIn('lists `xcode-27` twice', result.deferred[0])
 
     def test_a_duplicated_label_that_is_not_involved_defers_nothing(self) -> None:
+        # Arrange
+        with_a_ga_xcode = with_ga_xcode(listing('xcode-27-20261104'), '27.3')
         images = dict(runner_images(), duplicate_labels=['macos-15'])
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261104')}), images=images)
-        self.assertEqual(len(result.safe_changes), 2)
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': with_a_ga_xcode}), images=images)
+
+        # Assert
+        self.assertEqual(len(result.safe_changes), 1)
         self.assertEqual(result.deferred, [])
 
-    def test_a_beta_only_xcode_is_not_on_the_image(self) -> None:
+    def test_an_xcode_that_is_only_a_beta_never_draws_a_set_to_it(self) -> None:
+        # Arrange
         states = {'xcode-27-arm64': rollout_state('20261119.0378')}
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': listing('xcode-27-20261119')}), images=runner_images(states=states))
+
+        # Act
+        result = plan(the_listings=listings(**{'xcode-27': listing('xcode-27-20261119')}), images=runner_images(states=states))
+
+        # Assert
         self.assertEqual(result.safe_changes, [])
-        self.assertEqual([thing.key for thing in result.things_to_check],
-                         ['xcode-not-on-image:27.3:xcode-27'])
-        text = result.things_to_check[0].text
-        self.assertIn('`Xcode_27.3_beta.app` on `xcode-27`', text)
-        self.assertIn('`xcode-27` has GA 27.0, 27.1, 27.2', text)
+        self.assertEqual(result.things_to_check, [])
+        self.assertIn('`Xcode_27.3_beta.app` on `xcode-27`', result.notes[0])
 
-    def test_a_release_candidate_only_xcode_is_not_on_the_image(self) -> None:
-        with_candidate = listing('xcode-27-20261104')
-        with_candidate['xcode_apps'].append(app('Xcode_27.3_Release_Candidate.app', '27.3', 'GM', ['Xcode_27.3.app']))
-        result = plan(required=required_xcode('27.3', '27.3'), the_listings=listings(**{'xcode-27': with_candidate}))
-        self.assertEqual([thing.key for thing in result.things_to_check], ['xcode-not-on-image:27.3:xcode-27'])
-        self.assertIn('`Xcode_27.3_Release_Candidate.app` on `xcode-27`', result.things_to_check[0].text)
+    def test_a_set_whose_ios_and_mac_catalyst_xcodes_differ_is_skipped_with_a_note(self) -> None:
+        # Arrange
+        required = required_xcode_with(workload_set('11.0.101.3', '27.3', maccatalyst_xcode='27.2'))
 
-    def test_the_pinned_xcode_missing_from_the_image_is_its_own_item(self) -> None:
-        without_27_2 = listing('xcode-27-20261104')
-        without_27_2['xcode_apps'] = [a for a in without_27_2['xcode_apps'] if a['version'] != '27.2']
-        result = plan(the_listings=listings(**{'xcode-27': without_27_2}))
-        self.assertEqual([thing.key for thing in result.things_to_check],
-                         ['xcode-missing-on-image:xcode-27:27.2'])
-        self.assertIn('does not have as a GA release', result.things_to_check[0].text)
+        # Act
+        result = plan(required=required)
 
-    def test_ios_and_mac_catalyst_needing_different_xcodes_skips_that_sdk(self) -> None:
-        result = plan(required=required_xcode('27.3', library_maccatalyst='27.2'),
-                      the_listings=listings(**{'xcode-27': self.newer_xcode_listing('xcode-27-20261104')}))
+        # Assert
         self.assertEqual(result.safe_changes, [])
-        self.assertEqual([thing.key for thing in result.things_to_check],
-                         ['xcode-ios-and-maccatalyst-differ:library:11.0.100.1:27.3:27.2',
-                          'xcode-ios-and-maccatalyst-differ:sample:11.0.100.1:27.3:27.2'])
+        self.assertEqual(result.things_to_check, [])
+        self.assertTrue(any('`11.0.101.3` needs Xcode 27.3 for iOS but 27.2 for Mac Catalyst' in note for note in result.notes),
+                        result.notes)
 
-    def test_the_library_uses_the_band_the_image_preinstalls(self) -> None:
-        the_listing = self.newer_xcode_listing('xcode-27-20261104')
-        the_listing['dotnet_sdks'].append('11.0.203')
-        band_200_newer = {'status': 'ok', 'band': '11.0.200', 'set_package_version': '11.200.1',
-                          'set_version': '11.0.200.1', 'published': '2026-11-01T00:00:00Z',
-                          'ios': {'manifest': 'm', 'band': '11.0.100', 'xcode': '27.3'},
-                          'maccatalyst': {'manifest': 'm', 'band': '11.0.100', 'xcode': '27.3'}}
-        result = plan(required=required_xcode('27.2', extra_bands={'11.0.200': band_200_newer}),
-                      the_listings=listings(**{'xcode-27': the_listing}))
-        self.assertEqual(change_pairs(result), [('env:' + LIBRARY_KEY, '27.2', '27.3')])
-        self.assertTrue(any('11.0.200' in note for note in result.notes))
+    def test_a_set_the_reader_could_not_read_is_skipped_with_a_note(self) -> None:
+        # Arrange
+        unreadable = dict(workload_set('11.0.101.3', '27.3'), status='error', ios=None, maccatalyst=None, published='not a date')
 
-    def test_an_image_band_without_a_readable_set_falls_back_to_the_pinned_band(self) -> None:
-        the_listing = listing('xcode-27-20261104')
-        the_listing['dotnet_sdks'].append('11.0.203')
-        result = plan(required=required_xcode('27.2'), the_listings=listings(**{'xcode-27': the_listing}))
+        # Act
+        result = plan(required=required_xcode_with(unreadable))
+
+        # Assert
         self.assertEqual(result.safe_changes, [])
-        self.assertTrue(any('11.0.200' in note and '11.0.100' in note for note in result.notes))
+        self.assertTrue(any('`11.0.101.3` could not be read' in note for note in result.notes), result.notes)
+
+    def test_a_hand_edited_library_xcode_is_repaired_to_the_xcode_of_its_set(self) -> None:
+        # Arrange
+        library_with_another_xcode = pinned_versions(library_xcode='27.1')
+
+        # Act
+        result = plan(pinned=library_with_another_xcode)
+
+        # Assert
+        self.assertEqual(change_pairs(result), [library_pair_change('11.0.100 with Xcode 27.1', '11.0.100 with Xcode 27.2')])
+        self.assertEqual(result.safe_changes[0].line, LIBRARY_SET_LINE)
+
+    def test_the_sample_follows_the_newest_set_into_a_newer_sdk_band_and_the_library_stays(self) -> None:
+        # Arrange
+        required = required_xcode_with(workload_set('11.0.200', '27.2'))
+
+        # Act
+        result = plan(required=required)
+
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101.1 with Xcode 27.2', '11.0.200 with Xcode 27.2')])
+
+    def test_a_build_whose_pin_is_a_preview_set_is_left_alone_with_a_note(self) -> None:
+        # Arrange
+        preview_pin = '11.0.100-rc.2.26513.4'
+        the_pinned = pinned_versions(sample_set=preview_pin)
+        required = required_xcode_with(dict(workload_set(preview_pin, '27.3'), status='error', ios=None, maccatalyst=None))
+
+        # Act
+        result = plan(pinned=the_pinned, required=required)
+
+        # Assert
+        self.assertEqual((result.safe_changes, result.things_to_check, result.deferred), ([], [], []))
+        self.assertEqual(result.notes, [
+            'The sample workload set `11.0.100-rc.2.26513.4` is not a GA workload set version, so the bot leaves it to a person.'])
+
+    def test_a_pin_that_is_not_among_the_sets_the_bot_read_is_left_alone_with_a_note(self) -> None:
+        # Act
+        result = plan(pinned=pinned_versions(sample_set='11.0.150'))
+
+        # Assert
+        self.assertEqual((result.safe_changes, result.things_to_check), ([], []))
+        self.assertEqual(result.notes, [
+            'The sample workload set `11.0.150` is not among the workload sets the bot read, so the bot leaves it alone.'])
+
+    def test_an_unreadable_pinned_set_is_left_alone_with_a_note(self) -> None:
+        # Arrange
+        sets = [entry for entry in real_workload_sets() if entry['set_version'] != '11.0.101.1']
+        sets.append(dict(workload_set('11.0.101.1', '27.2'), status='error', ios=None, maccatalyst=None))
+
+        # Act
+        result = plan(required=required_xcode(sets))
+
+        # Assert
+        self.assertEqual((result.safe_changes, result.things_to_check), ([], []))
+        self.assertEqual(result.notes, ['The sample workload set `11.0.101.1` could not be read, so the bot leaves it alone.'])
 
 
-class DowngradeTests(unittest.TestCase):
+class MissingXcodeTests(unittest.TestCase):
+    def without_xcode_27_2(self, with_27_3_as_a_ga_folder: bool = False) -> Dict[str, Any]:
+        the_listing = listing('xcode-27-20261216')
+        the_listing['xcode_apps'] = [a for a in the_listing['xcode_apps'] if a['version'] != '27.2']
+        return with_ga_xcode(the_listing, '27.3') if with_27_3_as_a_ga_folder else the_listing
+
+    def plan_without_xcode_27_2(self, required: Optional[Dict[str, Any]] = None, with_27_3_as_a_ga_folder: bool = False) -> FamilyPlan:
+        return plan(required=required, the_listings=listings(**{'xcode-27': self.without_xcode_27_2(with_27_3_as_a_ga_folder)}),
+                    images=ready_images(RC_NIGHT_BUILD), now=THE_NIGHT_OF_THE_RELEASE_CANDIDATE)
+
+    def test_the_library_rises_to_the_lowest_usable_set_and_the_sample_to_the_newest(self) -> None:
+        # Arrange
+        required = required_xcode_with(workload_set('11.0.101.3', '27.3'))
+
+        # Act
+        result = self.plan_without_xcode_27_2(required, with_27_3_as_a_ga_folder=True)
+
+        # Assert
+        self.assertEqual(change_pairs(result), [
+            library_pair_change('11.0.100 with Xcode 27.2', '11.0.101.2 with Xcode 27.3'),
+            sample_pair_change('11.0.101.1 with Xcode 27.2', '11.0.101.3 with Xcode 27.3')])
+        self.assertEqual((result.things_to_check, result.deferred), ([], []))
+
+    def test_no_usable_set_is_one_item_for_both_builds_with_the_gone_xcode_in_its_key(self) -> None:
+        # Act
+        result = self.plan_without_xcode_27_2()
+
+        # Assert
+        self.assertEqual(result.safe_changes, [])
+        self.assertEqual([thing.key for thing in result.things_to_check], ['xcode-missing-on-image:xcode-27:27.2'])
+        self.assertEqual(
+            "CI can't build for iOS on `xcode-27`: Xcode 27.2, which the library and the sample pin, is gone from the image, and "
+            'no workload set they could use needs an Xcode the image has as a GA release (library: band 11.0.100 from `11.0.100` up; '
+            'sample: from `11.0.101.1` up). `macos-15` has GA 16.0, 16.1, 16.2, 16.3, 16.4, 26.0, 26.1, 26.2, 26.3; '
+            '`macos-26` has GA 26.0, 26.1, 26.2, 26.3, 26.4, 26.5, 26.6; `xcode-27` has GA 27.0, 27.1. Seen only as a beta or release '
+            'candidate: `Xcode_27.3_Release_Candidate.app` on `xcode-27`. The bot moves the pins as soon as one fits. '
+            'Until then the Apple jobs fail at Set Xcode Version.', result.things_to_check[0].text)
+
+    def test_a_build_that_still_has_its_xcode_is_not_in_the_item(self) -> None:
+        # Arrange
+        library_on_an_xcode_that_the_image_has = pinned_versions(library_xcode='27.1', library_set='11.0.100')
+
+        # Act
+        result = plan(pinned=library_on_an_xcode_that_the_image_has,
+                      required=required_xcode([workload_set('11.0.100', '27.1'), workload_set('11.0.101.1', '27.2')]),
+                      the_listings=listings(**{'xcode-27': self.without_xcode_27_2()}), images=ready_images(RC_NIGHT_BUILD))
+
+        # Assert
+        self.assertEqual([thing.key for thing in result.things_to_check], ['xcode-missing-on-image:xcode-27:27.2'])
+        self.assertNotIn('the library and', result.things_to_check[0].text)
+        self.assertIn('Xcode 27.2, which the sample pins,', result.things_to_check[0].text)
+
+
+class NewestSetWithAnOlderXcodeTests(unittest.TestCase):
     def run_with_publication(self, hours_ago: int) -> FamilyPlan:
         published = (NOW - timedelta(hours=hours_ago)).strftime('%Y-%m-%dT%H:%M:%S.0000000Z')
-        return plan(required=required_xcode('27.1', '27.1', published=published))
+        sets = [workload_set('11.0.101.2', '27.1', published=published), workload_set('11.0.101.1', '27.2'),
+                workload_set('11.0.100', '27.2')]
+        return plan(required=required_xcode(sets))
 
-    def test_a_set_published_three_hours_ago_waits(self) -> None:
+    def test_a_set_published_three_hours_ago_is_skipped_with_a_note(self) -> None:
+        # Act
         result = self.run_with_publication(3)
-        self.assertEqual(result.safe_changes, [])
-        self.assertEqual(len(result.deferred), 1)
-        self.assertIn('less than 24 hours ago', result.deferred[0])
+
+        # Assert
+        self.assertEqual((result.safe_changes, result.deferred, result.things_to_check), ([], [], []))
+        self.assertTrue(any('published less than 24 hours ago' in note for note in result.notes), result.notes)
 
     def test_a_set_published_thirty_hours_ago_is_followed(self) -> None:
+        # Act
         result = self.run_with_publication(30)
-        self.assertEqual(change_pairs(result), [
-            ('env:' + LIBRARY_KEY, '27.2', '27.1'), ('env:' + SAMPLE_KEY, '27.2', '27.1')])
+
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.1')])
         self.assertEqual(result.deferred, [])
 
 
@@ -344,7 +628,7 @@ class LabelSwitchTests(unittest.TestCase):
         return listings(**{'xcode-27': old_image, 'xcode-28': xcode_28_listing()})
 
     def test_the_major_switch_is_one_change_for_a_person(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
         self.assertEqual(result.safe_changes, [])
         self.assertEqual(result.things_to_check, [])
@@ -354,27 +638,32 @@ class LabelSwitchTests(unittest.TestCase):
         self.assertEqual(change.title, 'Move the Apple jobs from `xcode-27` to `xcode-28`')
         self.assertEqual(change.patch_file, 'patches/xcode-label_xcode-27_xcode-28.patch')
         kinds = sorted(c.kind for c in change.changes)
-        self.assertEqual(kinds, ['insert-ios-leg'] + ['replace-runner-label'] * 5 + ['set-xcode-version'] * 2)
+        self.assertEqual(kinds, ['insert-ios-leg'] + ['replace-runner-label'] * 5 + ['set-workload-set-and-xcode'] * 2)
 
-    def test_the_change_that_holds_back_xcode_is_never_dismissed_by_a_close(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+    def test_the_move_to_a_new_label_is_never_dismissed_by_a_close_and_does_not_turn_the_run_red(self) -> None:
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
+
+        # Assert
         key = result.changes_for_a_person[0].key
         self.assertTrue(key.startswith(issue_for_a_person.KEY_PREFIXES_A_CLOSE_NEVER_DISMISSES), key)
         self.assertFalse(key.startswith(issue_for_a_person.KEY_PREFIXES_THAT_TURN_THE_RUN_RED), key)
 
     def test_a_duplicated_target_label_defers_the_switch(self) -> None:
         images = dict(runner_images(with_xcode_28=True), duplicate_labels=['xcode-28'])
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(), images=images)
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(), images=images)
         self.assertEqual((result.safe_changes, result.changes_for_a_person), ([], []))
         self.assertTrue(any('lists `xcode-28` twice' in reason for reason in result.deferred), result.deferred)
 
     def test_the_patch_edits_hold_the_values_the_new_label_needs(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
         changes = result.changes_for_a_person[0].changes
-        env_changes = [(c.pin, c.old, c.new, c.line) for c in changes if c.kind == 'set-xcode-version']
-        self.assertEqual(env_changes, [('env:' + LIBRARY_KEY, '27.2', '28.0', 18), ('env:' + SAMPLE_KEY, '27.2', '28.0', 21)])
+        env_changes = [(c.pin, c.old, c.new, c.line) for c in changes if c.kind == 'set-workload-set-and-xcode']
+        self.assertEqual(env_changes, [
+            ('env:' + LIBRARY_SET_KEY, '11.0.100 with Xcode 27.2', '11.0.102 with Xcode 28.0', LIBRARY_SET_LINE),
+            ('env:' + SAMPLE_SET_KEY, '11.0.101.1 with Xcode 27.2', '11.0.102 with Xcode 28.0', SAMPLE_SET_LINE)])
         label_changes = [(c.file.split('/')[-1], c.line, c.old, c.new) for c in changes if c.kind == 'replace-runner-label']
         self.assertEqual(sorted(label_changes), sorted([
             ('device-tests.yml', 551, 'xcode-27', 'xcode-28'), ('device-tests.yml', 673, 'xcode-27', 'xcode-28'),
@@ -388,7 +677,7 @@ class LabelSwitchTests(unittest.TestCase):
             'apple-label:.github/workflows/dotnet-build.yml:build_library']))
 
     def test_the_old_ios_major_keeps_a_leg_on_the_old_label(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
         leg = [c for c in result.changes_for_a_person[0].changes if c.kind == 'insert-ios-leg'][0]
         self.assertEqual((leg.file, leg.line, leg.new, leg.pin), ('.github/workflows/device-tests.yml', 776, '27.3', 'ios-leg:27'))
@@ -409,7 +698,7 @@ class LabelSwitchTests(unittest.TestCase):
     def plan_old_ios_leg(self, the_listings: Dict[str, Any]) -> Optional[Any]:
         build = '.'.join(the_listings['xcode-27']['image']['version'].split('.')[:2])
         images = runner_images(with_xcode_28=True, states={'xcode-27-arm64': rollout_state(build)})
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=the_listings, images=images)
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=the_listings, images=images)
         legs = [c for c in result.changes_for_a_person[0].changes if c.kind == 'insert-ios-leg']
         self.assertLessEqual(len(legs), 1)
         self.last_notes = result.notes
@@ -578,7 +867,7 @@ class LabelSwitchTests(unittest.TestCase):
         device_tests = repo_text('device-tests.yml').replace("ios-version: '26.5'", "ios-version: '%s'" % identifier, 1)
         pinned = read_pinned_versions_from_texts(device_tests, repo_text('dotnet-build.yml'), repo_text('shared.env'))
         self.assertEqual(pinned.ios_legs[0].ios_version, identifier)
-        result = plan(pinned=pinned, required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        result = plan(pinned=pinned, required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
         self.assertEqual([c.new for c in result.changes_for_a_person[0].changes if c.kind == 'insert-ios-leg'], ['27.3'])
 
@@ -659,7 +948,7 @@ class LabelSwitchTests(unittest.TestCase):
         self.assertEqual(xcode_changes.list_ga_ios_runtime_versions(the_listings['xcode-27']), ['18.4', '18.5'])
 
     def test_the_steps_name_both_required_checks_and_their_new_names(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True))
         steps = '\n'.join(result.changes_for_a_person[0].steps)
         self.assertIn('`Build Library (xcode-27)` with `Build Library (xcode-28)`', steps)
@@ -669,80 +958,121 @@ class LabelSwitchTests(unittest.TestCase):
         self.assertIn('git apply -3', steps)
         self.assertIn('Another maintainer approves', steps)
         self.assertEqual(
-            "Workload set `11.0.100.1` needs Xcode 28.0, which only `xcode-28` has as a GA release. The bot doesn't make this "
-            'change itself: required checks are named after the label.', result.changes_for_a_person[0].why)
+            "Workload set `11.0.102` needs Xcode 28.0, which only `xcode-28` has as a GA release. The bot doesn't make this "
+            'change itself: required checks are named after the label. The patch also moves the library to workload set '
+            '`11.0.102` with Xcode 28.0.', result.changes_for_a_person[0].why)
 
-    def test_the_why_names_each_sdk_when_the_two_workload_sets_differ(self) -> None:
-        sets = required_xcode('28.0', '28.0')
-        sets['bands']['11.0.200']['set_version'] = '11.0.200.1'
-        result = plan(required=sets, the_listings=self.switch_listings(), images=runner_images(with_xcode_28=True))
+    def test_the_why_names_the_library_set_when_it_differs_from_the_samples(self) -> None:
+        # Arrange
+        required = required_xcode_with(workload_set('11.0.102', '28.0'), workload_set('11.0.103', '28.0'))
+
+        # Act
+        result = plan(required=required, the_listings=self.switch_listings(), images=runner_images(with_xcode_28=True))
+
+        # Assert
         self.assertEqual(
-            "The library's workload set `11.0.100.1` needs Xcode 28.0 and the sample's workload set `11.0.200.1` needs Xcode 28.0, "
-            "which only `xcode-28` has as a GA release. The bot doesn't make this change itself: required checks are named after "
-            'the label.', result.changes_for_a_person[0].why)
+            "Workload set `11.0.103` needs Xcode 28.0, which only `xcode-28` has as a GA release. The bot doesn't make this "
+            'change itself: required checks are named after the label. The patch also moves the library to workload set '
+            '`11.0.102` with Xcode 28.0.', result.changes_for_a_person[0].why)
 
-    def test_a_sample_skipped_because_ios_and_mac_catalyst_differ_still_has_to_fit_the_new_label(self) -> None:
-        sets = required_xcode('28.0', '28.0')
-        sets['bands']['11.0.200']['maccatalyst']['xcode'] = '27.2'
-        result = plan(required=sets, the_listings=self.switch_listings(), images=runner_images(with_xcode_28=True))
-        self.assertEqual(result.changes_for_a_person, [])
-        self.assertEqual(result.safe_changes, [])
-        self.assertIn('xcode-label-cannot-host-both:xcode-27:xcode-28', [thing.key for thing in result.things_to_check])
+    def test_a_set_for_the_new_label_whose_ios_and_mac_catalyst_xcodes_differ_draws_no_move(self) -> None:
+        # Arrange
+        required = required_xcode_with(workload_set('11.0.102', '28.0', maccatalyst_xcode='27.2'))
 
-    def test_a_sample_with_no_workload_set_for_its_band_still_has_to_fit_the_new_label(self) -> None:
-        sets = required_xcode('28.0', '28.0')
-        del sets['bands']['11.0.200']
-        result = plan(required=sets, the_listings=self.switch_listings(), images=runner_images(with_xcode_28=True))
-        self.assertEqual(result.changes_for_a_person, [])
-        self.assertEqual(result.safe_changes, [])
+        # Act
+        result = plan(required=required, the_listings=self.switch_listings(), images=runner_images(with_xcode_28=True))
+
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.safe_changes, result.things_to_check), ([], [], []))
+
+    def test_a_new_label_that_only_a_newer_sdk_band_has_an_xcode_for_cannot_host_both_builds(self) -> None:
+        # Arrange
+        required = required_xcode_with(workload_set('11.0.200', '28.0'))
+
+        # Act
+        result = plan(required=required, the_listings=self.switch_listings(), images=runner_images(with_xcode_28=True))
+
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.safe_changes), ([], []))
         self.assertEqual([thing.key for thing in result.things_to_check], ['xcode-label-cannot-host-both:xcode-27:xcode-28'])
+        self.assertEqual(
+            "The Apple jobs can't move to `xcode-28`, where the sample could use workload set `11.0.200`: no workload set of the "
+            "library's band 11.0.100 from `11.0.100` up needs an Xcode that `xcode-28` has as a GA release, and one label drives "
+            'both builds.', result.things_to_check[0].text)
 
     def test_an_unknown_rollout_state_of_the_new_label_is_a_thing_to_check(self) -> None:
         images = runner_images(with_xcode_28=True, states={'xcode-28-arm64': None})
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(), images=images)
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(), images=images)
         self.assertEqual(result.changes_for_a_person, [])
         self.assertEqual([thing.key for thing in result.things_to_check], ['rollout-state-unknown:xcode-28-arm64'])
         self.assertTrue(any('the move to it waits' in reason for reason in result.deferred))
 
     def test_unreadable_branch_rules_still_give_steps(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=True),
                       rules={'status': 'error', 'error': 'x', 'required_checks': []})
         steps = '\n'.join(result.changes_for_a_person[0].steps)
         self.assertIn('could not read the `main` ruleset', steps)
 
-    def test_a_switch_night_puts_the_other_sdks_safe_change_in_the_persons_patch(self) -> None:
-        result = plan(required=required_xcode('28.0', '27.3'),
-                      the_listings=listings(**{'xcode-27': with_ga_xcode(listing('xcode-27-20261104'), '27.3'),
-                                               'xcode-28': dict(xcode_28_listing(), xcode_apps=[
-                                                   app('Xcode_28.app', '28.0'), app('Xcode_27.3.app', '27.3')])}),
-                      images=runner_images(with_xcode_28=True))
-        self.assertEqual(result.safe_changes, [])
-        env = [(c.pin, c.new) for c in result.changes_for_a_person[0].changes if c.kind == 'set-xcode-version']
-        self.assertEqual(env, [('env:' + LIBRARY_KEY, '28.0'), ('env:' + SAMPLE_KEY, '27.3')])
+    def test_the_current_labels_changes_stay_in_the_pull_request_beside_the_label_move(self) -> None:
+        # Arrange
+        old_image_with_a_newer_ga_xcode = with_ga_xcode(self.switch_listings()['xcode-27'], '27.3')
 
-    def test_the_label_cannot_host_both_when_a_final_value_is_missing_there(self) -> None:
-        result = plan(required=required_xcode('28.0', '27.2'), the_listings=self.switch_listings(),
-                      images=runner_images(with_xcode_28=True))
-        self.assertEqual(result.changes_for_a_person, [])
-        self.assertEqual([thing.key for thing in result.things_to_check],
-                         ['xcode-label-cannot-host-both:xcode-27:xcode-28'])
+        # Act
+        result = plan(the_listings=dict(self.switch_listings(), **{'xcode-27': old_image_with_a_newer_ga_xcode}),
+                      required=required_xcode_with_a_set_for_xcode_28(), images=runner_images(with_xcode_28=True))
 
-    def test_a_label_missing_from_the_readme_is_reported_as_not_on_the_image(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(),
+        # Assert
+        self.assertEqual(change_pairs(result), [sample_pair_change('11.0.101.1 with Xcode 27.2', '11.0.101.2 with Xcode 27.3')])
+        self.assertEqual([change.new for change in result.changes_for_a_person[0].changes if change.kind == 'set-workload-set-and-xcode'],
+                         ['11.0.102 with Xcode 28.0', '11.0.102 with Xcode 28.0'])
+
+    def test_the_move_keeps_the_library_on_its_set_when_the_new_label_has_its_xcode_too(self) -> None:
+        # Arrange
+        new_image_with_both_xcodes = dict(xcode_28_listing(), xcode_apps=[app('Xcode_28.app', '28.0'), app('Xcode_27.2.app', '27.2')])
+
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(),
+                      the_listings=dict(self.switch_listings(), **{'xcode-28': new_image_with_both_xcodes}),
+                      images=runner_images(with_xcode_28=True))
+
+        # Assert
+        pins = [change.pin for change in result.changes_for_a_person[0].changes if change.kind == 'set-workload-set-and-xcode']
+        self.assertEqual(pins, ['env:' + SAMPLE_SET_KEY])
+
+    def test_a_label_missing_from_the_readme_gets_no_move_and_no_item_and_the_run_summary_names_the_set(self) -> None:
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(),
                       images=runner_images(with_xcode_28=False))
-        self.assertEqual(result.changes_for_a_person, [])
-        self.assertEqual([thing.key for thing in result.things_to_check], ['xcode-not-on-image:28.0:xcode-27'])
 
-    def test_a_target_label_that_was_not_listed_is_reported_as_not_on_the_image(self) -> None:
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=listings(),
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.things_to_check), ([], []))
+        self.assertTrue(any('`11.0.102` needs Xcode 28.0' in note for note in result.notes), result.notes)
+        self.assertTrue(any('once the Apple label moves to `xcode-28`' in note for note in result.notes), result.notes)
+
+    def test_a_new_label_that_has_the_xcode_only_as_a_release_candidate_gets_no_move_and_no_item(self) -> None:
+        # Arrange
+        new_image_with_a_candidate = dict(xcode_28_listing(), xcode_apps=[app('Xcode_28_Release_Candidate.app', '28.0', 'GM', ['Xcode_28.app'])])
+
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(),
+                      the_listings=dict(self.switch_listings(), **{'xcode-28': new_image_with_a_candidate}),
                       images=runner_images(with_xcode_28=True))
-        self.assertEqual(result.changes_for_a_person, [])
-        self.assertEqual([thing.key for thing in result.things_to_check], ['xcode-not-on-image:28.0:xcode-27'])
+
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.things_to_check, result.safe_changes), ([], [], []))
+
+    def test_a_target_label_that_was_not_listed_gets_no_move_and_no_item(self) -> None:
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=listings(),
+                      images=runner_images(with_xcode_28=True))
+
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.things_to_check), ([], []))
 
     def test_the_move_waits_while_the_new_label_is_still_rolling_out(self) -> None:
         images = runner_images(with_xcode_28=True, states={'xcode-28-arm64': rollout_state('20270501.0001', 'Deploying to 20270601.0100')})
-        result = plan(required=required_xcode('28.0', '28.0'), the_listings=self.switch_listings(), images=images)
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(), the_listings=self.switch_listings(), images=images)
         self.assertEqual(result.changes_for_a_person, [])
         self.assertTrue(any('xcode-28-arm64' in reason for reason in result.deferred))
 
@@ -786,16 +1116,20 @@ class SourceProblemTests(unittest.TestCase):
         result = plan(images=images)
         self.assertEqual((result.source_problems, result.things_to_check, result.safe_changes), ([], [], []))
 
-    def test_a_readme_problem_defers_a_label_switch_as_not_on_the_image(self) -> None:
+    def test_a_readme_problem_gives_no_label_move_and_no_item(self) -> None:
+        # Arrange
         images = {'status': 'error', 'error': 'bad readme', 'rows': [], 'rollout_states': {}, 'rollout_states_error': None}
-        result = plan(required=required_xcode('28.0', '28.0'), images=images)
-        self.assertEqual(result.changes_for_a_person, [])
-        self.assertTrue(result.deferred)
+
+        # Act
+        result = plan(required=required_xcode_with_a_set_for_xcode_28(),
+                      the_listings=listings(**{'xcode-28': xcode_28_listing()}), images=images)
+
+        # Assert
+        self.assertEqual((result.changes_for_a_person, result.things_to_check), ([], []))
 
     def test_an_unreadable_readme_defers_a_needed_change_without_blaming_a_rollout_state(self) -> None:
         images = {'status': 'error', 'error': 'bad readme', 'rows': [], 'rollout_states': {}, 'rollout_states_error': None}
-        result = plan(required=required_xcode('27.3', '27.3'),
-                      the_listings=listings(**{'xcode-27': listing('xcode-27-20261104')}), images=images)
+        result = plan(the_listings=listings(**{'xcode-27': with_ga_xcode(listing('xcode-27-20261104'), '27.3')}), images=images)
         self.assertEqual(result.deferred, ['the runner images README could not be read; Xcode change waits'])
         self.assertIn('The runner images README could not be read; Xcode change waits.', result.notes)
         self.assertEqual(result.things_to_check, [])

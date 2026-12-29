@@ -362,10 +362,25 @@ public sealed class ValidationBehaviorValuePropertyNameTests : CommunityToolkitH
 		}
 	}
 
-	async Task AssertValueEventually(ValidationBehavior behavior, object? expected)
+	static async Task AssertValueEventually(ValidationBehavior behavior, object? expected)
 	{
 		await Wait(() => Equals(behavior.Value, expected), timeout: 3000);
 		Assert.Equal(expected, behavior.Value);
+	}
+
+	internal sealed class ClrPropertyView : ContentView
+	{
+		string? amount;
+
+		public string? Amount
+		{
+			get => amount;
+			set
+			{
+				amount = value;
+				OnPropertyChanged();
+			}
+		}
 	}
 
 	sealed class CapturingValidationBehavior : ValidationBehavior
@@ -403,21 +418,6 @@ public sealed class ValidationBehaviorValuePropertyNameTests : CommunityToolkitH
 		{
 			get => (int)GetValue(AmountProperty);
 			set => SetValue(AmountProperty, value);
-		}
-	}
-
-	internal sealed class ClrPropertyView : ContentView
-	{
-		string? amount;
-
-		public string? Amount
-		{
-			get => amount;
-			set
-			{
-				amount = value;
-				OnPropertyChanged();
-			}
 		}
 	}
 }

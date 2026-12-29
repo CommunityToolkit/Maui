@@ -19,6 +19,14 @@ public class DeclarationCodeFixTests
 	const string implementImplicitlyKey = "MCTSG006:ImplementImplicitly";
 	const string callBaseKey = "MCTSG027:CallBase";
 
+	const string creatorAttribute = "[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]";
+
+	const string interfaceWithText = "\npublic interface IHasText\n{\n\tstring Text { get; set; }\n}\n";
+
+	const string overrideBase = "public partial class Base : View\n{\n\t[BindableProperty]\n\tpublic virtual partial string Text { get; set; }\n\n\t[BindableProperty]\n\tpublic virtual partial string Icon { get; set; }\n\n\t[BindableProperty]\n\tpublic virtual partial string Item { get; init; }\n}\n\n";
+
+	const string ideInterface = "public interface IHasText { string Text { get; set; } }\n\n";
+
 	// Several names start with I, which Turkish and Azerbaijani case-map differently, so a fix or title that changed casing with the current culture would show.
 	public static TheoryData<string, string, string> AddPartialRows => new()
 	{
@@ -89,52 +97,6 @@ public class DeclarationCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(AddPartialRows))]
-	public Task AddPartial_AddsPartialToThePropertyAndEveryContainingType(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddPartial_FixAllInDocument_AddsPartialToASharedContainingTypeOnce(string cultureName)
-	{
-		var source = CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }\n\n\t[BindableProperty]\n\tpublic int {|MCTSG018:Icon|} { get; set; }", "public class Host : View")
-			+ "\npublic class Second : View\n{\n\t[BindableProperty]\n\tpublic int {|MCTSG018:Index|} { get; set; }\n}\n";
-		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int Icon { get; set; }", "public partial class Host : View")
-			+ "\npublic partial class Second : View\n{\n\t[BindableProperty]\n\tpublic partial int Index { get; set; }\n}\n";
-
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, expectedTitle: null);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddPartial_FixAllInProjectAndSolution_FixesEveryDocument(string cultureName)
-	{
-		var source = CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }", "public class Host : View");
-		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }", "public partial class Host : View");
-		var otherSource = $"{HostHeader}public class Other : View\n{{\n\t[BindableProperty]\n\tpublic int {{|MCTSG018:Icon|}} {{ get; set; }}\n}}\n";
-		var otherFixedSource = $"{HostHeader}public partial class Other : View\n{{\n\t[BindableProperty]\n\tpublic partial int Icon {{ get; set; }}\n}}\n";
-
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddPartial_OffersTheFixUnderCSharp13WhenThePropertyHasNoInitializer(string cultureName) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(
-			cultureName,
-			CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }"),
-			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }"),
-			addPartialKey,
-			"Make 'Number' partial",
-			LanguageVersion.CSharp13);
-
 	// Each row blocks the fix because the result would not compile or would not be what the developer wrote.
 	public static TheoryData<string, LanguageVersion> AddPartialNoFixRows => new()
 	{
@@ -150,11 +112,6 @@ public class DeclarationCodeFixTests
 		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { {|CS8051:set|}; }"), LanguageVersion.Preview },
 		{ CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { {|CS8051:init|}; }"), LanguageVersion.Preview },
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(AddPartialNoFixRows))]
-	public Task AddPartial_OffersNoFixWhenTheResultWouldNotBuildOrWouldChangeTheUsersCode(string cultureName, string source, LanguageVersion languageVersion) =>
-		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, languageVersion);
 
 	public static TheoryData<string, string, string> AddGetterRows => new()
 	{
@@ -189,23 +146,6 @@ public class DeclarationCodeFixTests
 			"Add a getter to 'Level'"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(AddGetterRows))]
-	public Task AddGetter_InsertsAGetterBeforeTheSetter(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addGetterKey, title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task AddGetter_FixAll_FixesEveryProperty(string cultureName)
-	{
-		var source = CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Number|} { set; }\n\n\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Icon|} { init; }");
-		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int Icon { get; init; }");
-
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addGetterKey, expectedTitle: null);
-	}
 
 	public static TheoryData<string, string, string> RemoveStaticRows => new()
 	{
@@ -246,36 +186,12 @@ public class DeclarationCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(RemoveStaticRows))]
-	public Task RemoveStatic_RemovesTheStaticModifierAndKeepsTheRest(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, title);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task RemoveStatic_FixAll_FixesEveryProperty(string cultureName)
-	{
-		var source = CreateHost("\t[BindableProperty]\n\tpublic static partial int {|MCTSG017:Number|} { get; set; }\n\n\t[BindableProperty]\n\tinternal static partial int {|MCTSG017:Icon|} { get; set; }");
-		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tinternal partial int Icon { get; set; }");
-
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, expectedTitle: null);
-	}
-
 	// Each row blocks 'partial', so the property would still have an MCTSG018 or MCTSG020 error after 'static' is removed.
 	public static TheoryData<string> RemoveStaticNoFixRows => new()
 	{
 		CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { get => field; set => field = value; }"),
 		CreateHost("\t[BindableProperty]\n\tpublic static int {|MCTSG017:Number|} { {|CS8051:set|}; }"),
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(RemoveStaticNoFixRows))]
-	public Task RemoveStatic_OffersNoFixWhenPartialCannotBeAdded(string cultureName, string source) =>
-		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source);
-
-	const string creatorAttribute = "[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]";
 
 	public static TheoryData<string, string, string> RemoveInitializerRows => new()
 	{
@@ -295,11 +211,6 @@ public class DeclarationCodeFixTests
 			"Remove the initializer of 'Index'"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(RemoveInitializerRows))]
-	public Task RemoveInitializer_RemovesTheInitializerAndKeepsTheCreator(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, title, codeActionIndex: 0);
 
 	public static TheoryData<string, string, string> RemoveCreatorRows => new()
 	{
@@ -339,35 +250,6 @@ public class DeclarationCodeFixTests
 			"Remove DefaultValueCreatorMethodName from 'Level' to use its initializer"
 		},
 	};
-
-	[Theory]
-	[CultureMemberData(nameof(RemoveCreatorRows))]
-	public Task RemoveCreator_RemovesTheNamedArgumentAndKeepsTheCreatorMethod(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, title, codeActionIndex: 1);
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task InitializerIgnored_FixAllWithRemoveInitializer_FixesEveryProperty(string cultureName)
-	{
-		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
-		var fixedSource = CreateHost($"\t{creatorAttribute}\n\tpublic partial int Number {{ get; set; }}\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int Icon {{ get; set; }}\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
-
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null, codeActionIndex: 0);
-	}
-
-	[Theory]
-	[InlineData("")]
-	[InlineData("tr-TR")]
-	[InlineData("az-Latn-AZ")]
-	public Task InitializerIgnored_FixAllWithRemoveCreator_FixesEveryProperty(string cultureName)
-	{
-		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber), DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
-		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; } = 5;\n\n\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Icon { get; set; } = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
-
-		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, expectedTitle: null, codeActionIndex: 1);
-	}
 
 	public static TheoryData<string, string, string> ClosestAccessibilityRows => new()
 	{
@@ -418,11 +300,6 @@ public class DeclarationCodeFixTests
 		},
 	};
 
-	[Theory]
-	[CultureMemberData(nameof(ClosestAccessibilityRows))]
-	public Task UnsupportedAccessibility_ClosestAction_WidensToTheNearestSupportedAccessibilityAndKeepsAccessorModifiers(string cultureName, string source, string fixedSource, string title) =>
-		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, closestAccessibilityKey, title, codeActionIndex: 0);
-
 	public static TheoryData<string, string, string, string, int> OtherAccessibilityRows => new()
 	{
 		{
@@ -456,6 +333,262 @@ public class DeclarationCodeFixTests
 			internalAccessibilityKey, "Make 'Inset' internal", 2
 		},
 	};
+
+	// Each row blocks every accessibility action because the result would not compile, or because another MCTSG rule would report the property next.
+	public static TheoryData<string> UnsupportedAccessibilityNoFixRows => new()
+	{
+		{ $"{HostHeader}public class Base : View\n{{\n\tprotected virtual string Text {{ get; set; }} = \"\";\n}}\n\npublic partial class Host : Base\n{{\n\t[BindableProperty]\n\tprotected override partial string {{|MCTSG005:Text|}} {{ get; set; }}\n}}\n" },
+		{ $"{HostHeader}public partial class Host : View\n{{\n\tprivate enum Mode\n\t{{\n\t\tOn,\n\t}}\n\n\t[BindableProperty]\n\tprivate partial Mode {{|MCTSG005:Current|}} {{ get; set; }}\n}}\n" },
+		{ CreateHost("\t[BindableProperty]\n\tprivate int {|MCTSG005:Number|} { get; set; }") },
+		{ CreateHost("\t[BindableProperty]\n\tprivate static partial int {|MCTSG005:Number|} { get; set; }") },
+		{ CreateHost("\t[BindableProperty]\n\tprivate partial int {|MCTSG005:Number|} { set; }") },
+		{ $"{HostHeader}public partial class Host : View\n{{\n\tprotected enum Mode\n\t{{\n\t\tOn,\n\t}}\n\n\t[BindableProperty]\n\tprotected partial Mode {{|MCTSG005:Current|}} {{ get; set; }}\n}}\n" },
+		{ $"{HostHeader}public partial class Host\n{{\n\t[BindableProperty]\n\tprivate partial string {{|MCTSG005:Text|}} {{ get; set; }}\n}}\n" },
+	};
+
+	public static TheoryData<string, string, string> ImplementImplicitlyRows => new()
+	{
+		{
+			CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
+			CreateHost("\t[BindableProperty]\n\tpublic partial string Text { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
+			"Implement 'Text' implicitly"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpartial string IHasIcon.{|MCTSG006:{|CS0754:{|CS9248:Icon|}|}|} { get; set; }", "public partial class Host : View, IHasIcon") + "\npublic interface IHasIcon\n{\n\tstring Icon { get; set; }\n}\n",
+			CreateHost("\t[BindableProperty]\n\tpublic partial string Icon { get; set; }", "public partial class Host : View, IHasIcon") + "\npublic interface IHasIcon\n{\n\tstring Icon { get; set; }\n}\n",
+			"Implement 'Icon' implicitly"
+		},
+		{
+			CreateHost("\t[BindableProperty] partial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; } // keep this comment\n\n\tpublic int Other { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
+			CreateHost("\t[BindableProperty] public partial string Text { get; set; } // keep this comment\n\n\tpublic int Other { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
+			"Implement 'Text' implicitly"
+		},
+		{
+			CreateHost("\t/// <inheritdoc/>\n\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|}\n\t{\n\t\tget;\n\t\tset;\n\t}", "public partial class Host : View, IHasText") + interfaceWithText,
+			CreateHost("\t/// <inheritdoc/>\n\t[BindableProperty]\n\tpublic partial string Text\n\t{\n\t\tget;\n\t\tset;\n\t}", "public partial class Host : View, IHasText") + interfaceWithText,
+			"Implement 'Text' implicitly"
+		},
+		{
+			CreateHost("\t[BindableProperty]\n\tpartial int IHasValue<int>.{|MCTSG006:{|CS0754:{|CS9248:Value|}|}|} { get; set; }", "public partial class Host : View, IHasValue<int>") + "\npublic interface IHasValue<T>\n{\n\tT Value { get; set; }\n}\n",
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Value { get; set; }", "public partial class Host : View, IHasValue<int>") + "\npublic interface IHasValue<T>\n{\n\tT Value { get; set; }\n}\n",
+			"Implement 'Value' implicitly"
+		},
+	};
+
+	public static TheoryData<string> ExplicitInterfaceNoFixRows => new()
+	{
+		{ CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }\n\n\tpublic string Text { get; set; } = \"\";", "public partial class Host : View, IHasText") + interfaceWithText },
+		{ $"{HostHeader}internal enum Mode\n{{\n\tOn,\n}}\n\ninternal interface IHasMode\n{{\n\tMode Current {{ get; set; }}\n}}\n\npublic partial class Host : View, IHasMode\n{{\n\t[BindableProperty]\n\tpartial Mode IHasMode.{{|MCTSG006:{{|CS0754:{{|CS9248:Current|}}|}}|}} {{ get; set; }}\n}}\n" },
+		{ CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }", "public partial class Host : Label, IHasText") + interfaceWithText },
+		{ CreateHost("\t[BindableProperty]\n\tint IHasNumber.{|MCTSG006:Number|} { get; set; }", "public partial class Host : View, IHasNumber") + "\npublic interface IHasNumber\n{\n\tint Number { get; set; }\n}\n" },
+	};
+
+	public static TheoryData<string, string, string> CallBaseRows => new()
+	{
+		{
+			CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
+			CreateOverride("\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
+			"Call the base property from 'Text'"
+		},
+		{
+			CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Item|} { get; init; }"),
+			CreateOverride("\tpublic override string Item { get => base.Item; init => base.Item = value; }"),
+			"Call the base property from 'Item'"
+		},
+		{
+			CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Icon|} { get; }"),
+			CreateOverride("\tpublic override string Icon { get => base.Icon; }"),
+			"Call the base property from 'Icon'"
+		},
+		{
+			CreateOverride("\t/// <summary>The text.</summary>\n\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic override partial string {|MCTSG027:Text|}\n\t{\n\t\tget; // read it\n\t\tset;\n\t}"),
+			CreateOverride("\t/// <summary>The text.</summary>\n\tpublic override string Text\n\t{\n\t\tget => base.Text; // read it\n\t\tset => base.Text = value;\n\t}"),
+			"Call the base property from 'Text'"
+		},
+		{
+			CreateOverride("\t[BindableProperty] public override partial string {|MCTSG027:Text|} { get; set; } // keep this comment\n\n\tpublic int Other { get; set; }"),
+			CreateOverride("\tpublic override string Text { get => base.Text; set => base.Text = value; } // keep this comment\n\n\tpublic int Other { get; set; }"),
+			"Call the base property from 'Text'"
+		},
+		{
+			CreateOverride("\t[System.Obsolete, BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
+			CreateOverride("\t[System.Obsolete]\n\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
+			"Call the base property from 'Text'"
+		},
+		{
+			CreateOverride("\t[BindableProperty]\n\t[System.Obsolete]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
+			CreateOverride("\t[System.Obsolete]\n\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
+			"Call the base property from 'Text'"
+		},
+		{
+			CreateOverride("\t[System.Obsolete]\n\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
+			CreateOverride("\t[System.Obsolete]\n\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
+			"Call the base property from 'Text'"
+		},
+	};
+
+	public static TheoryData<string> CallBaseNoFixRows => new()
+	{
+		{ CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; } = \"a\";") },
+		{ $"{HostHeader}public abstract class AbstractBase : View\n{{\n\tpublic static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(AbstractBase), \"\");\n\n\tpublic abstract string Text {{ get; set; }}\n}}\n\npublic partial class Derived : AbstractBase\n{{\n\t[BindableProperty]\n\tpublic override partial string {{|MCTSG027:Text|}} {{ get; set; }}\n}}\n" },
+	};
+
+	public static TheoryData<string, string, string, string, string, string> IdeSkippedPropertyRows => new()
+	{
+		{
+			"MCTSG005, protected property gets the closest accessibility",
+			CreateHost("\t[BindableProperty]\n\tprotected partial string Caption { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tprotected internal partial string Caption { get; set; }"),
+			"MCTSG005",
+			closestAccessibilityKey,
+			"Make 'Caption' protected internal"
+		},
+		{
+			"MCTSG005, protected property gets public",
+			CreateHost("\t[BindableProperty]\n\tprotected partial string Caption { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial string Caption { get; set; }"),
+			"MCTSG005",
+			publicAccessibilityKey,
+			"Make 'Caption' public"
+		},
+		{
+			"MCTSG006, explicit interface implementation becomes implicit",
+			$"{HostHeader}{ideInterface}public partial class Host : View, IHasText\n{{\n\t[BindableProperty]\n\tpartial string IHasText.Text {{ get; set; }}\n}}\n",
+			$"{HostHeader}{ideInterface}public partial class Host : View, IHasText\n{{\n\t[BindableProperty]\n\tpublic partial string Text {{ get; set; }}\n}}\n",
+			"MCTSG006",
+			implementImplicitlyKey,
+			"Implement 'Text' implicitly"
+		},
+	};
+
+	[Theory]
+	[CultureMemberData(nameof(AddPartialRows))]
+	public Task AddPartial_AddsPartialToThePropertyAndEveryContainingType(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddPartial_FixAllInDocument_AddsPartialToASharedContainingTypeOnce(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }\n\n\t[BindableProperty]\n\tpublic int {|MCTSG018:Icon|} { get; set; }", "public class Host : View")
+			+ "\npublic class Second : View\n{\n\t[BindableProperty]\n\tpublic int {|MCTSG018:Index|} { get; set; }\n}\n";
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int Icon { get; set; }", "public partial class Host : View")
+			+ "\npublic partial class Second : View\n{\n\t[BindableProperty]\n\tpublic partial int Index { get; set; }\n}\n";
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddPartial_FixAllInProjectAndSolution_FixesEveryDocument(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }", "public class Host : View");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }", "public partial class Host : View");
+		var otherSource = $"{HostHeader}public class Other : View\n{{\n\t[BindableProperty]\n\tpublic int {{|MCTSG018:Icon|}} {{ get; set; }}\n}}\n";
+		var otherFixedSource = $"{HostHeader}public partial class Other : View\n{{\n\t[BindableProperty]\n\tpublic partial int Icon {{ get; set; }}\n}}\n";
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addPartialKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddPartial_OffersTheFixUnderCSharp13WhenThePropertyHasNoInitializer(string cultureName) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(
+			cultureName,
+			CreateHost("\t[BindableProperty]\n\tpublic int {|MCTSG018:Number|} { get; set; }"),
+			CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }"),
+			addPartialKey,
+			"Make 'Number' partial",
+			LanguageVersion.CSharp13);
+
+	[Theory]
+	[CultureMemberData(nameof(AddPartialNoFixRows))]
+	public Task AddPartial_OffersNoFixWhenTheResultWouldNotBuildOrWouldChangeTheUsersCode(string cultureName, string source, LanguageVersion languageVersion) =>
+		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, languageVersion);
+
+	[Theory]
+	[CultureMemberData(nameof(AddGetterRows))]
+	public Task AddGetter_InsertsAGetterBeforeTheSetter(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addGetterKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task AddGetter_FixAll_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Number|} { set; }\n\n\t[BindableProperty]\n\tpublic partial int {|MCTSG020:Icon|} { init; }");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tpublic partial int Icon { get; init; }");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, addGetterKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveStaticRows))]
+	public Task RemoveStatic_RemovesTheStaticModifierAndKeepsTheRest(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, title);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task RemoveStatic_FixAll_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost("\t[BindableProperty]\n\tpublic static partial int {|MCTSG017:Number|} { get; set; }\n\n\t[BindableProperty]\n\tinternal static partial int {|MCTSG017:Icon|} { get; set; }");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; }\n\n\t[BindableProperty]\n\tinternal partial int Icon { get; set; }");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeStaticKey, expectedTitle: null);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveStaticNoFixRows))]
+	public Task RemoveStatic_OffersNoFixWhenPartialCannotBeAdded(string cultureName, string source) =>
+		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source);
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveInitializerRows))]
+	public Task RemoveInitializer_RemovesTheInitializerAndKeepsTheCreator(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, title, codeActionIndex: 0);
+
+	[Theory]
+	[CultureMemberData(nameof(RemoveCreatorRows))]
+	public Task RemoveCreator_RemovesTheNamedArgumentAndKeepsTheCreatorMethod(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, title, codeActionIndex: 1);
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task InitializerIgnored_FixAllWithRemoveInitializer_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+		var fixedSource = CreateHost($"\t{creatorAttribute}\n\tpublic partial int Number {{ get; set; }}\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber))]\n\tpublic partial int Icon {{ get; set; }}\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeInitializerKey, expectedTitle: null, codeActionIndex: 0);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("tr-TR")]
+	[InlineData("az-Latn-AZ")]
+	public Task InitializerIgnored_FixAllWithRemoveCreator_FixesEveryProperty(string cultureName)
+	{
+		var source = CreateHost($"\t{creatorAttribute}\n\tpublic partial int {{|MCTSG022:Number|}} {{ get; set; }} = 5;\n\n\t[BindableProperty(DefaultValueCreatorMethodName = nameof(CreateNumber), DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int {{|MCTSG022:Icon|}} {{ get; set; }} = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+		var fixedSource = CreateHost("\t[BindableProperty]\n\tpublic partial int Number { get; set; } = 5;\n\n\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic partial int Icon { get; set; } = 6;\n\n\tstatic object CreateNumber(BindableObject bindable) => 5;");
+
+		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, removeCreatorKey, expectedTitle: null, codeActionIndex: 1);
+	}
+
+	[Theory]
+	[CultureMemberData(nameof(ClosestAccessibilityRows))]
+	public Task UnsupportedAccessibility_ClosestAction_WidensToTheNearestSupportedAccessibilityAndKeepsAccessorModifiers(string cultureName, string source, string fixedSource, string title) =>
+		VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, closestAccessibilityKey, title, codeActionIndex: 0);
 
 	[Theory]
 	[CultureMemberData(nameof(OtherAccessibilityRows))]
@@ -541,53 +674,10 @@ public class DeclarationCodeFixTests
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, closestAccessibilityKey, "Make 'Level' protected internal", codeActionIndex: 0);
 	}
 
-	// Each row blocks every accessibility action because the result would not compile, or because another MCTSG rule would report the property next.
-	public static TheoryData<string> UnsupportedAccessibilityNoFixRows => new()
-	{
-		{ $"{HostHeader}public class Base : View\n{{\n\tprotected virtual string Text {{ get; set; }} = \"\";\n}}\n\npublic partial class Host : Base\n{{\n\t[BindableProperty]\n\tprotected override partial string {{|MCTSG005:Text|}} {{ get; set; }}\n}}\n" },
-		{ $"{HostHeader}public partial class Host : View\n{{\n\tprivate enum Mode\n\t{{\n\t\tOn,\n\t}}\n\n\t[BindableProperty]\n\tprivate partial Mode {{|MCTSG005:Current|}} {{ get; set; }}\n}}\n" },
-		{ CreateHost("\t[BindableProperty]\n\tprivate int {|MCTSG005:Number|} { get; set; }") },
-		{ CreateHost("\t[BindableProperty]\n\tprivate static partial int {|MCTSG005:Number|} { get; set; }") },
-		{ CreateHost("\t[BindableProperty]\n\tprivate partial int {|MCTSG005:Number|} { set; }") },
-		{ $"{HostHeader}public partial class Host : View\n{{\n\tprotected enum Mode\n\t{{\n\t\tOn,\n\t}}\n\n\t[BindableProperty]\n\tprotected partial Mode {{|MCTSG005:Current|}} {{ get; set; }}\n}}\n" },
-		{ $"{HostHeader}public partial class Host\n{{\n\t[BindableProperty]\n\tprivate partial string {{|MCTSG005:Text|}} {{ get; set; }}\n}}\n" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(UnsupportedAccessibilityNoFixRows))]
 	public Task UnsupportedAccessibility_OffersNoFixWhenTheResultWouldNotBuildOrWouldBeReportedAgain(string cultureName, string source) =>
 		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview);
-
-	const string interfaceWithText = "\npublic interface IHasText\n{\n\tstring Text { get; set; }\n}\n";
-
-	public static TheoryData<string, string, string> ImplementImplicitlyRows => new()
-	{
-		{
-			CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
-			CreateHost("\t[BindableProperty]\n\tpublic partial string Text { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
-			"Implement 'Text' implicitly"
-		},
-		{
-			CreateHost("\t[BindableProperty]\n\tpartial string IHasIcon.{|MCTSG006:{|CS0754:{|CS9248:Icon|}|}|} { get; set; }", "public partial class Host : View, IHasIcon") + "\npublic interface IHasIcon\n{\n\tstring Icon { get; set; }\n}\n",
-			CreateHost("\t[BindableProperty]\n\tpublic partial string Icon { get; set; }", "public partial class Host : View, IHasIcon") + "\npublic interface IHasIcon\n{\n\tstring Icon { get; set; }\n}\n",
-			"Implement 'Icon' implicitly"
-		},
-		{
-			CreateHost("\t[BindableProperty] partial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; } // keep this comment\n\n\tpublic int Other { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
-			CreateHost("\t[BindableProperty] public partial string Text { get; set; } // keep this comment\n\n\tpublic int Other { get; set; }", "public partial class Host : View, IHasText") + interfaceWithText,
-			"Implement 'Text' implicitly"
-		},
-		{
-			CreateHost("\t/// <inheritdoc/>\n\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|}\n\t{\n\t\tget;\n\t\tset;\n\t}", "public partial class Host : View, IHasText") + interfaceWithText,
-			CreateHost("\t/// <inheritdoc/>\n\t[BindableProperty]\n\tpublic partial string Text\n\t{\n\t\tget;\n\t\tset;\n\t}", "public partial class Host : View, IHasText") + interfaceWithText,
-			"Implement 'Text' implicitly"
-		},
-		{
-			CreateHost("\t[BindableProperty]\n\tpartial int IHasValue<int>.{|MCTSG006:{|CS0754:{|CS9248:Value|}|}|} { get; set; }", "public partial class Host : View, IHasValue<int>") + "\npublic interface IHasValue<T>\n{\n\tT Value { get; set; }\n}\n",
-			CreateHost("\t[BindableProperty]\n\tpublic partial int Value { get; set; }", "public partial class Host : View, IHasValue<int>") + "\npublic interface IHasValue<T>\n{\n\tT Value { get; set; }\n}\n",
-			"Implement 'Value' implicitly"
-		},
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(ImplementImplicitlyRows))]
@@ -608,66 +698,10 @@ public class DeclarationCodeFixTests
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, implementImplicitlyKey, expectedTitle: null);
 	}
 
-	public static TheoryData<string> ExplicitInterfaceNoFixRows => new()
-	{
-		{ CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }\n\n\tpublic string Text { get; set; } = \"\";", "public partial class Host : View, IHasText") + interfaceWithText },
-		{ $"{HostHeader}internal enum Mode\n{{\n\tOn,\n}}\n\ninternal interface IHasMode\n{{\n\tMode Current {{ get; set; }}\n}}\n\npublic partial class Host : View, IHasMode\n{{\n\t[BindableProperty]\n\tpartial Mode IHasMode.{{|MCTSG006:{{|CS0754:{{|CS9248:Current|}}|}}|}} {{ get; set; }}\n}}\n" },
-		{ CreateHost("\t[BindableProperty]\n\tpartial string IHasText.{|MCTSG006:{|CS0754:{|CS9248:Text|}|}|} { get; set; }", "public partial class Host : Label, IHasText") + interfaceWithText },
-		{ CreateHost("\t[BindableProperty]\n\tint IHasNumber.{|MCTSG006:Number|} { get; set; }", "public partial class Host : View, IHasNumber") + "\npublic interface IHasNumber\n{\n\tint Number { get; set; }\n}\n" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(ExplicitInterfaceNoFixRows))]
 	public Task ExplicitInterfaceImplementation_OffersNoFixWhenTheResultWouldNotBuildOrWouldBeReportedAgain(string cultureName, string source) =>
 		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview);
-
-	const string overrideBase = "public partial class Base : View\n{\n\t[BindableProperty]\n\tpublic virtual partial string Text { get; set; }\n\n\t[BindableProperty]\n\tpublic virtual partial string Icon { get; set; }\n\n\t[BindableProperty]\n\tpublic virtual partial string Item { get; init; }\n}\n\n";
-
-	static string CreateOverride(string members) => $"{HostHeader}{overrideBase}public partial class Derived : Base\n{{\n{members}\n}}\n";
-
-	public static TheoryData<string, string, string> CallBaseRows => new()
-	{
-		{
-			CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
-			CreateOverride("\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
-			"Call the base property from 'Text'"
-		},
-		{
-			CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Item|} { get; init; }"),
-			CreateOverride("\tpublic override string Item { get => base.Item; init => base.Item = value; }"),
-			"Call the base property from 'Item'"
-		},
-		{
-			CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Icon|} { get; }"),
-			CreateOverride("\tpublic override string Icon { get => base.Icon; }"),
-			"Call the base property from 'Icon'"
-		},
-		{
-			CreateOverride("\t/// <summary>The text.</summary>\n\t[BindableProperty(DefaultBindingMode = BindingMode.OneWay)]\n\tpublic override partial string {|MCTSG027:Text|}\n\t{\n\t\tget; // read it\n\t\tset;\n\t}"),
-			CreateOverride("\t/// <summary>The text.</summary>\n\tpublic override string Text\n\t{\n\t\tget => base.Text; // read it\n\t\tset => base.Text = value;\n\t}"),
-			"Call the base property from 'Text'"
-		},
-		{
-			CreateOverride("\t[BindableProperty] public override partial string {|MCTSG027:Text|} { get; set; } // keep this comment\n\n\tpublic int Other { get; set; }"),
-			CreateOverride("\tpublic override string Text { get => base.Text; set => base.Text = value; } // keep this comment\n\n\tpublic int Other { get; set; }"),
-			"Call the base property from 'Text'"
-		},
-		{
-			CreateOverride("\t[System.Obsolete, BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
-			CreateOverride("\t[System.Obsolete]\n\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
-			"Call the base property from 'Text'"
-		},
-		{
-			CreateOverride("\t[BindableProperty]\n\t[System.Obsolete]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
-			CreateOverride("\t[System.Obsolete]\n\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
-			"Call the base property from 'Text'"
-		},
-		{
-			CreateOverride("\t[System.Obsolete]\n\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; }"),
-			CreateOverride("\t[System.Obsolete]\n\tpublic override string Text { get => base.Text; set => base.Text = value; }"),
-			"Call the base property from 'Text'"
-		},
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(CallBaseRows))]
@@ -688,46 +722,10 @@ public class DeclarationCodeFixTests
 		return VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, callBaseKey, expectedTitle: null, otherDocuments: [("Other.cs", otherSource, otherFixedSource)]);
 	}
 
-	public static TheoryData<string> CallBaseNoFixRows => new()
-	{
-		{ CreateOverride("\t[BindableProperty]\n\tpublic override partial string {|MCTSG027:Text|} { get; set; } = \"a\";") },
-		{ $"{HostHeader}public abstract class AbstractBase : View\n{{\n\tpublic static readonly BindableProperty TextProperty = BindableProperty.Create(nameof(Text), typeof(string), typeof(AbstractBase), \"\");\n\n\tpublic abstract string Text {{ get; set; }}\n}}\n\npublic partial class Derived : AbstractBase\n{{\n\t[BindableProperty]\n\tpublic override partial string {{|MCTSG027:Text|}} {{ get; set; }}\n}}\n" },
-	};
-
 	[Theory]
 	[CultureMemberData(nameof(CallBaseNoFixRows))]
 	public Task OverrideHidesBase_OffersNoFixForAnInitializerOrAnAbstractBaseProperty(string cultureName, string source) =>
 		VerifyNoFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, LanguageVersion.Preview);
-
-	const string ideInterface = "public interface IHasText { string Text { get; set; } }\n\n";
-
-	public static TheoryData<string, string, string, string, string, string> IdeSkippedPropertyRows => new()
-	{
-		{
-			"MCTSG005, protected property gets the closest accessibility",
-			CreateHost("\t[BindableProperty]\n\tprotected partial string Caption { get; set; }"),
-			CreateHost("\t[BindableProperty]\n\tprotected internal partial string Caption { get; set; }"),
-			"MCTSG005",
-			closestAccessibilityKey,
-			"Make 'Caption' protected internal"
-		},
-		{
-			"MCTSG005, protected property gets public",
-			CreateHost("\t[BindableProperty]\n\tprotected partial string Caption { get; set; }"),
-			CreateHost("\t[BindableProperty]\n\tpublic partial string Caption { get; set; }"),
-			"MCTSG005",
-			publicAccessibilityKey,
-			"Make 'Caption' public"
-		},
-		{
-			"MCTSG006, explicit interface implementation becomes implicit",
-			$"{HostHeader}{ideInterface}public partial class Host : View, IHasText\n{{\n\t[BindableProperty]\n\tpartial string IHasText.Text {{ get; set; }}\n}}\n",
-			$"{HostHeader}{ideInterface}public partial class Host : View, IHasText\n{{\n\t[BindableProperty]\n\tpublic partial string Text {{ get; set; }}\n}}\n",
-			"MCTSG006",
-			implementImplicitlyKey,
-			"Implement 'Text' implicitly"
-		},
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(IdeSkippedPropertyRows))]
@@ -736,4 +734,6 @@ public class DeclarationCodeFixTests
 		Assert.NotEmpty(name);
 		return IdeCodeFixTestHelper.VerifyFixAsync<BindablePropertyDeclarationCodeFixProvider>(cultureName, source, fixedSource, diagnosticId, equivalenceKey, expectedTitle: expectedTitle);
 	}
+
+	static string CreateOverride(string members) => $"{HostHeader}{overrideBase}public partial class Derived : Base\n{{\n{members}\n}}\n";
 }

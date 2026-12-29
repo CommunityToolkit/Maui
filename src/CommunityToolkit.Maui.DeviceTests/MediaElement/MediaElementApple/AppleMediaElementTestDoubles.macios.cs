@@ -9,6 +9,7 @@ using CoreMedia;
 using Foundation;
 using MediaPlayer;
 using Microsoft.Extensions.Logging;
+using ObjCRuntime;
 using UIKit;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -20,6 +21,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElement mediaElement, Microsoft.Maui.Dispatching.IDispatcher dispatcher)
 	: MediaManager(context, mediaElement, dispatcher)
 {
+	readonly List<Task> sourceUpdates = [];
+
 	public AVPlayer? NativePlayer
 	{
 		get => Player;
@@ -50,9 +53,16 @@ sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElemen
 	public IDisposable? NativeVolumeObserver => VolumeObserver;
 	public IDisposable? NativeMutedObserver => MutedObserver;
 
-	public void DisposeCore(bool disposing) => Dispose(disposing);
+	/// <summary>
+	/// Makes the next source update continue after an await, as the updates of Android and Windows do (since #3281 the Apple update is
+	/// synchronous).
+	/// </summary>
+	public Task? DelayNextSourceUpdate { get; set; }
 
-	readonly List<Task> sourceUpdates = [];
+	public CancellationTokenSource? NativeItemCancellationTokenSource =>
+		(CancellationTokenSource?)typeof(MediaManager).GetField("playerItemCancellationTokenSource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(this);
+
+	public void DisposeCore(bool disposing) => Dispose(disposing);
 
 	/// <summary>
 	/// The handler fires <see cref="MediaManager.UpdateSource"/> without awaiting it, so a test awaits the calls since the last call of this
@@ -68,11 +78,12 @@ sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElemen
 		}
 	}
 
-	/// <summary>
-	/// Makes the next source update continue after an await, as the updates of Android and Windows do (since #3281 the Apple update is
-	/// synchronous).
-	/// </summary>
-	public Task? DelayNextSourceUpdate { get; set; }
+	public Task RunItemStatusHandler(AVPlayerItem item, CancellationToken token)
+	{
+		var method = typeof(MediaManager).GetMethod("PlayerItemStatusChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+			?? throw new InvalidOperationException("This MediaManager predates #3281 and has no PlayerItemStatusChanged.");
+		return ((ValueTask)method.Invoke(this, [item, token])!).AsTask();
+	}
 
 	protected override ValueTask PlatformUpdateSource()
 	{
@@ -117,16 +128,6 @@ sealed class AppleMediaManager(Microsoft.Maui.IMauiContext context, IMediaElemen
 	{
 		await delay;
 		await base.PlatformUpdateSource();
-	}
-
-	public CancellationTokenSource? NativeItemCancellationTokenSource =>
-		(CancellationTokenSource?)typeof(MediaManager).GetField("playerItemCancellationTokenSource", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(this);
-
-	public Task RunItemStatusHandler(AVPlayerItem item, CancellationToken token)
-	{
-		var method = typeof(MediaManager).GetMethod("PlayerItemStatusChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-			?? throw new InvalidOperationException("This MediaManager predates #3281 and has no PlayerItemStatusChanged.");
-		return ((ValueTask)method.Invoke(this, [item, token])!).AsTask();
 	}
 }
 
@@ -205,6 +206,8 @@ sealed class AppleScriptedAVPlayer : AVPlayer
 
 sealed class AppleFakeAVPlayer : AVPlayer
 {
+	bool isInPlayOrPause;
+
 	public AVPlayerStatus? StatusOverride { get; set; }
 	public AVPlayerTimeControlStatus? TimeControlStatusOverride { get; set; }
 
@@ -234,8 +237,6 @@ sealed class AppleFakeAVPlayer : AVPlayer
 
 	/// <summary>Only the rates that callers set: AVPlayer's own play and pause set the rate too, and those are not recorded.</summary>
 	public List<float> RatesSet { get; } = [];
-
-	bool isInPlayOrPause;
 
 	public override AVPlayerStatus Status => StatusOverride ?? base.Status;
 
@@ -374,6 +375,12 @@ sealed class AppleTrackLoadingAsset(NSUrl url) : AVUrlAsset(url)
 	/// <summary>Simulates an event that the load raises synchronously.</summary>
 	public Action? DuringTrackLoad { get; set; }
 
+	/// <summary>Simulates slow remote media: the values that say whether it can play and has tracks never finish loading.</summary>
+	public bool KeepsLoadingValues { get; init; }
+
+	public override Task LoadValuesTaskAsync(string[] keys) =>
+		KeepsLoadingValues ? new TaskCompletionSource().Task : base.LoadValuesTaskAsync(keys);
+
 #pragma warning disable CS0618, CS0672 // The product calls this obsolete string overload.
 	public override Task<NSArray<AVFoundation.AVMutableCompositionTrack>> LoadTracksWithMediaTypeAsync(string mediaType)
 #pragma warning restore CS0618, CS0672
@@ -386,6 +393,51 @@ sealed class AppleTrackLoadingAsset(NSUrl url) : AVUrlAsset(url)
 	public void CompleteTrackLoad() => tracks.TrySetResult(new NSArray<AVFoundation.AVMutableCompositionTrack>());
 
 	public void FailTrackLoad(NSError error) => tracks.TrySetException(new NSErrorException(error));
+}
+
+// A full screen transition of AVPlayerViewController cannot be started without a person, and one that is cancelled needs a swipe that is let
+// go halfway. The toolkit only asks the coordinator to be told how the transition ended, so the test ends it here. It is not an NSObject:
+// the toolkit calls it through the interface and nothing passes it to UIKit, so the members left to the interface are never called.
+sealed class AppleFakeTransitionCoordinator : IUIViewControllerTransitionCoordinator
+{
+	readonly List<Action<IUIViewControllerTransitionCoordinatorContext>> completions = [];
+	bool isCancelled;
+
+	/// <summary>
+	/// What AnimateAlongsideTransition answers: <see langword="false"/> when the animation block is not queued. UIKit can still run the completion
+	/// then; this fake always does.
+	/// </summary>
+	public bool QueuesAnimations { get; set; } = true;
+
+	public NativeHandle Handle => NativeHandle.Zero;
+
+	bool IUIViewControllerTransitionCoordinatorContext.IsCancelled => isCancelled;
+
+	/// <summary>Ends the transition as UIKit does: every completion handler gets the context, which says whether it was cancelled.</summary>
+	public void End(bool cancelled)
+	{
+		isCancelled = cancelled;
+		var pending = completions.ToArray();
+		completions.Clear();
+		foreach (var completion in pending)
+		{
+			completion(this);
+		}
+	}
+
+	public void Dispose()
+	{
+	}
+
+	bool IUIViewControllerTransitionCoordinator.AnimateAlongsideTransition(Action<IUIViewControllerTransitionCoordinatorContext> animate, Action<IUIViewControllerTransitionCoordinatorContext>? completion)
+	{
+		if (completion is not null)
+		{
+			completions.Add(completion);
+		}
+
+		return QueuesAnimations;
+	}
 }
 
 sealed class AppleViewlessPlayerViewController : AVPlayerViewController

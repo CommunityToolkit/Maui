@@ -31,6 +31,10 @@ public static partial class KeyboardExtensions
 	/// <remarks>
 	/// On iOS and Windows the soft keyboard is hidden on the UI thread: called from another thread, the returned task completes once the UI thread has hidden it,
 	/// and fails with <see cref="InvalidOperationException"/> when the dispatcher cannot queue the call.
+	/// <para>
+	/// On Android the keyboard is hidden through the window of the focused view: the view itself while it has the focus, otherwise the focused view of the
+	/// activity's window. So it also works for an input inside a <c>Popup</c> or a modal page, which Android shows in a window of its own.
+	/// </para>
 	/// </remarks>
 	public static ValueTask<bool> HideKeyboardAsync(this ITextInput targetView, CancellationToken token = default)
 	{
@@ -54,6 +58,12 @@ public static partial class KeyboardExtensions
 	/// A view that is not focused is focused first, and its soft keyboard is then shown on the UI thread. On iOS and Windows the soft keyboard of a focused view
 	/// is shown on the UI thread too. When the UI thread shows the soft keyboard, the returned task completes once it has shown it, and fails with
 	/// <see cref="InvalidOperationException"/> when the dispatcher cannot queue the call.
+	/// <para>
+	/// On Android 11 to 12L (API 30 to 32) the keyboard can close again right after it is shown while an earlier hide is still animating. So when this method is
+	/// called within 2 seconds of a hide by the toolkit (<see cref="HideKeyboardAsync"/>, or a behavior that dismisses the keyboard), the toolkit checks the
+	/// keyboard every 0.4 seconds for up to 2 seconds and shows it again if it has closed. It stops once the keyboard is open at two checks in a row
+	/// (0.8 seconds at the earliest); until then it also undoes the user pressing Back. Calling <see cref="HideKeyboardAsync"/> or moving the focus away stops it.
+	/// </para>
 	/// </remarks>
 	public static async ValueTask<bool> ShowKeyboardAsync(this ITextInput targetView, CancellationToken token = default)
 	{

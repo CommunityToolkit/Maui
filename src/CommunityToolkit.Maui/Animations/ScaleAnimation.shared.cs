@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that will scale the supplied view to the specified <see cref="Scale"/> and then back down to its original scale.
 /// </summary>
 /// <remarks>
-/// The animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/>: half of it to scale the view to <see cref="Scale"/>, and half to scale it back to the original scale.
+/// The animation plays over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 340 milliseconds): half of it to scale the view to <see cref="Scale"/>, and half to scale it back to the original scale, with <see cref="BaseAnimation{TAnimatable}.Easing"/> applied to each half.
 /// Starting it again while it runs continues from where the view is, and the view still returns to the value it had before the first run.
 /// Starting it stops a running <see cref="HeartbeatAnimation"/> or <see cref="TadaAnimation"/>, which returns the view to its original values first.
 /// When <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> or another <see cref="Behaviors.AnimationBehavior"/> of the view stops it, the view returns to its original value on the next turn of the UI thread, and then the returned <see cref="Task"/> completes.
@@ -25,6 +25,8 @@ public partial class ScaleAnimation() : BaseAnimation(ScaleAnimationDefaults.Len
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 1.2.
+	/// This is an absolute scale, not a factor of the original scale: with the default, a view whose scale is 2 shrinks to 1.2 and grows back. <see cref="HeartbeatAnimation.MaximumScale"/> is a factor instead.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double Scale { get; set; } = ScaleAnimationDefaults.Scale;

@@ -35,8 +35,6 @@ public partial class ColorPickerTests
 		});
 	}
 
-	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color) => handler.PlatformView.Picker.Color = color.ToWindowsColor();
-
 	[Fact]
 	public async Task SemanticPropertiesAndToolTipTakePrecedenceOverTheTitleAndTheHexadecimalValue()
 	{
@@ -90,4 +88,6 @@ public partial class ColorPickerTests
 			await AssertEventually(() => !flyout.IsOpen, timeout: flyoutTimeout, message: "Disconnecting the handler left the flyout open.");
 		});
 	}
+
+	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color) => handler.PlatformView.Picker.Color = color.ToWindowsColor();
 }

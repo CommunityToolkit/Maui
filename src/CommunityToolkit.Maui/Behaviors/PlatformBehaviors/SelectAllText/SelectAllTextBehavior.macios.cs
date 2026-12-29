@@ -7,6 +7,9 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// <summary>
 /// A behavior that selects all the text of an <see cref="Entry"/>, an <see cref="Editor"/> or a <see cref="SearchBar"/> when it gets the focus.
 /// </summary>
+/// <remarks>
+/// On Mac Catalyst the behavior does not support an <see cref="Editor"/>: attaching it to one writes a warning to the trace output.
+/// </remarks>
 public class SelectAllTextBehavior : BasePlatformBehavior<InputView>
 {
 	// Static, so that the handler removed when the behavior detaches is the one added when it attached.

@@ -1140,16 +1140,6 @@ public class ActivityResultManagerTests : FilesTestBase
 		Assert.DoesNotContain(key, FilesActivityResultManagerState.PendingKeys);
 	}
 
-	sealed record RequestSnapshot(bool HasActivity, bool RegisteredWithTheNewActivity, bool HasLauncher, bool NewRegistryHasTheCallback, string State)
-	{
-		public static RequestSnapshot Of(FilesPendingRequest request, ComponentActivity activity) => new(
-			request.RegisteredActivity is not null,
-			ReferenceEquals(request.RegisteredActivity, activity),
-			request.Launcher is not null,
-			FilesActivityResultRegistry.RegisteredKeys(activity).Contains(request.Key),
-			request.State);
-	}
-
 	// StartAsync validates its arguments before it returns a Task, so those failures are thrown, not faulted.
 	static void Start(Intent intent, CancellationToken token = default) =>
 		_ = ActivityResultManager.StartAsync(intent, AndroidRequestCode.RequestCodeFolderPicker, null, token);
@@ -1157,14 +1147,6 @@ public class ActivityResultManagerTests : FilesTestBase
 	static Intent AnswerWith(string uri) => new Intent().SetData(AndroidUri.Parse(uri));
 
 	static bool IsToolkitKey(string key) => key.StartsWith(toolkitKeyPrefix, StringComparison.Ordinal);
-
-	async Task<FilesPickerSession> StartSessionAsync()
-	{
-		var session = await FilesPickerSession.StartAsync();
-		AddCleanup(() => session.DisposeAsync().AsTask());
-		AddCleanup(() => FilesActivityResultManagerState.PendingKeys.ToList().ForEach(FilesActivityResultManagerState.Untrack));
-		return session;
-	}
 
 	static async Task<Task<Intent>> StartRequestAsync(Intent intent, AndroidRequestCode requestCode = AndroidRequestCode.RequestCodeFolderPicker, Action<Intent>? onResult = null, CancellationToken token = default)
 	{
@@ -1176,9 +1158,27 @@ public class ActivityResultManagerTests : FilesTestBase
 	static Task AssertNoPendingRequestsAsync() =>
 		AssertionExtensions.AssertEventually(() => FilesActivityResultManagerState.PendingCount is 0, timeout: 5000, message: "The manager still tracks a request.");
 
-	Task AssertRegistryReleasedAsync(ComponentActivity activity) =>
+	static Task AssertRegistryReleasedAsync(ComponentActivity activity) =>
 		AssertionExtensions.AssertEventuallyAsync(
 			() => InvokeOnMainThreadAsync(() => !FilesActivityResultRegistry.RegisteredKeys(activity).Any(IsToolkitKey)),
 			timeout: 5000,
 			message: "The activity's registry still holds a callback of the toolkit.");
+
+	async Task<FilesPickerSession> StartSessionAsync()
+	{
+		var session = await FilesPickerSession.StartAsync();
+		AddCleanup(() => session.DisposeAsync().AsTask());
+		AddCleanup(() => FilesActivityResultManagerState.PendingKeys.ToList().ForEach(FilesActivityResultManagerState.Untrack));
+		return session;
+	}
+
+	sealed record RequestSnapshot(bool HasActivity, bool RegisteredWithTheNewActivity, bool HasLauncher, bool NewRegistryHasTheCallback, string State)
+	{
+		public static RequestSnapshot Of(FilesPendingRequest request, ComponentActivity activity) => new(
+			request.RegisteredActivity is not null,
+			ReferenceEquals(request.RegisteredActivity, activity),
+			request.Launcher is not null,
+			FilesActivityResultRegistry.RegisteredKeys(activity).Contains(request.Key),
+			request.State);
+	}
 }

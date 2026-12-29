@@ -55,6 +55,49 @@ class DottedNumberTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             v.feature_band('11.0')
 
+    def test_workload_set_band_is_the_sdk_feature_band_of_the_first_three_numbers(self) -> None:
+        for text, band in [('11.0.100', '11.0.100'), ('11.0.101.1', '11.0.100'), ('11.0.200', '11.0.200'),
+                           ('11.0.203.4', '11.0.200'), ('12.0.100-preview.1.25555.1', '12.0.100'),
+                           ('12.0.101-rc.2.25600.3', '12.0.100')]:
+            with self.subTest(text):
+                # Act
+                result = v.parse_workload_set_band(text)
+
+                # Assert
+                self.assertEqual(result, band)
+
+    def test_workload_set_band_refuses_what_is_not_a_set_version(self) -> None:
+        for text in ['11.0.1xx', '11.0.x', '11.0', '11.0.10', '11.0.1000', '11.0.100.', '11.0.100-', '11.0.100-beta.1',
+                     '\u0661\u0661.0.100', '11.0.\u0661\u0660\u0660', '11.0.100\n', ' 11.0.100', '', None]:
+            with self.subTest(repr(text)):
+                # Act & Assert
+                with self.assertRaises(ValueError):
+                    v.parse_workload_set_band(text)  # type: ignore[arg-type]
+
+    def test_workload_set_with_xcode_parses_and_formats_the_same_text(self) -> None:
+        for text, pair in [('11.0.101.2 with Xcode 27.3', ('11.0.101.2', '27.3')), ('11.0.100 with Xcode 27.2', ('11.0.100', '27.2'))]:
+            with self.subTest(text):
+                # Act
+                parsed = v.parse_workload_set_with_xcode(text)
+                formatted = v.format_workload_set_with_xcode(*pair)
+
+                # Assert
+                self.assertEqual(parsed, pair)
+                self.assertEqual(formatted, text)
+
+    def test_workload_set_with_xcode_refuses_everything_else(self) -> None:
+        for text in ['27.3', '11.0.101.2', '11.0.101.2 with Xcode 27', '11.0.101.2 with xcode 27.3', '11.0.101.2  with Xcode 27.3',
+                     '11.0.101.2 with Xcode 27.3\n', ' 11.0.101.2 with Xcode 27.3', '12.0.100-preview.1.25555.1 with Xcode 27.3',
+                     '11.0.1xx with Xcode 27.3', '11.0.101.\u0662 with Xcode 27.3', '11.0.101.2 with Xcode 27.\u0663', '', None]:
+            with self.subTest(repr(text)):
+                # Act & Assert
+                self.assertIsNone(v.parse_workload_set_with_xcode(text))  # type: ignore[arg-type]
+
+    def test_workload_set_with_xcode_formatting_refuses_a_preview_set(self) -> None:
+        # Act & Assert
+        with self.assertRaises(ValueError):
+            v.format_workload_set_with_xcode('12.0.100-preview.1.25555.1', '27.3')
+
     def test_channel_of(self) -> None:
         self.assertEqual(v.channel_of('11.0.x'), '11.0')
         self.assertEqual(v.channel_of('10.0.x'), '10.0')

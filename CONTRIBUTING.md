@@ -83,11 +83,86 @@ And most important: **Please, help us to help you ❤️**
 
 We love your enthusiasm, but small changes and small PRs are easier to digest. We're all doing this in our spare time, it is easier to review a couple of small things and merge that and iterate from there than to have a PR with 100+ files changed that will sit there forever.
 
+#### PR titles say what the PR does
+
+The PR title becomes the squash-merge commit message and the PR's line in the release notes, so it must say what the PR actually changes. Start with a verb, for example `Find the Windows System Media Session Reliably in the Device Tests`. Describe the change, not the bug report: "Color conversion not behaving as expected" describes a symptom, while "Write Culture-Invariant Color Strings When No Culture Is Passed" describes the PR. When the scope of a PR changes, update its title and description with it.
+
+#### Focus on what real apps do
+
+Fix, test and review the flows that real app developers write and their users hit. Don't spin your wheels on far-fetched edge cases that no developer would run into in a real app, for example:
+
+* app code (an event handler, a property-changed handler, a custom controller's cancellation callback) that changes the same control again, or throws, while the control is still handling a change;
+* several handlers writing the same state, or values no app would use.
+
+Reviewers, people and AI alike, report such a case at most once, as a Low and optional finding, never as a blocker, and never ask for guards stacked on guards. Fix one only when the fix is small, safe and breaks no realistic flow. A bug reported from a real app is always realistic.
+
 #### Added features should have tests, a sample and documentation
 
 We like quality as much as the next person, so please provide tests.
 
+Every test method (unit and device) is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. A test with nothing to arrange still marks `// Act` and `// Assert`. When acting and asserting interleave, such as a sequence of taps that are each checked, use the labels per step: `// Act`, `// Assert`, `// Act`, `// Assert`. A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
+
 In addition, we would want a new feature or change to be as clear as possible for other developers. Please add a sample to the sample app as part of your PR and also provide a PR to our [documentation repository](https://github.com/MicrosoftDocs/CommunityToolkit).
+
+#### Third-party assets in the sample app
+
+The Toolkit uses the [MIT license](LICENSE). Third-party fonts, images and media retain their own terms.
+
+1. Verify that the upstream license for the exact asset permits redistribution in the repository and sample app. Ask maintainers about unclear rights before merge.
+2. Add the asset path, upstream source, license and any modifications to [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Preserve required license text, copyright and attribution, including any applicable upstream NOTICE.
+3. Keep sample assets and dependencies in the sample project. For assets supplied by a package, pin the reviewed version and add it to the ignore list in [.github/dependabot.yml](.github/dependabot.yml) so updates receive a fresh license review.
+4. Follow the [.NET Foundation copyright guidance](https://github.com/dotnet-foundation/foundation/blob/master/guidance/copyright.md) and [Contribution License Agreement](https://dotnetfoundation.org/docs/default-source/default-document-library/contribution-license-agreement.pdf). In the PR description, include `Submission containing materials of a third party:` followed by the third parties, licenses and known restrictions.
+
+#### Documentation
+
+Every PR that changes public API or behavior has a docs PR in [MicrosoftDocs/CommunityToolkit](https://github.com/MicrosoftDocs/CommunityToolkit), under `docs/maui/`. A fix after which the code does what the docs already say needs no docs PR: write "not needed" and the reason in the PR checklist.
+
+* **One page per feature.** Each control, converter, behavior or other feature has its own page. All pages of a kind have the same format, and each kind has a model page, for example [`ColorPicker`](https://learn.microsoft.com/dotnet/communitytoolkit/maui/views/color-picker) for views.
+* **Compile and run every sample that you add or change,** and check that it does what the text says. Show the `using` lines, and set `x:DataType` in XAML samples with bindings.
+* **Copy names, types and default values from the code,** never from memory.
+* Open the docs PR as a **draft** and leave it a draft until the release that ships the change is out. Only a PR that corrects the docs of a released version is ready for review right away.
+* Link the docs PR in the PR checklist of [the Pull Request template](.github/PULL_REQUEST_TEMPLATE.md).
+* When the API changes again, update the docs PR in the same round.
+* Reviewers, people and AI alike, review the docs PR together with the code PR.
+* Never use the null-forgiving operator (`!`) in documentation, except to show what not to do. This covers every code sample we publish: docs pages, XML docs, the wiki, READMEs and release notes. Developers copy our samples, and the operator hides a warning instead of handling `null`. Use the element's name, a type pattern or a null check:
+
+```csharp
+// Don't
+((Button)sender!).IsEnabled = false;
+
+// Do - use the name of the element
+SaveButton.IsEnabled = false;
+
+// Do - use a type pattern
+if (sender is Button button)
+{
+    button.IsEnabled = false;
+}
+```
+
+The full rules, with the pages that a change needs, the format of a page and the rules for samples, tables and text, are in [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md).
+
+#### Breaking changes and release notes
+
+A PR that breaks the public API (it removes, renames or changes a public member):
+
+* gets the `breaking change` label, and
+* ships in a new major version of the library, which can come at any time of the year.
+
+A PR that changes only behavior may need the label too, and then it also waits for a new major version. A maintainer makes the final decision, based on:
+
+* the impact on existing apps, and
+* whether it is a bug fix that only affects apps that used the library incorrectly.
+
+Both kinds of PR have a "Breaking changes and release notes" section in their description that says what changes, who is affected and how to migrate.
+
+#### Link every issue the PR fixes
+
+List each open issue that your PR fixes in the PR description, one `- Fixes #N` line per issue. GitHub then links the issue and closes it when the PR merges. A partial fix gets `Related to #N`, without a closing keyword. An issue in another repository is `Fixes <owner>/<repo>#N`.
+
+#### Sample pages
+
+Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list. See [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md).
 
 ## Where to make your changes?
 
@@ -185,14 +260,22 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 ### Code Formatting
 
-To format your code, run `eng/format.ps1`. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository:
+A nightly bot runs `eng/format.ps1` and opens a pull request with the result, so you don't have to run it. To format your code yourself, run the script. It runs [`dotnet format`](https://learn.microsoft.com/dotnet/core/tools/dotnet-format) on the samples solution, which includes every project in this repository, and then puts members in order:
 
 ```bash
 pwsh eng/format.ps1           # format every project
-pwsh eng/format.ps1 -Verify   # change nothing; fail if a file needs formatting
+pwsh eng/format.ps1 -Verify   # change nothing; fail if a file needs formatting or reordering
 ```
 
 Please use the script instead of a plain `dotnet format`. The script passes `--exclude-diagnostics CS0612 CS0618 CS0672 CS1062 CS1064`, which is required because, without it, `dotnet format` applies Roslyn's "Add `[Obsolete]`" code fix for these compiler warnings (see [dotnet/format#1230](https://github.com/dotnet/format/issues/1230)), adding the `[Obsolete]` attribute to every member that uses (CS0612, CS0618, CS1062, CS1064) or overrides (CS0672) an obsolete API. Excluding these diagnostics only affects `dotnet format`; the compiler still reports the warnings when building.
+
+For the member order, the script references `StyleCop.Analyzers` ([eng/member-order.props](eng/member-order.props)) for its own run only and restores the projects without it afterwards. No project references StyleCop, so builds, IDEs and pull request CI don't report its warnings.
+
+### Member order
+
+Write members in order from the start: by kind (fields, constructors, finalizers, delegates, events, enums, interfaces, extension blocks, properties, indexers, conversion operators, operators, methods, nested types), then by access level, static before instance, readonly fields first. The full order, and how to keep members that must not move, are in [Element Positioning](.github/instructions/codestyle.instructions.md#element-positioning).
+
+In a review, don't comment on member order or formatting: the nightly bot fixes them, so they never block a pull request.
 
 ### Comments
 
@@ -294,10 +377,13 @@ LoadImageAsync(source).SafeFireAndForget(static ex => Trace.WriteLine(ex));
 
 Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
 
+* **A name explains itself.** A developer understands what it is or does from the name alone, without reading its code or XML docs. Reviewers flag a name that needs its code or docs to be understood.
 * **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
   * `GetOrCreate(view, property)`, not `For(view, property)`
   * `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   * A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+  * Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
+  * A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 * **Past tense is only for events.** A method that records that something happened still starts with a verb.
   * `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 * **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -314,12 +400,18 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   * `public bool DidAnimationComplete { get; private set; }`
   * `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   * A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
-* **Events are past-tense verbs** that describe what happened.
-  * `MediaFailed`, `MediaEnded`
+* **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
+  * `ExpandedChanging`, then `ExpandedChanged`
 * **Union types (C# 15) are named like any other type.**
   * Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   * When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
   * Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+* **In public API, read each new name the way an app developer sees it in IntelliSense.**
+  * Expose one fact, not two members whose values always go together or follow from each other: `ExpandedChangingEventArgs.State`, not `OldIsExpanded` and `NewIsExpanded`, which always hold opposite values.
+  * When a `bool` reads well for only one of its values, use an `enum` that names each case: `ExpanderState.Collapsing`, not `IsExpanding == false`.
+  * Members that belong together read the same way: `ExpandingLength` and `CollapsingLength`, not `ExpandingLength` and `CollapseLength`.
+* **A test method's name states the behavior it checks and the result it expects.**
+  * `ControllerThatThrows_EndsInTheNewStateAndReportsTheFault`, not `ControllerExceptionTest`
 
 ### Property Names
 
@@ -386,6 +478,53 @@ if (someColor is Color color && color != Colors.Transparent)
 }
 ```
 
+### Prefer native controls
+
+When a platform has a native control for the job, use it. People get the look, gestures, keyboard support, screen reader support, right-to-left layout and dark theme they know from other apps on that platform, and the platform keeps them up to date. So:
+
+* Build a new control as a `View` with an interface and a handler for each platform in `CommunityToolkit.Maui.Core`, as `ColorPicker` and `SegmentedControl` do. The handler maps the control's properties to the native control.
+* Decide for each platform separately. When only some platforms have the native control, use it there, and build the others in their handlers from that platform's own native classes. One platform without it is no reason to give up the native control on all of them.
+* The control behaves the same on every platform, even where the native controls differ: the handler makes up for the difference.
+* Draw a control, or put it together from .NET MAUI views, only when native controls can't do the job, and say why in the PR description.
+* This applies to new controls and to controls you redesign. Don't rewrite a shipped control only for this rule.
+
+### Keep view hierarchies flat
+
+Every layout level costs a measure and an arrange pass each time the layout changes, on every platform, and lists pay it for every item. So:
+
+* Don't wrap a view in a `ContentView`, `Grid`, `Border` or `StackLayout` only to clip, animate, pad, color or position it. Set the property on the view itself, or on the layout that already holds it.
+* In a control, put its parts in its own single internal layout, as the Expander does with its Grid: header and content are direct children.
+* When a stock layout can't do it, subclass that layout or give it its own `ILayoutManager`, instead of adding a level.
+* Changing the depth of a shipped control is a behavior change: app code that walks `Parent` sees it. List it in the PR description.
+
+### Culture
+
+Always test Turkish (`tr-TR`), Azerbaijani (`az-Latn-AZ`) and a comma-decimal culture. Turkish case-maps `i`/`I` to `İ`/`ı`, so culture-default casing and comparison corrupt ASCII keywords, and its comma decimal turns `"3.5"` into 35.
+
+* Machine strings (keywords, enum names, binding paths, URLs, generated code, dictionary keys) use `Ordinal`/`OrdinalIgnoreCase`, `ToLowerInvariant`/`ToUpperInvariant`, `CultureInfo.InvariantCulture` and `FormattableString.Invariant`. Only user-visible text uses the current culture.
+* The source generators run in the developer's culture, so everything they emit must be invariant.
+* Every culture-taking API gets tr-TR test cases (xUnit `[InlineData("tr-TR")]`), both with a passed culture and with `CurrentCulture`/`CurrentUICulture` set and restored (`BaseTest` restores both cultures).
+* Before every push that touches strings, numbers or cultures, run the whole unit-test suite once more under Turkish: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release -- --culture tr-TR`, or on macOS and Linux `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release`.
+* See [.github/instructions/culture.instructions.md](.github/instructions/culture.instructions.md).
+
+### Source generators
+
+A source generator runs in the developer's IDE and in every build of their app, so a slow one slows down every app that uses the toolkit. New generators, and the parts of existing ones that you change, follow the C# team's [Incremental Generators Cookbook](https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.cookbook.md) and our own rules:
+
+* **Find code through a marker attribute** with `ForAttributeWithMetadataName`. Never search the app for classes that implement an interface or derive from a base class: that check runs for every class after every edit.
+* **Pass comparable values:** `record`s with text, `bool`s, numbers and `EquatableArray<T>`. No symbols, syntax nodes, locations or compilations.
+* **Write plain text.** Don't build `SyntaxNode`s, and don't call `NormalizeWhitespace`.
+* **Report problems in a separate analyzer,** with a code fix.
+* **Prove it with tests:** the output compiles, and an unrelated edit reuses every cached output.
+
+Generators that don't follow these rules yet are listed in [#3624](https://github.com/CommunityToolkit/Maui/issues/3624). See [.github/instructions/source-generators.instructions.md](.github/instructions/source-generators.instructions.md) for all rules and the reasons.
+
+### Obsolete APIs
+
+* When you obsolete an API, name its replacement in the `[Obsolete]` message and say that it will be removed in the next .NET major release.
+* Remove `[Obsolete]` APIs only in the .NET major upgrade (for example the move to .NET 12), together with their tests, Sample usage and docs. Never in a minor or patch release.
+* List every removed API under "Breaking changes and release notes" in the PR description.
+
 ### File Scoped Namespaces
 
 * Use [file scoped namespaces](https://docs.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-10.0/file-scoped-namespaces) to help reduce code verbosity.
@@ -429,13 +568,17 @@ Follow the style used by the [.NET Foundation](https://github.com/dotnet/runtime
 
 * We do not use the `private` keyword as it is the default accessibility level in C#.
 * We will **not** use `_` or `s_` as a prefix for internal or private field names
-* We will use `camelCaseFieldName` for naming internal or private fields in both instance and static implementations
+* We will use `camelCaseFieldName` for private and protected fields, both instance and static, and `PascalCaseFieldName` for public and internal fields, constants included
 
 Read and follow our [Pull Request template](https://github.com/CommunityToolkit/Maui/blob/main/.github/PULL_REQUEST_TEMPLATE.md)
 
 ### Proposals
 
 To propose a change or new feature, review the guidance on [Submitting a New Feature](https://github.com/CommunityToolkit/Maui#submitting-a-new-feature).
+
+* A new feature or API change starts as a Discussion; once it's approved, open a Proposal issue with the [feature proposal issue form](.github/ISSUE_TEMPLATE/open-a-new-feature-proposal.yml) and fill in every field, in the form's order. Blank issues are disabled.
+* The form adds the `new` and `proposal` labels and puts the issue on the [CommunityToolkit project board](https://github.com/orgs/CommunityToolkit/projects/12). Keep both.
+* Open a PR only after the Proposal is championed and approved (README, Submitting a New Feature).
 
 #### Non-Starter Topics
 

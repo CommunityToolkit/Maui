@@ -88,6 +88,14 @@ class ChangeListTests(unittest.TestCase):
                                       'pin': 'android-leg:google_apis:37', 'old': 'a', 'new': 'b',
                                       'inserted_lines': []}])
 
+    def test_a_leg_removal_round_trips_with_its_level_and_its_removed_marker(self) -> None:
+        change = SafeChange(family='android', kind='remove-android-leg', file='f', line=415, old='37.2', new='removed',
+                            inserted_lines=[], pin='android-leg:google_apis_ps16k:37', description='d', source='s')
+        read_back = markers.read_change_list(markers.change_list_marker([change]))
+        self.assertEqual(read_back, [{'family': 'android', 'kind': 'remove-android-leg', 'file': 'f',
+                                      'pin': 'android-leg:google_apis_ps16k:37', 'old': '37.2', 'new': 'removed',
+                                      'inserted_lines': []}])
+
     def test_no_line_numbers_in_the_list(self) -> None:
         change = SafeChange('a', 'k', 'f', 99, 'o', 'n', [], 'p', 'd', 's')
         self.assertNotIn('99', markers.change_list_marker([change]))

@@ -41,8 +41,9 @@ public record SpeechToTextResult
 	public Exception? Exception { get; }
 
 	/// <summary>
-	/// Check if operation was successful.
+	/// Throws the <see cref="Exception"/> of a failed result; does nothing when the operation was successful.
 	/// </summary>
+	/// <exception cref="System.Exception">The operation failed: <see cref="Exception"/> is thrown.</exception>
 	[MemberNotNull(nameof(Text))]
 	public void EnsureSuccess()
 	{

@@ -46,4 +46,5 @@ The full guide is `src/CommunityToolkit.Maui.DeviceTests/README.md`, and running
 14. **Build every target framework before pushing:** android, ios and maccatalyst on macOS, windows on Windows. Then run the category on each platform:
     - `pwsh eng/devices/run.ps1 -TestFilter 'Category=X'` runs it in the app that declares it, on every platform of the machine that builds a test of it
     - or one platform at a time: `pwsh eng/devices/{android,ios,catalyst}.ps1 -Project Maui -TestFilter 'Category=X'` and `eng\devices\windows.ps1 -Packaging unpackaged -Project Maui -TestFilter 'Category=X'`
-15. **Fix a flaky test; never remove it.** Follow "Failing and Flaky Tests" in `.github/copilot-instructions.md`.
+15. **Every test method is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order.** A test with nothing to arrange still marks `// Act` and `// Assert`. When acting and asserting interleave, such as a sequence of taps that are each checked, use the labels per step: `// Act`, `// Assert`, `// Act`, `// Assert`. A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
+16. **Fix a flaky test; never remove it.** Follow "Failing and Flaky Tests" in `.github/copilot-instructions.md`.

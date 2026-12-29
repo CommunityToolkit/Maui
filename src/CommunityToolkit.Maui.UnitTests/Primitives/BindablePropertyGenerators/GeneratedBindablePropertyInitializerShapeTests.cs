@@ -4,6 +4,13 @@ using Xunit;
 
 namespace CommunityToolkit.Maui.UnitTests.Primitives.BindablePropertyGenerators;
 
+public enum NegativeInitializerEnum { Negative = -1, Positive = 1 }
+
+file struct FileLocalStruct
+{
+	public int Number;
+}
+
 public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 {
 	[Fact]
@@ -132,15 +139,6 @@ public class GeneratedBindablePropertyInitializerShapeTests : BaseTest
 	}
 }
 
-public enum NegativeInitializerEnum { Negative = -1, Positive = 1 }
-
-static file class FileLocalDefaults
-{
-	public const double Spacing = 6;
-	public static readonly string Name = "n";
-	public enum Kind { A, B }
-}
-
 public partial class FileLocalSpacingDefaultsHost : View
 {
 	[BindableProperty]
@@ -157,11 +155,6 @@ public partial class FileLocalCountDefaultsHost : View
 {
 	[BindableProperty]
 	public partial int Count { get; set; } = (int)FileLocalDefaults.Kind.B;
-}
-
-file struct FileLocalStruct
-{
-	public int Number;
 }
 
 public partial class FileLocalBoxedEnumDefaultsHost : View
@@ -278,4 +271,10 @@ public partial class FileLocalOuterStructInnerDefaultsHost : View
 {
 	[BindableProperty]
 	public partial object? Value { get; set; } = new FileLocalOuterStructInner<FileLocalStruct>.Inner();
+}
+static file class FileLocalDefaults
+{
+	public const double Spacing = 6;
+	public static readonly string Name = "n";
+	public enum Kind { A, B }
 }

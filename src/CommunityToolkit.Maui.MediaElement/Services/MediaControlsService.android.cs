@@ -16,8 +16,8 @@ namespace CommunityToolkit.Maui.Media.Services;
 [Service(Exported = false, Enabled = true, Name = "communityToolkit.maui.media.services", ForegroundServiceType = ForegroundService.TypeMediaPlayback)]
 sealed partial class MediaControlsService : Service
 {
-	const int mediaNotificationId = 1;
 	internal const int StragglerCancelDelayMilliseconds = 500;
+	const int mediaNotificationId = 1;
 
 	readonly WeakEventManager taskRemovedEventManager = new();
 	readonly Handler cancelStragglerHandler = new(Looper.MainLooper ?? throw new InvalidOperationException("The main looper cannot be null"));
@@ -159,6 +159,8 @@ sealed partial class MediaControlsService : Service
 		playerNotificationManager.SetPriority(NotificationCompat.PriorityDefault);
 		playerNotificationManager.SetUseChronometer(true);
 	}
+
+	public bool IsShowingAnotherSession(in MediaSession session) => notificationSession is not null && !ReferenceEquals(notificationSession, session);
 
 	// The service keeps running while another MediaElement is bound to it, so OnDestroy does not run when one of them goes away: the
 	// notification must then forget the session and the player of that MediaElement, or it keeps them (and, through the player, the

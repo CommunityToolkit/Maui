@@ -6,7 +6,7 @@ namespace CommunityToolkit.Maui.Animations;
 /// Animation that sways the supplied view left and right with a matching tilt, each sway smaller than the one before.
 /// </summary>
 /// <remarks>
-/// The view sways and tilts relative to its original horizontal translation and rotation over <see cref="BaseAnimation{TAnimatable}.Length"/>, and then returns to them.
+/// The view sways and tilts relative to its original horizontal translation and rotation over <see cref="BaseAnimation{TAnimatable}.Length"/> (default: 1000 milliseconds), and then returns to them.
 /// Starting it stops a running .NET MAUI RotateToAsync or <see cref="RotateAnimation"/>.
 /// A <see cref="RotateAnimation"/> or your own RotateToAsync that starts while it runs stops this animation, and the horizontal translation returns to its original value.
 /// A .NET MAUI TranslateToAsync that runs at the same time keeps running and reaches its target, with the sways on top, unless an <see cref="Behaviors.AnimationBehavior"/> trigger stops it.
@@ -30,6 +30,7 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 25. A positive distance sways to the left first.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double Distance { get; set; } = WobbleAnimationDefaults.Distance;
@@ -39,6 +40,7 @@ public partial class WobbleAnimation() : BaseAnimation(WobbleAnimationDefaults.L
 	/// </summary>
 	/// <remarks>
 	/// Must be a finite number; assigning NaN or an infinity is ignored.
+	/// The default is 5. A positive angle tilts counterclockwise first, matching the first sway to the left.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWay, ValidateValueMethodName = nameof(IsFinite))]
 	public partial double RotationAngle { get; set; } = WobbleAnimationDefaults.RotationAngle;

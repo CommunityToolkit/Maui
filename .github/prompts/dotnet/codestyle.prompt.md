@@ -5,10 +5,13 @@ This guide provides a set of best practices and coding standards for writing C# 
 
 Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
 
+- **A name explains itself.** A developer understands what it is or does from the name alone, without reading its code or XML docs. Reviewers flag a name that needs its code or docs to be understood.
 - **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
   - `GetOrCreate(view, property)`, not `For(view, property)`
   - `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   - A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+  - Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
+  - A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 - **Past tense is only for events.** A method that records that something happened still starts with a verb.
   - `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 - **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -25,12 +28,18 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   - `public bool DidAnimationComplete { get; private set; }`
   - `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   - A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
-- **Events are past-tense verbs** that describe what happened.
-  - `MediaFailed`, `MediaEnded`
+- **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
+  - `ExpandedChanging`, then `ExpandedChanged`
 - **Union types (C# 15) are named like any other type.**
   - Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   - When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
   - Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+- **In public API, read each new name the way an app developer sees it in IntelliSense.**
+  - Expose one fact, not two members whose values always go together or follow from each other: `ExpandedChangingEventArgs.State`, not `OldIsExpanded` and `NewIsExpanded`, which always hold opposite values.
+  - When a `bool` reads well for only one of its values, use an `enum` that names each case: `ExpanderState.Collapsing`, not `IsExpanding == false`.
+  - Members that belong together read the same way: `ExpandingLength` and `CollapsingLength`, not `ExpandingLength` and `CollapseLength`.
+- **A test method's name states the behavior it checks and the result it expects.**
+  - `ControllerThatThrows_EndsInTheNewStateAndReportsTheFault`, not `ControllerExceptionTest`
 
 ## Type Definitions:
 - Prefer records for data types:
@@ -265,8 +274,6 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		
 		public AvatarModel()
 		{
-			BackgroundColor = null!; // Will be set by required property
-			BorderColor = null!; // Will be set by required property
 		}
 		
 		private AvatarModel(Color backgroundColor, Color borderColor)
@@ -607,37 +614,4 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 
 ### Element Positioning
 
-Please adhere to the following Style Cop rules for organizing code in a file:
-- [Style Cop SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md)
-- [Style Cop SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md)
-- [Style Cop SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md)
-- [Style Cop SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md)
-- [Style Cop SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md)
-
-Elements at the file root level or within a namespace should be positioned in the following order:
-
-Extern Alias Directives
-Using Directives
-Namespaces
-Delegates
-Enums
-Interfaces
-Records
-Structs
-Classes
-
-Within a class, struct, or interface, elements should be positioned in the following order:
-
-Fields
-Constructors
-Finalizers (Destructors)
-Delegates
-Events
-Enums
-Interfaces
-Properties
-Indexers
-Methods
-Records
-Structs
-Classes
+Write new and modified code in the member order of [Element Positioning](../../instructions/codestyle.instructions.md#element-positioning) (StyleCop rules SA1201, SA1202, SA1204, SA1214 and SA1215). Don't comment on member order or formatting in a review: the nightly formatting bot fixes them.

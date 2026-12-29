@@ -671,7 +671,7 @@ public partial class DrawingViewServiceTests
 		AssertStrokeColor(image, 50, 20, red);
 	}
 
-	Task<Stream> GetStreamAsync(bool useLines, Paint? background, CancellationToken token = default)
+	static Task<Stream> GetStreamAsync(bool useLines, Paint? background, CancellationToken token = default)
 	{
 		// The two branches must describe the same 100x50 canvas with one line along y = 20, as the tests expect the same pixels from both.
 		if (useLines)

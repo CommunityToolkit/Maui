@@ -18,6 +18,9 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public partial class GestureManagerCollectionViewTests : TouchBehaviorTestBase
 {
+	// A HeaderTemplate without a Header, which the platforms show as well
+	const string headerTemplateWithoutHeader = nameof(headerTemplateWithoutHeader);
+
 	sealed record Item(string Name);
 
 	sealed record PageModel(string Title);
@@ -28,9 +31,6 @@ public partial class GestureManagerCollectionViewTests : TouchBehaviorTestBase
 	{
 		public string Name { get; } = name;
 	}
-
-	// A HeaderTemplate without a Header, which the platforms show as well
-	const string headerTemplateWithoutHeader = nameof(headerTemplateWithoutHeader);
 
 	static readonly bool selectsThroughTheToolkit =
 #if ANDROID || WINDOWS
@@ -286,7 +286,7 @@ public partial class GestureManagerCollectionViewTests : TouchBehaviorTestBase
 	}
 #endif
 
-	(CollectionView CollectionView, List<Label> Labels, Item[] Items) CreateCollectionView(SelectionMode selectionMode, bool nested)
+	static (CollectionView CollectionView, List<Label> Labels, Item[] Items) CreateCollectionView(SelectionMode selectionMode, bool nested)
 	{
 		var items = new[] { new Item("a"), new Item("b"), new Item("c") };
 		var labels = new List<Label>();
@@ -310,7 +310,7 @@ public partial class GestureManagerCollectionViewTests : TouchBehaviorTestBase
 		return (collectionView, labels, items);
 	}
 
-	async Task<Label> WaitForAttachedLabelAsync(List<Label> labels, int index)
+	static async Task<Label> WaitForAttachedLabelAsync(List<Label> labels, int index)
 	{
 		await WaitUntilAsync(
 			() => labels.Count > index && labels[index].Handler is not null && labels[index].Behaviors.OfType<TouchBehavior>().Single().Element is not null,

@@ -17,6 +17,18 @@ public abstract partial class AnimationTestBase
 	// .NET MAUI's mappers write to the container view when the handler has one (ToPlatform())
 	protected static FrameworkElement GetTransformedView(IPlatformViewHandler handler) => (FrameworkElement)(handler.ContainerView ?? handler.PlatformView ?? throw new InvalidOperationException("The handler has no platform view."));
 
+	// With "Show animations in Windows" off, MAUI 11 jumps to the end of every animation, so no animation could start while another one runs.
+	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
+	{
+		string? error = null;
+		await InvokeOnMainThreadAsync(() => error = animationsOffOverride.TryEnable(handler));
+
+		Skip.If(error is not null, $"Windows animations are off and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
+
+		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
+		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
+	}
+
 	static string DescribeNativeValues(IPlatformViewHandler handler) => DescribeNativeValues(GetTransformedView(handler));
 
 	// The extensions that ViewHandler's mappers call, applied to an element that no window shows
@@ -57,18 +69,6 @@ public abstract partial class AnimationTestBase
 		var locationInWindow = element.TransformToVisual(null).TransformPoint(new WPoint(0, 0));
 		return string.Create(CultureInfo.InvariantCulture,
 			$"offset ({FormatNativeValue(element.ActualOffset.X)}, {FormatNativeValue(element.ActualOffset.Y)}), size ({FormatNativeValue(element.ActualSize.X)}, {FormatNativeValue(element.ActualSize.Y)}), in window ({FormatNativeValue(locationInWindow.X)}, {FormatNativeValue(locationInWindow.Y)})");
-	}
-
-	// With "Show animations in Windows" off, MAUI 11 jumps to the end of every animation, so no animation could start while another one runs.
-	protected async Task EnableAnimationsAsync(IPlatformViewHandler handler)
-	{
-		string? error = null;
-		await InvokeOnMainThreadAsync(() => error = animationsOffOverride.TryEnable(handler));
-
-		Skip.If(error is not null, $"Windows animations are off and MAUI's animations could not be switched on for this process ({error}), so MAUI jumps to the end of every animation.");
-
-		var ticker = handler.MauiContext?.Services.GetService(typeof(ITicker)) as ITicker;
-		Assert.True(ticker is null || ticker.SystemEnabled, "MAUI's ticker must see the enabled animations.");
 	}
 
 	ValueTask PlatformDisposeAsync() => new(InvokeOnMainThreadAsync(animationsOffOverride.Restore));

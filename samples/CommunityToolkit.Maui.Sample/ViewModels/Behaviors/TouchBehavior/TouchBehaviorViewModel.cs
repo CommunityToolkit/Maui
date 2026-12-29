@@ -26,7 +26,7 @@ public partial class TouchBehaviorViewModel : BaseViewModel
 		=> DisplayAlertAsync("Child Clicked", token);
 
 	[RelayCommand]
-	async Task MonkeySelected(string? monkey, CancellationToken token)
+	static async Task MonkeySelected(string? monkey, CancellationToken token)
 	{
 		if (string.IsNullOrEmpty(monkey))
 		{

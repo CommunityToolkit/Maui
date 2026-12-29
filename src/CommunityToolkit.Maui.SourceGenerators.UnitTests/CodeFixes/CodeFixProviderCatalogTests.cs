@@ -24,6 +24,7 @@ public class CodeFixProviderCatalogTests
 		["MCTSG035"] = "the developer must choose a new name",
 		["MCTSG038"] = "the developer must choose another type",
 		["MCTSG040"] = "the value can be any constant string expression, so no edit is safe",
+		["MCTSG044"] = "only the developer knows what the wrong code should do",
 	};
 
 	static readonly string[] idsWithCodeFix =
@@ -38,11 +39,6 @@ public class CodeFixProviderCatalogTests
 		.OrderBy(static type => type.FullName, StringComparer.Ordinal)];
 
 	public static TheoryData<Type> ProviderTypes => [.. providerTypes];
-
-	static IEnumerable<string> GetFixedIds() => providerTypes.SelectMany(static type => CreateProvider(type).FixableDiagnosticIds);
-
-	static CodeFixProvider CreateProvider(Type providerType) =>
-		(CodeFixProvider)(Activator.CreateInstance(providerType) ?? throw new InvalidOperationException($"{providerType} cannot be created."));
 
 	[Fact]
 	public void Providers_ExistForTheBindablePropertyRules()
@@ -126,4 +122,9 @@ public class CodeFixProviderCatalogTests
 
 		Assert.Equal(idsWithCodeFix, fixedIds);
 	}
+
+	static IEnumerable<string> GetFixedIds() => providerTypes.SelectMany(static type => CreateProvider(type).FixableDiagnosticIds);
+
+	static CodeFixProvider CreateProvider(Type providerType) =>
+		(CodeFixProvider)(Activator.CreateInstance(providerType) ?? throw new InvalidOperationException($"{providerType} cannot be created."));
 }

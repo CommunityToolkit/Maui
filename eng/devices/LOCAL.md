@@ -149,7 +149,7 @@ Some answers can only be given once. The system remembers a permission, so the t
 | --- | --- | --- |
 | Maui | `BadgeTests` (iOS only; on Mac Catalyst they run without you) | Answer the "Would Like to Send You Notifications" prompt that the first test shows, with Allow or Don't Allow. The tests that do not fit your answer skip. Uninstall the app from the simulator to be asked again. |
 | Maui | `SpeechToTextTests` (also matches `OfflineSpeechToTextTests`) | `StartListenAsyncRecognizesWhatAPersonSays`: allow speech recognition and the microphone, say something in English, and then keep quiet for 3 seconds. `RequestPermissionsReturnsTheDecisionOfTheUser`: answer the speech recognition prompt. |
-| Camera | `CameraAppleUserInteractionTests` | A Mac with a camera, so Mac Catalyst (the simulator has none, and the tests skip). `AllowingTheCameraPromptLetsTheCameraViewPreviewAndCaptureAPhoto`: tap Allow. `DenyingTheCameraPromptMakesStartVideoRecordingThrowCameraException`: tap Don't Allow. The system remembers the first answer, so run one test, then `tccutil reset Camera com.communitytoolkit.maui.devicetests` and run the other. |
+| Maui | `CameraAppleUserInteractionTests` | A Mac with a camera, so Mac Catalyst (the simulator has none, and the tests skip). `AllowingTheCameraPromptLetsTheCameraViewPreviewAndCaptureAPhoto`: tap Allow. `DenyingTheCameraPromptMakesStartVideoRecordingThrowCameraException`: tap Don't Allow. The system remembers the first answer, so run one test, then `tccutil reset Camera com.communitytoolkit.maui.devicetests` and run the other. `AllowingTheMicrophonePromptGrantsTheMicrophonePermission`: tap Allow; `tccutil reset Microphone com.communitytoolkit.maui.devicetests` asks again. |
 
 ### Android emulator
 

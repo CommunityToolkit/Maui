@@ -40,20 +40,6 @@ static class DeclaredBindablePropertyFields
 	public static Location[] GetSourceLocations(ISymbol symbol) =>
 		symbol.Locations.FirstOrDefault(static location => location.IsInSource) is Location location ? [location] : [];
 
-	/// <summary>
-	/// The generators write <c>Create{Name}Property</c> whenever the declared field is initialized and, for attached properties, also whenever the regular generator owns the static constructor.
-	/// The name is reserved for every declared field, so adding <c>= Create{Name}Property()</c> to an uninitialized field later stays safe; a second parameterless member fails with CS0111 (a method) or CS0102 (any other kind) inside the generated file.
-	/// Overloads with parameters or type parameters are legal.
-	/// </summary>
-	static Diagnostic? GetReservedFactoryNameDiagnostic(INamedTypeSymbol host, IFieldSymbol field, string propertyName, Location? location)
-	{
-		var factoryName = GetFactoryName(field);
-		var clashingMember = host.GetMembers(factoryName).FirstOrDefault(static member => !IsDeclaredInGeneratorOutput(member) && member is not IMethodSymbol { Parameters.Length: > 0 } and not IMethodSymbol { TypeParameters.Length: > 0 });
-		return clashingMember is null
-			? null
-			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredFactoryNameIsReserved, location, GetSourceLocations(clashingMember), properties: null, factoryName, propertyName);
-	}
-
 	public static string GetFactoryName(IFieldSymbol field) => "Create" + field.Name;
 
 	public static bool HasExpectedShape(IFieldSymbol field) =>
@@ -152,24 +138,6 @@ static class DeclaredBindablePropertyFields
 		return fields;
 	}
 
-	static bool DoesRegularGeneratorGenerate(IPropertySymbol property, SemanticModel semanticModel, CancellationToken cancellationToken)
-	{
-		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
-		if (attributeData is null || !GeneratorTargetDeclarations.DoesBindablePropertyGeneratorUse(attributeData, cancellationToken) || attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).Parent?.Parent is not PropertyDeclarationSyntax propertyDeclaration)
-		{
-			return false;
-		}
-
-		return BindablePropertyRules.GetBlockingDiagnostic(property, propertyDeclaration, cancellationToken) is null
-			&& CallbackMethodResolver.ResolveAll(semanticModel.Compilation.GetSemanticModel(propertyDeclaration.SyntaxTree), attributeData, property.ContainingType.Name, null, needsExpressions: true, cancellationToken).CanBeGenerated;
-	}
-
-	static bool CanAttachedCallbacksBeGenerated(SemanticModel semanticModel, INamedTypeSymbol host, AttributeData attributeData, CancellationToken cancellationToken)
-	{
-		var attributeSemanticModel = attributeData.ApplicationSyntaxReference is SyntaxReference reference ? semanticModel.Compilation.GetSemanticModel(reference.SyntaxTree) : semanticModel;
-		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host), needsExpressions: true, cancellationToken).CanBeGenerated;
-	}
-
 	public static bool HasInitializerOtherThanFactoryCall(IFieldSymbol field, CancellationToken cancellationToken)
 	{
 		if (GetDeclarator(field, cancellationToken)?.Initializer is not EqualsValueClauseSyntax initializer)
@@ -208,6 +176,38 @@ static class DeclaredBindablePropertyFields
 		}
 
 		return false;
+	}
+
+	/// <summary>
+	/// The generators write <c>Create{Name}Property</c> whenever the declared field is initialized and, for attached properties, also whenever the regular generator owns the static constructor.
+	/// The name is reserved for every declared field, so adding <c>= Create{Name}Property()</c> to an uninitialized field later stays safe; a second parameterless member fails with CS0111 (a method) or CS0102 (any other kind) inside the generated file.
+	/// Overloads with parameters or type parameters are legal.
+	/// </summary>
+	static Diagnostic? GetReservedFactoryNameDiagnostic(INamedTypeSymbol host, IFieldSymbol field, string propertyName, Location? location)
+	{
+		var factoryName = GetFactoryName(field);
+		var clashingMember = host.GetMembers(factoryName).FirstOrDefault(static member => !IsDeclaredInGeneratorOutput(member) && member is not IMethodSymbol { Parameters.Length: > 0 } and not IMethodSymbol { TypeParameters.Length: > 0 });
+		return clashingMember is null
+			? null
+			: Diagnostic.Create(BindablePropertyGeneratorDiagnostics.DeclaredFactoryNameIsReserved, location, GetSourceLocations(clashingMember), properties: null, factoryName, propertyName);
+	}
+
+	static bool DoesRegularGeneratorGenerate(IPropertySymbol property, SemanticModel semanticModel, CancellationToken cancellationToken)
+	{
+		var attributeData = property.GetAttributes().FirstOrDefault(static attribute => SymbolMatching.IsAttribute(attribute, SymbolMatching.BindablePropertyAttributeMetadataName));
+		if (attributeData is null || !GeneratorTargetDeclarations.DoesBindablePropertyGeneratorUse(attributeData, cancellationToken) || attributeData.ApplicationSyntaxReference?.GetSyntax(cancellationToken).Parent?.Parent is not PropertyDeclarationSyntax propertyDeclaration)
+		{
+			return false;
+		}
+
+		return BindablePropertyRules.CanBeGenerated(property, propertyDeclaration, cancellationToken)
+			&& CallbackMethodResolver.ResolveAll(semanticModel.Compilation.GetSemanticModel(propertyDeclaration.SyntaxTree), attributeData, property.ContainingType.Name, null, cancellationToken).CanBeGenerated;
+	}
+
+	static bool CanAttachedCallbacksBeGenerated(SemanticModel semanticModel, INamedTypeSymbol host, AttributeData attributeData, CancellationToken cancellationToken)
+	{
+		var attributeSemanticModel = attributeData.ApplicationSyntaxReference is SyntaxReference reference ? semanticModel.Compilation.GetSemanticModel(reference.SyntaxTree) : semanticModel;
+		return CallbackMethodResolver.ResolveAll(attributeSemanticModel, attributeData, host.Name, GeneratedTypeNames.FindFileLocalType(host), cancellationToken).CanBeGenerated;
 	}
 
 	static VariableDeclaratorSyntax? GetDeclarator(IFieldSymbol field, CancellationToken cancellationToken) =>

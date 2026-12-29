@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using Foundation;
@@ -17,6 +18,61 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 
 	// Generous for a scripted AVFoundation, and short enough that a start that waits for an answer that never comes fails the test instead of the run
 	static readonly TimeSpan startTimeout = TimeSpan.FromSeconds(5);
+
+	[Fact]
+	public async Task FailedRecordingLeavesFrameAnalysisAttached()
+	{
+		await RunAsync(async recording =>
+		{
+			recording.Scope.Access.IsInitialized = true;
+			recording.Session.RejectsMovieOutput = true;
+			var scenario = new CountingFrameScenario();
+			recording.Scope.View.Scenario = scenario;
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.WithoutCaptureDevice("fake-analysis-camera");
+			AttachScenario(recording.Scope.Manager, recording.Session);
+			var oldOutput = Assert.Single(recording.Session.Outputs);
+
+			using var stream = new MemoryStream();
+			await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StartVideoRecording(stream, CancellationToken.None));
+
+			var pausesAnalysis = OperatingSystem.IsIOS() && !OperatingSystem.IsIOSVersionAtLeast(16);
+			Assert.Equal(pausesAnalysis ? 2 : 1, scenario.AttachCount);
+			Assert.Equal(pausesAnalysis ? 1 : 0, scenario.DetachCount);
+			var output = Assert.IsType<AVCaptureVideoDataOutput>(Assert.Single(recording.Session.Outputs));
+			if (pausesAnalysis)
+			{
+				Assert.NotSame(oldOutput, output);
+			}
+			else
+			{
+				Assert.Same(oldOutput, output);
+			}
+		});
+	}
+
+	// The failure is raised after the start, so a handler that stops the preview is not undone by the commit and the start that follow the attach.
+	[Fact]
+	public async Task ScenarioAttachFailureRaisedByAStartCanStopThePreview()
+	{
+		await RunAsync(async recording =>
+		{
+			using var device = new FakeCaptureDevice { Identifier = "fake-attach-failure-camera" };
+			recording.Scope.View.SelectedCamera = AppleFakeCameras.Create(device, CameraPosition.Rear, new FakeCaptureDeviceFormat(640, 480));
+			recording.Scope.View.Scenario = new CountingFrameScenario();
+			recording.Session.CanAddOutputResult = false;
+			using var coordinators = new AppleRotationCoordinatorStub();
+			using var errors = new CameraErrorRecorder(recording.Scope.View);
+			var stopsThePreview = new EventHandler<ErrorOccurredEventArgs>((_, _) => recording.Scope.Manager.StopCameraPreview());
+			recording.Scope.View.ErrorOccurred += stopsThePreview;
+
+			await recording.Scope.Manager.StartCameraPreview(CancellationToken.None);
+			recording.Scope.View.ErrorOccurred -= stopsThePreview;
+
+			Assert.IsType<CameraScenarioException>(Assert.Single(errors.Errors));
+			Assert.False(recording.Session.IsRunning);
+			Assert.False(recording.Scope.Access.IsInitialized);
+		});
+	}
 
 	[Fact]
 	public async Task StartVideoRecordingWithoutCameraPermissionThrowsCameraExceptionBeforeTouchingTheSession()
@@ -411,7 +467,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 
 			var stop = recording.Scope.Manager.StopVideoRecording(CancellationToken.None);
 			Assert.False(stop.IsCompleted);
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings));
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings));
 			var result = await stop.WaitAsync(TimeSpan.FromSeconds(5));
 
 			Assert.Same(destination, result);
@@ -476,7 +532,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			var stop = recording.Scope.Manager.StopVideoRecording(CancellationToken.None);
 			Assert.False(stop.IsCompleted);
 
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => stop.WaitAsync(TimeSpan.FromSeconds(5)));
 			Assert.Contains("The recording could not be completed.", exception.Message);
@@ -499,7 +555,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			var movieFile = recording.Scope.Access.VideoRecordingFileName ?? throw new InvalidOperationException("No recording file.");
 			Assert.True(File.Exists(movieFile));
 
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), CreateInterruptedRecordingError());
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), CreateInterruptedRecordingError());
 
 			var result = await recording.Scope.Manager.StopVideoRecording(CancellationToken.None);
 
@@ -535,7 +591,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 				_ => CreateRecordingError(recordingSuccessfullyFinished: true)
 			};
 
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), error);
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), error);
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StopVideoRecording(CancellationToken.None));
 
@@ -552,7 +608,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 		await RunAsync(async recording =>
 		{
 			await recording.Scope.Manager.StartVideoRecording(new MemoryStream(), CancellationToken.None).WaitAsync(startTimeout);
-			recording.Movies.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
+			AppleMovieRecordingStub.Finish(Assert.Single(recording.Movies.Recordings), CreateUnfinishedRecordingError());
 			await Assert.ThrowsAsync<CameraException>(() => recording.Scope.Manager.StopVideoRecording(CancellationToken.None));
 			using var destination = new MemoryStream();
 
@@ -564,37 +620,6 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.Equal(2, recording.Movies.Recordings.Count);
 			AssertRecordingReleased(recording);
 		});
-	}
-
-	static NSError CreateUnfinishedRecordingError()
-	{
-		var userInfo = NSDictionary.FromObjectsAndKeys(
-			new NSObject[] { NSNumber.FromBoolean(false), new NSString("The recording could not be completed.") },
-			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey });
-
-		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.DiskFull, userInfo);
-	}
-
-	static NSError CreateInterruptedRecordingError()
-	{
-		var userInfo = NSDictionary.FromObjectsAndKeys(
-			new NSObject[] { NSNumber.FromBoolean(true), new NSString("Recording Stopped"), new NSString("The capture session was interrupted.") },
-			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
-
-		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.SessionWasInterrupted, userInfo);
-	}
-
-	static NSError CreateRecordingError(bool? recordingSuccessfullyFinished)
-	{
-		var keys = new List<NSObject> { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey };
-		var values = new List<NSObject> { new NSString("The recording stopped"), new NSString("The encoder failed.") };
-		if (recordingSuccessfullyFinished is bool finished)
-		{
-			keys.Add(AVErrorKeys.RecordingSuccessfullyFinished);
-			values.Add(NSNumber.FromBoolean(finished));
-		}
-
-		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.Unknown, NSDictionary.FromObjectsAndKeys([.. values], [.. keys]));
 	}
 
 	[Fact]
@@ -710,7 +735,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(secondStart.IsCompleted, "StartVideoRecording did not wait for the StopVideoRecording that waits for AVFoundation.");
 			Assert.True(File.Exists(firstRecording.FilePath), "The movie of the recording that the stop ends was deleted.");
 
-			recording.Movies.Finish(firstRecording);
+			AppleMovieRecordingStub.Finish(firstRecording);
 
 			Assert.Same(first, await firstStop.WaitAsync(TimeSpan.FromSeconds(5)));
 			AotSafeAssert.SequenceEqual(recording.Movies.MovieBytes, first.ToArray());
@@ -989,7 +1014,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(firstStart.IsCompleted);
 			Assert.False(secondStart.IsCompleted);
 
-			recording.Movies.Start(firstRecording);
+			AppleMovieRecordingStub.Start(firstRecording);
 			await firstStart.WaitAsync(startTimeout);
 			await secondStart.WaitAsync(startTimeout);
 
@@ -1016,7 +1041,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(firstStart.IsCompleted);
 			Assert.False(secondStart.IsCompleted, "The second StartVideoRecording completed before AVFoundation started the recording of the first one.");
 
-			recording.Movies.Start(firstRecording);
+			AppleMovieRecordingStub.Start(firstRecording);
 			await Task.WhenAll(firstStart, secondStart).WaitAsync(startTimeout);
 
 			Assert.Single(recording.Movies.Recordings);
@@ -1039,7 +1064,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			Assert.False(stop.IsCompleted, "StopVideoRecording did not wait for the start of the recording.");
 			Assert.Equal(0, movie.StopCount);
 
-			recording.Movies.Start(movie);
+			AppleMovieRecordingStub.Start(movie);
 			await start.WaitAsync(startTimeout);
 
 			Assert.Same(destination, await stop.WaitAsync(startTimeout));
@@ -1087,7 +1112,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => recording.Scope.Manager.StopVideoRecording(cancellationTokenSource.Token));
 			Assert.Equal(0, movie.StopCount);
 
-			recording.Movies.Start(movie);
+			AppleMovieRecordingStub.Start(movie);
 			await start.WaitAsync(startTimeout);
 			Assert.Same(destination, await recording.Scope.Manager.StopVideoRecording(CancellationToken.None).WaitAsync(startTimeout));
 			AotSafeAssert.SequenceEqual(recording.Movies.MovieBytes, destination.ToArray());
@@ -1118,7 +1143,7 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			var start = recording.Scope.Manager.StartVideoRecording(destination, CancellationToken.None);
 			var movie = Assert.Single(recording.Movies.Recordings);
 
-			recording.Movies.Finish(movie);
+			AppleMovieRecordingStub.Finish(movie);
 
 			var exception = await Assert.ThrowsAsync<CameraException>(() => start.WaitAsync(startTimeout));
 			Assert.Equal("Video recording finished before it started.", exception.Message);
@@ -1126,6 +1151,40 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 			AssertRecordingReleased(recording);
 			Assert.Equal(0, destination.Length);
 		});
+	}
+
+	[UnsafeAccessor(UnsafeAccessorKind.Method)]
+	static extern void AttachScenario(CameraManager manager, AVCaptureSession session);
+
+	static NSError CreateUnfinishedRecordingError()
+	{
+		var userInfo = NSDictionary.FromObjectsAndKeys(
+			new NSObject[] { NSNumber.FromBoolean(false), new NSString("The recording could not be completed.") },
+			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey });
+
+		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.DiskFull, userInfo);
+	}
+
+	static NSError CreateInterruptedRecordingError()
+	{
+		var userInfo = NSDictionary.FromObjectsAndKeys(
+			new NSObject[] { NSNumber.FromBoolean(true), new NSString("Recording Stopped"), new NSString("The capture session was interrupted.") },
+			new NSObject[] { AVErrorKeys.RecordingSuccessfullyFinished, NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey });
+
+		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.SessionWasInterrupted, userInfo);
+	}
+
+	static NSError CreateRecordingError(bool? recordingSuccessfullyFinished)
+	{
+		var keys = new List<NSObject> { NSError.LocalizedDescriptionKey, NSError.LocalizedFailureReasonErrorKey };
+		var values = new List<NSObject> { new NSString("The recording stopped"), new NSString("The encoder failed.") };
+		if (recordingSuccessfullyFinished is bool finished)
+		{
+			keys.Add(AVErrorKeys.RecordingSuccessfullyFinished);
+			values.Add(NSNumber.FromBoolean(finished));
+		}
+
+		return new NSError(AVErrorKeys.ErrorDomain, (nint)(long)AVError.Unknown, NSDictionary.FromObjectsAndKeys([.. values], [.. keys]));
 	}
 
 	static void AssertRecordingStarted(RecordingHarness recording, Stream destination)
@@ -1193,6 +1252,18 @@ public class CameraManagerAppleRecordingTests : CameraHandlerTestBase
 				}
 			}
 		});
+	}
+
+	sealed class CountingFrameScenario : FrameAnalysisCameraScenario
+	{
+		public int AttachCount { get; private set; }
+		public int DetachCount { get; private set; }
+		public override void AnalyzeFrame(CameraFrame frame)
+		{
+		}
+
+		protected override void OnAttached() => AttachCount++;
+		protected override void OnDetached() => DetachCount++;
 	}
 
 	sealed record RecordingHarness(

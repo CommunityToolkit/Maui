@@ -99,6 +99,13 @@ public class BindablePropertyHostMustBeBindableObjectTests
 
 	public static TheoryData<string> HostShapesThatAreNotBindableObjects => [.. hostsThatAreNotBindableObjects.Keys];
 
+	public static TheoryData<string> HostsThatDeriveFromBindableObject => new()
+	{
+		"BindableObject",
+		"Button",
+		"ContentView",
+	};
+
 	[Theory]
 	[CultureMemberData(nameof(HostShapesThatAreNotBindableObjects))]
 	public void BindablePropertyOnHostThatIsNotABindableObject_IsReportedAsOneToolkitErrorInUserCode_AndGeneratedCodeHasNoErrors(string cultureName, string hostShape)
@@ -136,13 +143,6 @@ public class BindablePropertyHostMustBeBindableObjectTests
 	{
 		GeneratedCodeCompilation.AssertCompilesCleanly(indirectBindableObjectHostSource, cultureName, "Probe.Counter.g.cs");
 	}
-
-	public static TheoryData<string> HostsThatDeriveFromBindableObject => new()
-	{
-		"BindableObject",
-		"Button",
-		"ContentView",
-	};
 
 	[Theory]
 	[CultureMemberData(nameof(HostsThatDeriveFromBindableObject))]

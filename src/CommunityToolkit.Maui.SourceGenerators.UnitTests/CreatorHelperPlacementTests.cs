@@ -4,6 +4,86 @@ namespace CommunityToolkit.Maui.SourceGenerators.UnitTests;
 
 public class CreatorHelperPlacementTests : BaseTest
 {
+	const string obsoleteAsErrorClassSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using System;
+		using System.Collections.Generic;
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace ObsoleteErrorConsumer;
+
+		[Obsolete("Use another view", true)]
+		public partial class ObsoleteClassView : BindableObject
+		{
+			[BindableProperty]
+			public partial List<int> Items { get; set; } = new();
+		}
+		""";
+
+	const string obsoleteAsErrorPropertySource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using System;
+		using System.Collections.Generic;
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace ObsoleteErrorConsumer;
+
+		public partial class ObsoletePropertyView : BindableObject
+		{
+			[Obsolete("Use Items", true)]
+			[BindableProperty]
+			public partial List<int> LegacyItems { get; set; } = new();
+		}
+		""";
+
+	const string obsoleteAsErrorPropertyInGenericClassSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using System;
+		using System.Collections.Generic;
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace ObsoleteErrorConsumer;
+
+		public partial class GenericObsoletePropertyView<T> : BindableObject
+		{
+			[Obsolete("Use Items", true)]
+			[BindableProperty]
+			public partial List<int> LegacyItems { get; set; } = new();
+		}
+		""";
+
+	const string obsoleteAsErrorReadOnlyPropertiesSource =
+		/* language=C#-test */
+		//lang=csharp
+		"""
+		using System;
+		using System.Collections.Generic;
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace ObsoleteErrorConsumer;
+
+		public partial class ObsoleteReadOnlyPropertyView : BindableObject
+		{
+			[Obsolete("Use Items", true)]
+			[BindableProperty]
+			public partial List<int> LegacyItems { get; } = new();
+
+			[Obsolete("Use Items", true)]
+			[BindableProperty]
+			public partial List<int> LegacyPrivateSetItems { get; private set; } = new();
+		}
+		""";
+
 	[Theory]
 	[InlineData("", "private", "System.Collections.Generic.List<string>", "new System.Collections.Generic.List<string>()")]
 	[InlineData("", "protected", "System.Collections.Generic.List<string>", "new System.Collections.Generic.List<string>()")]
@@ -63,107 +143,6 @@ public class CreatorHelperPlacementTests : BaseTest
 		Assert.True(result.Diagnostics.Count == 0, string.Join(Environment.NewLine, result.Diagnostics));
 	}
 
-	static string CreateNestedHostSource(string hostAccessibility, string propertyType, string initializer) => $$"""
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace Probe;
-
-		public partial class Outer
-		{
-			{{hostAccessibility}} partial class Inner : View
-			{
-				[BindableProperty]
-				public partial {{propertyType}} Value { get; set; } = {{initializer}};
-			}
-		}
-		""";
-
-	// An empty diagnostics list proves nothing unless the generator actually emitted the nested host.
-	static void AssertGeneratedNestedHost(GeneratedCodeResult result) =>
-		Assert.True(result.Sources.Values.Any(static source => source.Contains("partial class Inner", StringComparison.Ordinal)), "No generated file declares the nested host. Generated: " + string.Join(", ", result.Sources.Keys));
-
-	const string obsoleteAsErrorClassSource =
-		/* language=C#-test */
-		//lang=csharp
-		"""
-		using System;
-		using System.Collections.Generic;
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace ObsoleteErrorConsumer;
-
-		[Obsolete("Use another view", true)]
-		public partial class ObsoleteClassView : BindableObject
-		{
-			[BindableProperty]
-			public partial List<int> Items { get; set; } = new();
-		}
-		""";
-
-	const string obsoleteAsErrorPropertySource =
-		/* language=C#-test */
-		//lang=csharp
-		"""
-		using System;
-		using System.Collections.Generic;
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace ObsoleteErrorConsumer;
-
-		public partial class ObsoletePropertyView : BindableObject
-		{
-			[Obsolete("Use Items", true)]
-			[BindableProperty]
-			public partial List<int> LegacyItems { get; set; } = new();
-		}
-		""";
-
-
-	const string obsoleteAsErrorPropertyInGenericClassSource =
-		/* language=C#-test */
-		//lang=csharp
-		"""
-		using System;
-		using System.Collections.Generic;
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace ObsoleteErrorConsumer;
-
-		public partial class GenericObsoletePropertyView<T> : BindableObject
-		{
-			[Obsolete("Use Items", true)]
-			[BindableProperty]
-			public partial List<int> LegacyItems { get; set; } = new();
-		}
-		""";
-
-	const string obsoleteAsErrorReadOnlyPropertiesSource =
-		/* language=C#-test */
-		//lang=csharp
-		"""
-		using System;
-		using System.Collections.Generic;
-		using CommunityToolkit.Maui;
-		using Microsoft.Maui.Controls;
-
-		namespace ObsoleteErrorConsumer;
-
-		public partial class ObsoleteReadOnlyPropertyView : BindableObject
-		{
-			[Obsolete("Use Items", true)]
-			[BindableProperty]
-			public partial List<int> LegacyItems { get; } = new();
-
-			[Obsolete("Use Items", true)]
-			[BindableProperty]
-			public partial List<int> LegacyPrivateSetItems { get; private set; } = new();
-		}
-		""";
-
 	[Theory]
 	[InlineData("")]
 	[InlineData("tr-TR")]
@@ -198,15 +177,6 @@ public class CreatorHelperPlacementTests : BaseTest
 	public void GeneratedCode_CompilesWithoutErrors_WhenPropertyOfGenericClassIsObsoleteAsErrorAndNeedsDefaultValueHelper(string cultureName)
 	{
 		AssertGeneratedCodeCompilesWithoutObsoleteErrors(obsoleteAsErrorPropertyInGenericClassSource, cultureName, "ObsoleteErrorConsumer.GenericObsoletePropertyView-1.g.cs");
-	}
-
-	static void AssertGeneratedCodeCompilesWithoutObsoleteErrors(string source, string cultureName, string expectedGeneratedFileName)
-	{
-		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
-
-		Assert.True(result.HasFile(expectedGeneratedFileName), $"Missing {expectedGeneratedFileName}. Generated: {string.Join(", ", result.Sources.Keys)}");
-		Assert.DoesNotContain(result.Findings, static finding => finding.Id is "CS0619");
-		Assert.True(result.Diagnostics.Count == 0, string.Join(Environment.NewLine, result.Diagnostics));
 	}
 
 	[Theory]
@@ -251,6 +221,35 @@ public class CreatorHelperPlacementTests : BaseTest
 
 		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
 
+		Assert.DoesNotContain(result.Findings, static finding => finding.Id is "CS0619");
+		Assert.True(result.Diagnostics.Count == 0, string.Join(Environment.NewLine, result.Diagnostics));
+	}
+
+	static string CreateNestedHostSource(string hostAccessibility, string propertyType, string initializer) => $$"""
+		using CommunityToolkit.Maui;
+		using Microsoft.Maui.Controls;
+
+		namespace Probe;
+
+		public partial class Outer
+		{
+			{{hostAccessibility}} partial class Inner : View
+			{
+				[BindableProperty]
+				public partial {{propertyType}} Value { get; set; } = {{initializer}};
+			}
+		}
+		""";
+
+	// An empty diagnostics list proves nothing unless the generator actually emitted the nested host.
+	static void AssertGeneratedNestedHost(GeneratedCodeResult result) =>
+		Assert.True(result.Sources.Values.Any(static source => source.Contains("partial class Inner", StringComparison.Ordinal)), "No generated file declares the nested host. Generated: " + string.Join(", ", result.Sources.Keys));
+
+	static void AssertGeneratedCodeCompilesWithoutObsoleteErrors(string source, string cultureName, string expectedGeneratedFileName)
+	{
+		var result = GeneratedCodeCompilation.Run(source, cultureName, TestContext.Current.CancellationToken);
+
+		Assert.True(result.HasFile(expectedGeneratedFileName), $"Missing {expectedGeneratedFileName}. Generated: {string.Join(", ", result.Sources.Keys)}");
 		Assert.DoesNotContain(result.Findings, static finding => finding.Id is "CS0619");
 		Assert.True(result.Diagnostics.Count == 0, string.Join(Environment.NewLine, result.Diagnostics));
 	}

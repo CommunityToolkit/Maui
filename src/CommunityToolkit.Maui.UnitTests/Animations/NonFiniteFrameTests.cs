@@ -278,7 +278,7 @@ public class NonFiniteFrameTests : BaseAnimationTest
 
 	// MAUI's own AnimationManager with the matrix's manual ticker: it reads the system clock in Start and in every frame, so the frame that Android's ticker fires
 	// inside Start sees no time pass. Frames wait one frame's time on the clock between them
-	sealed class RealAnimationManagerRig : IDisposable
+	internal sealed class RealAnimationManagerRig : IDisposable
 	{
 		const int frameMilliseconds = 17;
 		const int maximumFrames = 400;

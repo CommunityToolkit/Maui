@@ -7,8 +7,9 @@ public interface IPopupResult<out TResult> : IPopupResult
 	/// The result returned when the popup is closed programmatically.
 	/// </summary>
 	/// <remarks>
-	/// Make sure to check the <see cref="IPopupResult.WasDismissedByTappingOutsideOfPopup"/> value to determine how the popup was closed.
-	/// This will always return <c>null</c> when <see cref="IPopupResult.WasDismissedByTappingOutsideOfPopup"/> is <c>true</c>.
+	/// <para>Make sure to check the <see cref="IPopupResult.WasDismissedByTappingOutsideOfPopup"/> value to determine how the popup was closed.</para>
+	/// <para>When <see cref="IPopupResult.WasDismissedByTappingOutsideOfPopup"/> is <c>true</c>, this is <see langword="null"/> if <typeparamref name="TResult"/> is a reference type or a <see cref="Nullable{T}"/>. If <typeparamref name="TResult"/> is a non-nullable value type, such as <see langword="bool"/>, reading this property throws an <see cref="InvalidCastException"/>.</para>
+	/// <para>When the popup closes with a result type other than exactly <typeparamref name="TResult"/>, even a type that derives from it (for example, a <c>Popup&lt;string&gt;</c> when <typeparamref name="TResult"/> is <c>object</c>), this is <see langword="default"/>.</para>
 	/// </remarks>
 	TResult? Result { get; }
 }

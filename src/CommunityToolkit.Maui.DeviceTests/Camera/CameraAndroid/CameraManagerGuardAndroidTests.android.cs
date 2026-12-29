@@ -10,22 +10,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.PermanentAndroidGrants)]
 public class CameraManagerGuardAndroidTests : CameraAndroidTestBase
 {
-	static object? InvokePrivate(CameraManager manager, string method, params object[] arguments)
-	{
-		var info = typeof(CameraManager).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance) ?? throw new MissingMethodException(nameof(CameraManager), method);
-		try
-		{
-			return info.Invoke(manager, arguments);
-		}
-		catch (TargetInvocationException ex) when (ex.InnerException is not null)
-		{
-			throw ex.InnerException;
-		}
-	}
-
-	static Task InvokePrivateAsync(CameraManager manager, string method) =>
-		(Task)InvokePrivate(manager, method, CancellationToken.None)!;
-
 	[Fact]
 	public async Task SessionIsNotBoundBeforeTheManagerIsConnected()
 	{
@@ -150,7 +134,7 @@ public class CameraManagerGuardAndroidTests : CameraAndroidTestBase
 
 		var exception = await InvokeOnMainThreadAsync(() => Assert.Throws<ArgumentNullException>(() => InvokePrivate(session.Manager, "RebuildCameraPreview")));
 
-		Assert.Equal("resolutionSelector", exception.ParamName);
+		Assert.Equal("previewResolutionSelector", exception.ParamName);
 		Assert.Null(session.Native<Preview>("cameraPreview"));
 	}
 
@@ -208,4 +192,20 @@ public class CameraManagerGuardAndroidTests : CameraAndroidTestBase
 			SetPrivateField(session.Manager, "imageCallback", callback);
 		}
 	}
+
+	static object? InvokePrivate(CameraManager manager, string method, params object[] arguments)
+	{
+		var info = typeof(CameraManager).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance) ?? throw new MissingMethodException(nameof(CameraManager), method);
+		try
+		{
+			return info.Invoke(manager, arguments);
+		}
+		catch (TargetInvocationException ex) when (ex.InnerException is not null)
+		{
+			throw ex.InnerException;
+		}
+	}
+
+	static Task InvokePrivateAsync(CameraManager manager, string method) =>
+		(Task)InvokePrivate(manager, method, CancellationToken.None)!;
 }

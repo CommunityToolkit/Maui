@@ -34,10 +34,13 @@ This guide provides a set of best practices and coding standards for writing C# 
 
 Names tell the story of the code, so it needs no comment that says *what* it does. Apply these rules to code you add or change. Don't rename code you aren't otherwise changing.
 
+- **A name explains itself.** A developer understands what it is or does from the name alone, without reading its code or XML docs. Reviewers flag a name that needs its code or docs to be understood.
 - **Methods, `Action`s and `Func`s are verbs** that describe both the action they do and the result they return.
   - `GetOrCreate(view, property)`, not `For(view, property)`
   - `StartAnimationAndGetOriginalValue(currentValue)`, not `Start(currentValue)`
   - A method that handles an event keeps the .NET `On<EventName>` form, such as `OnRegexPropertyChanged`. A callback passed as a parameter is still a verb: `handleFrame`, not `onFrame`.
+  - Name every delegate for what calling it does, wherever it is stored (parameter, field, property or local): `runTest`, `getExpectedHeight`, `cancelTheLatestTransition`, not `test`, `height`, `cancellation`. A delegate is a verb even where other fields, properties and locals are nouns.
+  - A delegate that returns a `bool` asks a question, like the method `IsLatest(animationId)`: `isRowExpanded(index)`, not `rowsAreOpen`.
 - **Past tense is only for events.** A method that records that something happened still starts with a verb.
   - `RecordHandOverToApp(animationId)`, not `HandedOverToApp(animationId)`
 - **A method that returns a `bool` to say whether it succeeded follows the [Try-Parse pattern](https://learn.microsoft.com/dotnet/standard/design-guidelines/exceptions-and-performance#try-parse-pattern).**
@@ -54,12 +57,19 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
   - `public bool DidAnimationComplete { get; private set; }`
   - `var wasTranslationInterrupted = ...`, not `var translationWasInterrupted = ...`
   - A `Task` or `TaskCompletionSource` ends with what it is: `peakReachedTask` and `animationEndedSource`, not `peakReached` and `animationEnded`.
-- **Events are past-tense verbs** that describe what happened.
-  - `MediaFailed`, `MediaEnded`
+- **Events say when they are raised:** past tense after a change (`MediaFailed`, `ExpandedChanged`), the -ing form just before one, paired with its past-tense event (`ExpandedChanging`). Never use a `Before` or `After` prefix.
+  - `ExpandedChanging`, then `ExpandedChanged`
 - **Union types (C# 15) are named like any other type.**
   - Use a noun for what the cases have in common, such as `Pet`. Never add a `Union` suffix.
   - When the cases are a result and its failure, and the success case already has the concept's name, use `<Success>Or<Failure>`, such as `PopupResultOrException`.
   - Never start a type name with `Try`. `Try` is reserved for methods: Try-Parse methods, and async Try methods that return a result-or-failure union.
+- **In public API, read each new name the way an app developer sees it in IntelliSense.**
+  - Expose one fact, not two members whose values always go together or follow from each other: `ExpandedChangingEventArgs.State`, not `OldIsExpanded` and `NewIsExpanded`, which always hold opposite values.
+  - When a `bool` reads well for only one of its values, use an `enum` that names each case: `ExpanderState.Collapsing`, not `IsExpanding == false`.
+  - Members that belong together read the same way: `ExpandingLength` and `CollapsingLength`, not `ExpandingLength` and `CollapseLength`.
+- **A test method's name states the behavior it checks and the result it expects.**
+  - `ControllerThatThrows_EndsInTheNewStateAndReportsTheFault`, not `ControllerExceptionTest`
+- **Every test method is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order.** A test with nothing to arrange still marks `// Act` and `// Assert`. When acting and asserting interleave, such as a sequence of taps that are each checked, use the labels per step: `// Act`, `// Assert`, `// Act`, `// Assert`. A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
 
 ## Type Definitions:
 - Prefer records for data types:
@@ -225,7 +235,7 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 		ArgumentNullException.ThrowIfNull(order);
 	}
 	```
-- Never use null-forgiving operator:
+- Never use null-forgiving operator, also not in documentation (docs pages, XML docs, the wiki, READMEs, release notes and their code samples):
 	```csharp
 	public class OrderValidator
 	{
@@ -636,37 +646,42 @@ Names tell the story of the code, so it needs no comment that says *what* it doe
 
 ### Element Positioning
 
-Ensure code always adheres to the following Style Cop rules for organizing code in a file when possible:
-- [Style Cop SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md)
-- [Style Cop SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md)
-- [Style Cop SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md)
-- [Style Cop SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md)
-- [Style Cop SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md)
+Write new and modified code in this order from the start. It is the order of StyleCop's [SA1201](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1201.md), [SA1202](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1202.md), [SA1204](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1204.md), [SA1214](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1214.md) and [SA1215](https://github.com/DotNetAnalyzers/StyleCopAnalyzers/blob/master/documentation/SA1215.md) (version 1.3.180, which reports SA1215 as SA1214).
 
-Elements at the file root level, or within a namespace, should be positioned in the following order:
+In a file or namespace, after the extern aliases, `using` directives and namespace:
 
-1. Extern Alias Directives
-2. Using Directives
-3. Namespaces
-4. Delegates
-5. Enums
-6. Interfaces
-7. Records
-8. Structs
-9. Classes
+1. Delegates
+2. Enums
+3. Interfaces
+4. Structs, record structs and unions
+5. Classes and records
 
-Within a class, struct, or interface, elements should be positioned in the following order:
+Within a class, record, struct or interface:
 
 1. Fields
 2. Constructors
-3. Finalizers (Destructors)
+3. Finalizers
 4. Delegates
 5. Events
 6. Enums
 7. Interfaces
-8. Properties
-9. Indexers
-10. Methods
-11. Records
-12. Structs
-13. Classes
+8. Extension blocks
+9. Properties
+10. Indexers
+11. Conversion operators
+12. Operators
+13. Methods
+14. Structs, record structs and unions
+15. Classes and records
+
+Then, within the same kind:
+
+1. By access level: public, internal, protected internal, protected, private protected, private
+2. Static before instance
+3. Readonly fields before other fields, both static and instance (SA1214 and SA1215)
+
+Initialization order wins over these rules for a static field that depends on another one, and declaration order wins for the fields of a struct whose memory layout matters. Keep such members between `#pragma warning disable SA1201, SA1202, SA1204, SA1214, SA1215` and `#pragma warning restore`, with a comment that says why. The bot puts a whole file back, with a warning, when a move would change the field order of a struct or could move a static field across one that its initializer reads, also through a method, property, constructor or generated method ([`eng/check-reordered-members.cs`](../../eng/check-reordered-members.cs)). That check matches names in one file, so keep the `#pragma` for an order that matters. The bot also can't move a member past a `#if` or `#pragma` line, so put those in order by hand.
+
+StyleCop isn't referenced by any project, so builds, IDEs and pull request CI don't check this order. [`eng/format.ps1`](../../eng/format.ps1) references it for its own run only and moves members into order. A nightly bot runs the script and opens a pull request with the result. You can run it yourself, but you don't have to.
+
+**Reviewers, Copilot included: don't comment on member order or formatting.** The nightly bot fixes them, so they never block a pull request or cost another review round.

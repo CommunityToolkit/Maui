@@ -12,49 +12,6 @@ namespace CommunityToolkit.Maui.DeviceTests;
 [Collection(TestCollections.DisableParallelization)]
 public class CustomTransportControlsWindowsTests : WinMediaTestBase
 {
-	sealed record ControlsFixture(MediaPlayerElement Element, CustomTransportControls Controls, Microsoft.UI.Xaml.Controls.AppBarButton InitialButton);
-
-	// Mirrors how MauiMediaElement loads it, so that the controls get exactly the template that ships with the toolkit.
-	static WinStyle LoadToolkitStyle()
-	{
-		using var stream = typeof(MauiMediaElement).Assembly.GetManifestResourceStream("ResourceDictionary.windows.xaml")
-			?? throw new InvalidOperationException("ResourceDictionary.windows.xaml is not embedded in the MediaElement assembly.");
-		using var reader = new StreamReader(stream);
-		var dictionary = (Microsoft.UI.Xaml.ResourceDictionary)Microsoft.UI.Xaml.Markup.XamlReader.Load(reader.ReadToEnd());
-
-		return (WinStyle)dictionary["customTransportcontrols"];
-	}
-
-	static WinStyle StyleWithTemplate(string templateContent) =>
-		(WinStyle)Microsoft.UI.Xaml.Markup.XamlReader.Load($$"""
-			<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MediaTransportControls">
-				<Setter Property="Template">
-					<Setter.Value>
-						<ControlTemplate TargetType="MediaTransportControls">
-							<Grid x:Name="RootGrid">{{templateContent}}</Grid>
-						</ControlTemplate>
-					</Setter.Value>
-				</Setter>
-			</Style>
-			""");
-
-	Task<ControlsFixture> CreateControlsAsync(Func<WinStyle> createStyle) =>
-		InvokeOnMainThreadAsync(() =>
-		{
-			var player = new MediaPlayer();
-			var element = new MediaPlayerElement { AreTransportControlsEnabled = true, Width = 480, Height = 270 };
-			element.SetMediaPlayer(player);
-			RegisterCleanup(() => ReleasePlayer(player, element));
-
-			var controls = new CustomTransportControls { Style = createStyle() };
-			var initialButton = controls.FullScreenButton;
-			element.TransportControls = controls;
-
-			return new ControlsFixture(element, controls, initialButton);
-		});
-
-	static bool HasTemplate(CustomTransportControls controls) => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(controls) > 0;
-
 	[Fact]
 	public async Task ConstructorStartsWithAnUnattachedFullScreenButtonAndTheOwnDefaultStyleKey()
 	{
@@ -202,4 +159,125 @@ public class CustomTransportControlsWindowsTests : WinMediaTestBase
 			Assert.Same(templateIcon, fixture.Controls.FullScreenButton.Icon);
 		});
 	}
+
+	// WinUI 3 compiles out its own naming of this button (DISABLE_FULL_WINDOW), so without the toolkit's name Narrator reads only "app bar button"
+	// and hovering shows no tooltip (#3499).
+	// Catches also: OnApplyTemplate calling UpdateFullScreenButtonIcon, which would replace the template's own icon.
+	[Fact]
+	public async Task ToolkitTemplateNamesTheFullWindowButtonForEnteringFullScreenAndKeepsItsIcon()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateControlsAsync(LoadToolkitStyle);
+
+		await HostAsync(fixture.Element, async _ =>
+		{
+			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var button = fixture.Controls.FullScreenButton;
+			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
+
+			Assert.True(button.Icon is Microsoft.UI.Xaml.Controls.FontIcon { Name: "FullWindowSymbol", Glyph: "\uE740" }, "The template's own icon was replaced.");
+			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetName(button));
+			Assert.Equal(enterFullScreenText, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+			Assert.Equal(enterFullScreenText, WinMediaAutomation.GetToolTipText(button));
+		});
+	}
+
+	[Fact]
+	public async Task UpdateFullScreenButtonIconNamesTheButtonForWhatItOffers()
+	{
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateControlsAsync(LoadToolkitStyle);
+
+		await HostAsync(fixture.Element, async _ =>
+		{
+			await AssertionExtensions.AssertEventually(() => fixture.Controls.FullScreenButton.Name == "FullWindowButton", 5000, 50, "The FullWindowButton of the template was never picked up.");
+			var button = fixture.Controls.FullScreenButton;
+			var enterFullScreenText = CustomTransportControls.LoadEnterFullScreenText();
+			var exitFullScreenText = CustomTransportControls.LoadExitFullScreenText();
+			Assert.NotEqual(enterFullScreenText, exitFullScreenText);
+
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			AssertTheButtonIsDescribedAs(exitFullScreenText);
+
+			// The name follows the state it is given: the same state twice keeps it
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: true);
+			AssertTheButtonIsDescribedAs(exitFullScreenText);
+
+			fixture.Controls.UpdateFullScreenButtonIcon(isElementShownFullScreen: false);
+			AssertTheButtonIsDescribedAs(enterFullScreenText);
+
+			void AssertTheButtonIsDescribedAs(string description)
+			{
+				Assert.Equal(description, WinMediaAutomation.GetName(button));
+				Assert.Equal(description, Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button));
+				Assert.Equal(description, WinMediaAutomation.GetToolTipText(button));
+			}
+		});
+	}
+
+	// WinUI's own translations, from the Microsoft.ui.xaml.dll.mui files of the Windows App SDK. Running in both the packaged and the unpackaged app
+	// shows that both ship the files, and a Windows App SDK update that renumbers the strings fails here.
+	[Theory]
+	[InlineData("en-US", "Full Screen", "Exit Full Screen")]
+	[InlineData("tr-TR", "Tam Ekran", "Tam Ekrandan Çık")]
+	[InlineData("de-DE", "Vollbild", "Vollbildmodus beenden")]
+	public void FullScreenButtonTextsAreWinUIsTranslations(string languageName, string expectedEnterFullScreenText, string expectedExitFullScreenText)
+	{
+		Assert.Equal(expectedEnterFullScreenText, WinMediaUILanguages.LoadInLanguage(languageName, CustomTransportControls.LoadEnterFullScreenText));
+		Assert.Equal(expectedExitFullScreenText, WinMediaUILanguages.LoadInLanguage(languageName, CustomTransportControls.LoadExitFullScreenText));
+	}
+
+	[Fact]
+	public void LoadStringOrDefaultReturnsTheDefaultTextWhenTheModuleOrTheStringIsMissing()
+	{
+		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("CommunityToolkit.Maui.NotLoaded.dll", 5275, "Default"));
+
+		// WinUI's string table has no string with this id
+		Assert.Equal("Default", CustomTransportControls.LoadStringOrDefault("Microsoft.ui.xaml.dll", ushort.MaxValue, "Default"));
+	}
+
+	// Mirrors how MauiMediaElement loads it, so that the controls get exactly the template that ships with the toolkit.
+	static WinStyle LoadToolkitStyle()
+	{
+		using var stream = typeof(MauiMediaElement).Assembly.GetManifestResourceStream("ResourceDictionary.windows.xaml")
+			?? throw new InvalidOperationException("ResourceDictionary.windows.xaml is not embedded in the MediaElement assembly.");
+		using var reader = new StreamReader(stream);
+		var dictionary = (Microsoft.UI.Xaml.ResourceDictionary)Microsoft.UI.Xaml.Markup.XamlReader.Load(reader.ReadToEnd());
+
+		return (WinStyle)dictionary["customTransportcontrols"];
+	}
+
+	static WinStyle StyleWithTemplate(string templateContent) =>
+		(WinStyle)Microsoft.UI.Xaml.Markup.XamlReader.Load($$"""
+			<Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MediaTransportControls">
+				<Setter Property="Template">
+					<Setter.Value>
+						<ControlTemplate TargetType="MediaTransportControls">
+							<Grid x:Name="RootGrid">{{templateContent}}</Grid>
+						</ControlTemplate>
+					</Setter.Value>
+				</Setter>
+			</Style>
+			""");
+
+	static bool HasTemplate(CustomTransportControls controls) => Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(controls) > 0;
+
+	Task<ControlsFixture> CreateControlsAsync(Func<WinStyle> createStyle) =>
+		InvokeOnMainThreadAsync(() =>
+		{
+			var player = new MediaPlayer();
+			var element = new MediaPlayerElement { AreTransportControlsEnabled = true, Width = 480, Height = 270 };
+			element.SetMediaPlayer(player);
+			RegisterCleanup(() => ReleasePlayer(player, element));
+
+			var controls = new CustomTransportControls { Style = createStyle() };
+			var initialButton = controls.FullScreenButton;
+			element.TransportControls = controls;
+
+			return new ControlsFixture(element, controls, initialButton);
+		});
+
+	sealed record ControlsFixture(MediaPlayerElement Element, CustomTransportControls Controls, Microsoft.UI.Xaml.Controls.AppBarButton InitialButton);
 }

@@ -33,12 +33,6 @@ public partial class ColorPickerTests
 		});
 	}
 
-	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color)
-	{
-		handler.PlatformView.SelectedColor = color.ToPlatform();
-		handler.PlatformView.SendActionForControlEvents(UIControlEvent.ValueChanged);
-	}
-
 	[Fact]
 	public async Task SemanticDescriptionTakesPrecedenceOverTheTitle()
 	{
@@ -57,5 +51,11 @@ public partial class ColorPickerTests
 			colorPicker.ClearValue(SemanticProperties.DescriptionProperty);
 			Assert.Equal("Theme color", handler.PlatformView.AccessibilityLabel);
 		});
+	}
+
+	static void PickColorOnThePlatformView(ColorPickerHandler handler, Color color)
+	{
+		handler.PlatformView.SelectedColor = color.ToPlatform();
+		handler.PlatformView.SendActionForControlEvents(UIControlEvent.ValueChanged);
 	}
 }

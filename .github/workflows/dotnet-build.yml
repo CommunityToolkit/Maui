@@ -71,11 +71,17 @@ jobs:
                 with:
                     xcode-version: ${{ env.CommunityToolkitSample_Xcode_Version }}
 
-            -   name: Install Latest .NET SDK, v${{ env.LATEST_NET_VERSION }}
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
+
+            -   name: Install the .NET SDK, v${{ steps.sdk-band.outputs.sdk-band }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
-                    dotnet-version: ${{ env.LATEST_NET_VERSION }}
-                    dotnet-quality: 'ga'
+                    dotnet-version: ${{ steps.sdk-band.outputs.sdk-band }}
+                    dotnet-quality: ${{ steps.sdk-band.outputs.dotnet-quality }}
 
             -   uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
                 with:
@@ -83,9 +89,7 @@ jobs:
                     java-version: '21'
 
             -   name: Install .NET MAUI Workload
-                run: |
-                    dotnet workload install maui
-                    dotnet workload update
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitSample_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info
@@ -147,6 +151,13 @@ jobs:
                 with:
                     xcode-version: ${{ env.CommunityToolkitLibrary_Xcode_Version }}
 
+            -   name: Pin the .NET SDK to the feature band of workload set v${{ env.CommunityToolkitLibrary_WorkloadSet_Version }}
+                id: sdk-band
+                uses: ./.github/actions/pin-dotnet-sdk-band
+                with:
+                    workload-set: ${{ env.CommunityToolkitLibrary_WorkloadSet_Version }}
+                    sdk-version: ${{ env.TOOLKIT_NET_VERSION }}
+
             -   name: Install .NET SDK v${{ env.TOOLKIT_NET_VERSION }}
                 uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
                 with:
@@ -159,9 +170,7 @@ jobs:
                     java-version: '21'
 
             -   name: Install .NET MAUI Workload
-                run: |
-                    dotnet workload install maui
-                    dotnet workload update
+                run: dotnet workload install maui --version ${{ env.CommunityToolkitLibrary_WorkloadSet_Version }}
 
             -   name: Display dotnet info
                 run: dotnet --info

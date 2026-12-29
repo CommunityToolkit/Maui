@@ -685,6 +685,19 @@ public sealed class SpeechToTextFromStreamTests
 
 	static void Log(string message) => Console.WriteLine($"{logTag}: {message}");
 
+	static int CountOccurrences(string text, string phrase)
+	{
+		var count = 0;
+		var index = text.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+		while (index >= 0)
+		{
+			count++;
+			index = text.IndexOf(phrase, index + phrase.Length, StringComparison.OrdinalIgnoreCase);
+		}
+
+		return count;
+	}
+
 	// A stream that cannot seek and whose first read waits for the test to cancel it, so a call stays inside its stream copy
 	sealed class BlockedStream : Stream
 	{
@@ -755,18 +768,5 @@ public sealed class SpeechToTextFromStreamTests
 
 			base.Dispose(disposing);
 		}
-	}
-
-	static int CountOccurrences(string text, string phrase)
-	{
-		var count = 0;
-		var index = text.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
-		while (index >= 0)
-		{
-			count++;
-			index = text.IndexOf(phrase, index + phrase.Length, StringComparison.OrdinalIgnoreCase);
-		}
-
-		return count;
 	}
 }

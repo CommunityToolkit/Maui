@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  eng/format.ps1 imports this file for its own run only, to put type members in order. No project references StyleCop, so
+  builds, IDEs and pull request CI never report its warnings.
+
+  Dependabot doesn't find this file. Update the version by hand, then run eng/format.ps1 and check what it moves.
+-->
+<Project>
+  <ItemGroup>
+    <PackageReference Include="StyleCop.Analyzers" Version="1.3.180" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

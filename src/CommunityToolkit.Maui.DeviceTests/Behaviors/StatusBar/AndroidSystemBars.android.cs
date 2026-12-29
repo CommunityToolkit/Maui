@@ -87,9 +87,6 @@ static class AndroidSystemBars
 		IsBlackBackground(window.DecorView.FindViewById(Android.Resource.Id.StatusBarBackground))
 		|| IsBlackBackground(window.DecorView.FindViewById(Android.Resource.Id.NavigationBarBackground));
 
-	static bool IsBlackBackground(AView? background) =>
-		background is { Visibility: ViewStates.Visible } && BackgroundColor(background) == Android.Graphics.Color.Black;
-
 	public static void AssertDrawnAboveTheContent(AWindow window, AView overlay)
 	{
 		var decor = Decor(window);
@@ -156,15 +153,6 @@ static class AndroidSystemBars
 			_ => (ViewGroup.LayoutParams.MatchParent, insets.Bottom, GravityFlags.Bottom)
 		};
 	}
-
-	// Decides as DecorView's isNavBarToRightEdge and isNavBarToLeftEdge do: three-button navigation in landscape puts the bar at the right or
-	// left edge.
-	static GravityFlags NavigationBarEdge(Android.Graphics.Insets insets) => insets switch
-	{
-		{ Bottom: 0, Right: > 0 } => GravityFlags.Right,
-		{ Bottom: 0, Left: > 0 } => GravityFlags.Left,
-		_ => GravityFlags.Bottom
-	};
 
 	[System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
 	public static int StatusBarInset(AWindow window) => window.DecorView.RootWindowInsets?.GetInsets(WindowInsets.Type.StatusBars()).Top ?? 0;
@@ -259,10 +247,20 @@ static class AndroidSystemBars
 		window.SetNavigationBarColor(new Android.Graphics.Color(original.NavigationBarColor));
 	}
 
+	static bool IsBlackBackground(AView? background) =>
+		background is { Visibility: ViewStates.Visible } && BackgroundColor(background) == Android.Graphics.Color.Black;
+
+	// Decides as DecorView's isNavBarToRightEdge and isNavBarToLeftEdge do: three-button navigation in landscape puts the bar at the right or
+	// left edge.
+	static GravityFlags NavigationBarEdge(Android.Graphics.Insets insets) => insets switch
+	{
+		{ Bottom: 0, Right: > 0 } => GravityFlags.Right,
+		{ Bottom: 0, Left: > 0 } => GravityFlags.Left,
+		_ => GravityFlags.Bottom
+	};
+
 	public sealed record WindowState(WindowManagerFlags Flags, int SystemUiVisibility, int StatusBarColor, int NavigationBarColor, bool LightStatusBars, bool LightNavigationBars)
 	{
-		public bool HasFlag(WindowManagerFlags flag) => (Flags & flag) == flag;
-
 		public static WindowState Read(AWindow window) => new(
 			AndroidSystemBars.Flags(window),
 			AndroidSystemBars.SystemUiVisibility(window),
@@ -270,5 +268,7 @@ static class AndroidSystemBars
 			window.NavigationBarColor,
 			IsLightStatusBars(window),
 			IsLightNavigationBars(window));
+
+		public bool HasFlag(WindowManagerFlags flag) => (Flags & flag) == flag;
 	}
 }

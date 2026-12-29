@@ -88,21 +88,6 @@ public partial class AvatarViewTests : CommunityToolkitHandlerTestBase
 		Implicit,
 	}
 
-	sealed class ImageStreamViewModel : INotifyPropertyChanged
-	{
-		public event PropertyChangedEventHandler? PropertyChanged;
-
-		public Func<CancellationToken, Task<Stream>>? Stream
-		{
-			get;
-			set
-			{
-				field = value;
-				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Stream)));
-			}
-		}
-	}
-
 	// The size of an AvatarView (48x48 unless it is set) is a default that a Style replaces, as AvatarViewBordersPage does: as a local value it
 	// overrode every Style setter, and the avatar stayed 48x48.
 	[Theory]
@@ -675,6 +660,21 @@ public partial class AvatarViewTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	sealed class ImageStreamViewModel : INotifyPropertyChanged
+	{
+		public event PropertyChangedEventHandler? PropertyChanged;
+
+		public Func<CancellationToken, Task<Stream>>? Stream
+		{
+			get;
+			set
+			{
+				field = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Stream)));
+			}
+		}
+	}
+
 #if ANDROID || WINDOWS
 	// The fallback geometry clips the image in the image's own coordinates: the image is already laid out inside the stroke and the
 	// padding, so the geometry must start at the image's origin. The Apple platforms build no geometry (UIKit clips the content to the
@@ -854,38 +854,12 @@ public partial class AvatarViewTests : CommunityToolkitHandlerTestBase
 		await AssertionExtensions.WaitForGC(references);
 	}
 
-	// The image loads before the handlers are disconnected: while it still loads, the avatar stays alive until the load has completed, which is
-	// no leak (on Windows 11 26200 the forced collections of WaitForGC ended first, while after the load nothing stayed alive). Only weak
-	// references leave this method.
-	[MethodImpl(MethodImplOptions.NoInlining)]
-	async Task<WeakReference[]> CreateLoadAndDisconnectAnAvatarAsync()
-	{
-		var (avatar, handler, image) = await InvokeOnMainThreadAsync(() =>
-		{
-			var avatar = CreateAvatarView(strokeThickness: 2, padding: new Thickness(3), withImage: true);
-			var handler = CreateHandler<BorderHandler>(avatar);
-			return (avatar, handler, Assert.IsType<Image>(avatar.Content, exactMatch: false));
-		});
-
-		await AssertionExtensions.AssertEventuallyAsync(() => InvokeOnMainThreadAsync(() => !image.IsLoading), layoutTimeout, 50, "The image of the avatar never finished loading.");
-
-		return await InvokeOnMainThreadAsync(() =>
-		{
-			var imageHandler = Assert.IsType<IPlatformViewHandler>(image.Handler, exactMatch: false);
-			WeakReference[] references = [new(avatar), new(handler), new(handler.PlatformView), new(image), new(imageHandler), new(imageHandler.PlatformView)];
-
-			((IElementHandler)handler).DisconnectHandler();
-			avatar.Handler = null;
-			return references;
-		});
-	}
-
 	// AvatarView binds the WidthRequest and HeightRequest of its image to its own (BindingBase.Create in its constructor), and a binding applies
 	// a change made off the UI thread by dispatching it to the UI thread, while the thread that made the change goes on writing to the same
 	// image (ImageSource, the size refresh). An avatar built on the test's thread was therefore written by two threads at once: in a full run
 	// of the app on Android API 36 the image's bindable-property bookkeeping (a HashSet) broke and the UI thread crashed the app
 	// (IndexOutOfRangeException in Element.OnBindablePropertySet). So every test creates and sets up its avatar on the UI thread.
-	Task<AvatarView> CreateAvatarViewAsync(double strokeThickness, Thickness padding, bool withImage, Action<AvatarView>? setUp = null) =>
+	static Task<AvatarView> CreateAvatarViewAsync(double strokeThickness, Thickness padding, bool withImage, Action<AvatarView>? setUp = null) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var avatar = CreateAvatarView(strokeThickness, padding, withImage);
@@ -939,6 +913,38 @@ public partial class AvatarViewTests : CommunityToolkitHandlerTestBase
 		Assert.True(hasExpectedContent, $"The native content of the avatar is {NativeContentOf(handler)}, expected {expected}.");
 	}
 
+	static void PerturbImageSize(Image image)
+	{
+		image.WidthRequest = perturbedWidth;
+		image.HeightRequest = perturbedHeight;
+	}
+
+	// The image loads before the handlers are disconnected: while it still loads, the avatar stays alive until the load has completed, which is
+	// no leak (on Windows 11 26200 the forced collections of WaitForGC ended first, while after the load nothing stayed alive). Only weak
+	// references leave this method.
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	async Task<WeakReference[]> CreateLoadAndDisconnectAnAvatarAsync()
+	{
+		var (avatar, handler, image) = await InvokeOnMainThreadAsync(() =>
+		{
+			var avatar = CreateAvatarView(strokeThickness: 2, padding: new Thickness(3), withImage: true);
+			var handler = CreateHandler<BorderHandler>(avatar);
+			return (avatar, handler, Assert.IsType<Image>(avatar.Content, exactMatch: false));
+		});
+
+		await AssertionExtensions.AssertEventuallyAsync(() => InvokeOnMainThreadAsync(() => !image.IsLoading), layoutTimeout, 50, "The image of the avatar never finished loading.");
+
+		return await InvokeOnMainThreadAsync(() =>
+		{
+			var imageHandler = Assert.IsType<IPlatformViewHandler>(image.Handler, exactMatch: false);
+			WeakReference[] references = [new(avatar), new(handler), new(handler.PlatformView), new(image), new(imageHandler), new(imageHandler.PlatformView)];
+
+			((IElementHandler)handler).DisconnectHandler();
+			avatar.Handler = null;
+			return references;
+		});
+	}
+
 	// Outside any window no platform layout pass runs afterwards, so a frame or a size that a test sets stays as it set it.
 	Task<Image> LayOutWithoutAWindowAsync(AvatarView avatar) =>
 		InvokeOnMainThreadAsync(() =>
@@ -958,12 +964,6 @@ public partial class AvatarViewTests : CommunityToolkitHandlerTestBase
 			Assert.Equal(expectedHeight, image.HeightRequest);
 			return image;
 		});
-
-	static void PerturbImageSize(Image image)
-	{
-		image.WidthRequest = perturbedWidth;
-		image.HeightRequest = perturbedHeight;
-	}
 
 	// A view that AttachAndRun hosts on its own is laid out by InitializeViewHandler before it is hosted. On Windows that cannot measure a view
 	// that is not loaded, so the arrange leaves an empty Frame (centered, 0x0) and no MAUI parent lays it out later: there it is laid out once

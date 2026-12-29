@@ -9,6 +9,8 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // so tests start from no targets and leave none behind.
 static class AppleRemoteCommands
 {
+	public static readonly string[] Names = ["togglePlayPause", "play", "pause", "changePlaybackPosition", "seekBackward", "seekForward"];
+
 	static readonly Selector hasTargetsSelector = new("hasTargets");
 	static readonly Selector newCommandEventSelector = new("newCommandEvent");
 	static readonly Selector invokeCommandSelector = new("invokeCommandWithEvent:completion:");
@@ -19,7 +21,17 @@ static class AppleRemoteCommands
 	// Objective-C block without unsafe code; the command center passes it the handler status, which the Action ignores.
 	static readonly NSBlockOperation completionOperation = NSBlockOperation.Create(static () => Interlocked.Increment(ref completions));
 
-	public static readonly string[] Names = ["togglePlayPause", "play", "pause", "changePlaybackPosition", "seekBackward", "seekForward"];
+	// MediaPlayer has no public way to ask a command for its targets; the hasTargets getter of MPRemoteCommand is what
+	// MPRemoteCommandCenter itself uses to decide which commands to advertise.
+	public static bool CanQueryTargets => MPRemoteCommandCenter.Shared.PlayCommand.RespondsToSelector(hasTargetsSelector);
+
+	// MediaPlayer's own (non-public) entry points: the system delivers a remote command with -[MPRemoteCommand newCommandEvent] and
+	// -[MPRemoteCommand invokeCommandWithEvent:completion:], so tests can check which handler each command reaches with a real event.
+	public static bool CanDispatch =>
+		MPRemoteCommandCenter.Shared.PlayCommand.RespondsToSelector(newCommandEventSelector)
+		&& MPRemoteCommandCenter.Shared.PlayCommand.RespondsToSelector(invokeCommandSelector);
+
+	public static int Completions => Volatile.Read(ref completions);
 
 	public static MPRemoteCommand Get(string name)
 	{
@@ -46,19 +58,7 @@ static class AppleRemoteCommands
 		}
 	}
 
-	// MediaPlayer has no public way to ask a command for its targets; the hasTargets getter of MPRemoteCommand is what
-	// MPRemoteCommandCenter itself uses to decide which commands to advertise.
-	public static bool CanQueryTargets => MPRemoteCommandCenter.Shared.PlayCommand.RespondsToSelector(hasTargetsSelector);
-
 	public static bool HasTargets(string name) => SendBoolMessage(Get(name).Handle, hasTargetsSelector.Handle) != 0;
-
-	// MediaPlayer's own (non-public) entry points: the system delivers a remote command with -[MPRemoteCommand newCommandEvent] and
-	// -[MPRemoteCommand invokeCommandWithEvent:completion:], so tests can check which handler each command reaches with a real event.
-	public static bool CanDispatch =>
-		MPRemoteCommandCenter.Shared.PlayCommand.RespondsToSelector(newCommandEventSelector)
-		&& MPRemoteCommandCenter.Shared.PlayCommand.RespondsToSelector(invokeCommandSelector);
-
-	public static int Completions => Volatile.Read(ref completions);
 
 	// Main thread only.
 	public static int Dispatch(MPRemoteCommand command)

@@ -1,3 +1,4 @@
+using Android.Content;
 using Android.Content.Res;
 using Android.OS;
 using CommunityToolkit.Maui.Core.Views;
@@ -69,6 +70,31 @@ public partial class SegmentedControlHandler
 		return new ColorStateList([checkedDisabledState, disabledState, checkedState, defaultState], [checkedDisabledArgb, disabledArgb, checkedArgb, uncheckedArgb]);
 	}
 
+	// MaterialButton reads these colors through AndroidX, whose cache can return the previous theme's colors. Remove this workaround once
+	// androidx.core is 1.20.0 or later, which fixes the cache: https://github.com/androidx/androidx/commit/53a91534c3e4eb497acb99f5e55eedb0751423e5
+	static void UseColorsOfCurrentTheme(MaterialButton button)
+	{
+		var context = button.Context ?? throw new InvalidOperationException("The segment has no Android Context.");
+
+		button.BackgroundTintList = GetColorsOfCurrentTheme(context, Resource.Attribute.backgroundTint);
+		button.StrokeColor = GetColorsOfCurrentTheme(context, Resource.Attribute.strokeColor);
+		button.RippleColor = GetColorsOfCurrentTheme(context, Resource.Attribute.rippleColor);
+	}
+
+	static ColorStateList? GetColorsOfCurrentTheme(Context context, int colorAttribute)
+	{
+		using var buttonStyle = context.ObtainStyledAttributes(null, [colorAttribute], Resource.Attribute.materialButtonOutlinedStyle, Resource.Style.Widget_MaterialComponents_Button);
+
+		try
+		{
+			return buttonStyle.GetColorStateList(0);
+		}
+		finally
+		{
+			buttonStyle.Recycle();
+		}
+	}
+
 	static bool IsAccessibilityFocused(AView view)
 	{
 		using var accessibilityNodeInfo = view.CreateAccessibilityNodeInfo();
@@ -89,6 +115,10 @@ public partial class SegmentedControlHandler
 			segmentButtons[segmentIndexToAccessibilityFocus].Button.PerformAccessibilityAction(Android.Views.Accessibility.Action.AccessibilityFocus, null);
 		}
 	}
+
+	// The segments took the colors of the theme when they were created, and the app handles a theme change itself instead of recreating
+	// the activity, so rebuilding them is what gives them the colors of the new theme
+	partial void RebuildSegmentsForAppTheme() => PostPlatformUpdate(UpdateSegments);
 
 	void OnPlatformButtonChecked(int buttonId, bool isChecked)
 	{
@@ -125,8 +155,8 @@ public partial class SegmentedControlHandler
 
 		new Handler(mainLooper).Post(() =>
 		{
-			// The handler may have been disconnected before the posted update runs
-			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is not null)
+			// The handler may have been disconnected before the posted update runs, or its Java peer already disposed, as when the MauiApp that created it was disposed while the control stays alive
+			if (((IElementHandler)this).VirtualView is ISegmentedControl view && ((IElementHandler)this).PlatformView is MaterialButtonToggleGroup platformView && platformView.Handle != IntPtr.Zero)
 			{
 				updatePlatformView(view);
 			}
@@ -166,8 +196,13 @@ public partial class SegmentedControlHandler
 					Id = AView.GenerateViewId(),
 					Text = segment,
 					Enabled = view.IsEnabled,
+
+					// The group makes its buttons checkable only after AddView has attached them. A button that attaches as not checkable gets
+					// the selector color of an action button (colorPrimary) for its text and keeps it until its state changes.
+					Checkable = true,
 				};
 
+				UseColorsOfCurrentTheme(button);
 				segmentButtons.Add(new SegmentButton(button, button.TextColors, button.BackgroundTintList));
 				PlatformView.AddView(button);
 			}

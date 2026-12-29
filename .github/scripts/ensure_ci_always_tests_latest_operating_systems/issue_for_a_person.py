@@ -54,8 +54,8 @@ TOKEN_PROBLEMS = {
 PATCH_FILE_OF_UNOPENED_BUMP = 'changes.patch'
 # A person's close must never turn the bot off, so these stay listed (and the run red) while the problem lasts.
 KEY_PREFIXES_THAT_TURN_THE_RUN_RED = ('source:', 'failed-', 'token-unusable:')
-# A pending move to a new Xcode label holds back every Xcode change, so a close that dismissed it would freeze Xcode
-# silently. It is a reminder, not a failure, so it doesn't turn the run red.
+# The sample can't reach the newest workload set until the move to the new Xcode label happens, so a close that dismissed
+# it would leave the sample behind silently. It is a reminder, not a failure, so it doesn't turn the run red.
 KEY_PREFIXES_A_CLOSE_NEVER_DISMISSES = KEY_PREFIXES_THAT_TURN_THE_RUN_RED + ('xcode-label:',)
 _UPDATED_BY_LINE = re.compile(r'Updated by \[run [^\]]*\]\([^)]*\) on [^\n]*? UTC\.')
 _FAILURES_SECTION = re.compile(r'\n*### ' + re.escape(SECTION_FAILURES) + r' ###\n.*\Z', re.DOTALL)

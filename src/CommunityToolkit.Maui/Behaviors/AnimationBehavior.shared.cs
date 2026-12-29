@@ -14,6 +14,8 @@ namespace CommunityToolkit.Maui.Behaviors;
 /// It also stops a running <see cref="BounceAnimation"/>, <see cref="HeartbeatAnimation"/>, <see cref="RubberBandAnimation"/>, <see cref="ShakeAnimation"/>, <see cref="SwingAnimation"/>, <see cref="TadaAnimation"/> or <see cref="WobbleAnimation"/>, which returns the view to its original values at once.
 /// <see cref="Microsoft.Maui.Controls.ViewExtensions.CancelAnimations(VisualElement)"/> does not stop these seven, but the trigger does.
 /// Other animations, such as the Toolkit's BackgroundColorTo, keep running.
+/// Besides <see cref="AnimateCommand"/>, a tap or click on the view starts the animation when <see cref="AnimateOnTap"/> is <see langword="true"/>, and so does the event that <see cref="EventToCommandBehavior.EventName"/> names.
+/// The behavior catches an exception that the animation throws, and logs it to <see cref="System.Diagnostics.Trace"/>, only after you call <see cref="Options.SetShouldSuppressExceptionsInAnimations(bool)"/> with <see langword="true"/>.
 /// </remarks>
 public partial class AnimationBehavior : EventToCommandBehavior
 {
@@ -39,6 +41,9 @@ public partial class AnimationBehavior : EventToCommandBehavior
 	/// <remarks>
 	/// <see cref="AnimateCommand"/> has a <see cref="Type"/> of Command&lt;CancellationToken&gt; which requires a <see cref="CancellationToken"/> as a CommandParameter. See <see cref="Command{CancellationToken}"/> and <see cref="System.Windows.Input.ICommand.Execute(object)"/> for more information on passing a <see cref="CancellationToken"/> into <see cref="Command{T}"/> as a CommandParameter.
 	/// Cancelling that token stops the animation, which returns the view to its original values, and the command then ends without an exception.
+	/// You can execute it from any thread: the behavior stops the view's running animations and starts the new one on the view's dispatcher, so a custom animation's <see cref="BaseAnimation{TAnimatable}.Animate"/> runs there too.
+	/// It reads <see cref="AnimationType"/> only when that start runs, and does nothing if the behavior was detached, or attached to another view, by then.
+	/// Executing it with a token that is already cancelled still stops the view's running animations, but starts no new one.
 	/// </remarks>
 	[BindableProperty(DefaultBindingMode = BindingMode.OneWayToSource, PropertyChangingMethodName = nameof(OnAnimateCommandChanging), DefaultValueCreatorMethodName = nameof(CreateAnimateCommand))]
 	public partial Command<CancellationToken> AnimateCommand
@@ -51,12 +56,19 @@ public partial class AnimationBehavior : EventToCommandBehavior
 	/// <summary>
 	/// The type of animation to perform.
 	/// </summary>
+	/// <remarks>
+	/// Required: while it is <see langword="null"/>, triggering the behavior shows no animation.
+	/// Use one of the Toolkit's animations, such as <see cref="FadeAnimation"/>, or your own class that derives from <see cref="BaseAnimation"/>.
+	/// </remarks>
 	[BindableProperty]
 	public partial BaseAnimation? AnimationType { get; set; }
 
 	/// <summary>
 	/// Whether a TapGestureRecognizer is added to the control or not
 	/// </summary>
+	/// <remarks>
+	/// When <see langword="true"/>, a tap or click on the view starts <see cref="AnimationType"/>, and once the animation ends, the behavior executes <see cref="EventToCommandBehavior.Command"/>.
+	/// </remarks>
 	[BindableProperty(PropertyChangedMethodName = nameof(OnAnimateOnTapPropertyChanged))]
 	public partial bool AnimateOnTap { get; set; }
 

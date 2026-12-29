@@ -823,34 +823,6 @@ public partial class MauiDrawingViewTests : CommunityToolkitHandlerTestBase
 		Assert.Equal(1, keptSubscriber.Count);
 	}
 
-	Task WithView(Action<MauiDrawingView> body, Action<MauiDrawingView>? configure = null) =>
-		WithViewAsync(view =>
-		{
-			body(view);
-			return Task.CompletedTask;
-		}, configure);
-
-	// The configure action runs before the view is hosted, so the properties it sets (DrawAction) are in effect for the view's first draw.
-	async Task WithViewAsync(Func<MauiDrawingView, Task> body, Action<MauiDrawingView>? configure = null, double width = DrawingViewTestPlatform.DefaultWidth, double height = DrawingViewTestPlatform.DefaultHeight)
-	{
-		SetupBuilder();
-		var view = await InvokeOnMainThreadAsync(() =>
-		{
-			var created = DrawingViewTestPlatform.CreateView(width, height);
-			created.Initialize();
-			configure?.Invoke(created);
-			return created;
-		});
-
-		await DrawingViewTestPlatform.HostAsync(view, MauiContext, async () =>
-		{
-			await body(view);
-			return true;
-		});
-	}
-
-	Task<DrawingPixelImage> RenderAsync(MauiDrawingView view) => DrawingViewTestPlatform.RenderAsync(view, MauiContext);
-
 	static void Stroke(MauiDrawingView view, params (double X, double Y)[] points)
 	{
 		DrawingViewTestPlatform.TouchDown(view, points[0].X, points[0].Y);
@@ -902,6 +874,34 @@ public partial class MauiDrawingViewTests : CommunityToolkitHandlerTestBase
 		"radial" => new RadialGradientPaint(new Point(0, 0.5), 1) { GradientStops = [new PaintGradientStop(0, white), new PaintGradientStop(1, Colors.Yellow)] },
 		_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
 	};
+
+	Task WithView(Action<MauiDrawingView> body, Action<MauiDrawingView>? configure = null) =>
+		WithViewAsync(view =>
+		{
+			body(view);
+			return Task.CompletedTask;
+		}, configure);
+
+	// The configure action runs before the view is hosted, so the properties it sets (DrawAction) are in effect for the view's first draw.
+	async Task WithViewAsync(Func<MauiDrawingView, Task> body, Action<MauiDrawingView>? configure = null, double width = DrawingViewTestPlatform.DefaultWidth, double height = DrawingViewTestPlatform.DefaultHeight)
+	{
+		SetupBuilder();
+		var view = await InvokeOnMainThreadAsync(() =>
+		{
+			var created = DrawingViewTestPlatform.CreateView(width, height);
+			created.Initialize();
+			configure?.Invoke(created);
+			return created;
+		});
+
+		await DrawingViewTestPlatform.HostAsync(view, MauiContext, async () =>
+		{
+			await body(view);
+			return true;
+		});
+	}
+
+	Task<DrawingPixelImage> RenderAsync(MauiDrawingView view) => DrawingViewTestPlatform.RenderAsync(view, MauiContext);
 
 	// Stands for the native path (an Android Path, a CGPath, a Win2D geometry) that a platform canvas caches in PathF.PlatformPath:
 	// PathF.Dispose releases it (Microsoft.Maui.Graphics 10.0.90: Dispose -> ReleaseNative -> PlatformPath.Dispose()).
