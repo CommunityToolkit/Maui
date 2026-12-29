@@ -646,7 +646,7 @@ public partial class MediaManager : IDisposable
 		AVAudioSessionCategoryOptions? options;
 		(var category, options) = MediaElement.AudioInterruptionMode switch
 		{
-			// Default makes MediaElement's call from before AudioInterruptionMode existed, which passes no options: on Mac Catalyst and older iOS
+			// Default makes MediaElement's call from before AudioInterruptionMode existed, which passes no options: on Mac Catalyst
 			// that keeps options the app set itself, such as MixWithOthers, and passing them would change what existing apps hear
 			Core.AudioInterruptionMode.Default => (AVAudioSessionCategory.Playback, null),
 			Core.AudioInterruptionMode.MixWithOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers),
@@ -659,7 +659,7 @@ public partial class MediaManager : IDisposable
 		SetAudioSessionCategory(category, options);
 	}
 
-	// Every mode but Default passes its options: SetCategory without them keeps the previous call's options on Mac Catalyst and older iOS
+	// Every mode but Default passes its options: SetCategory without them keeps the previous call's options on Mac Catalyst
 	void SetAudioSessionCategory(AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options)
 	{
 		var avSession = AVAudioSession.SharedInstance();
