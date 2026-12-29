@@ -52,6 +52,22 @@ public partial class PopupDismissedByNavigationTests
 	public Task CloseOfAPopupShownInAppearingWhileAModalPageClosesCompletes(bool closeWhenOpened) =>
 		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.CloseOfAPopupShownInAppearingWhileAModalPageClosesCompletes(page, closeWhenOpened));
 
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(bool showWhileAModalPageCloses, bool closeWithClosePopupAsync) =>
+		RunInShellAsync(shell => PopupDismissedByNavigationScenarios.CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(shell, showWhileAModalPageCloses, closeWithClosePopupAsync));
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public Task CloseBeforeThePopupHasOpenedClosesItOnceItHasOpenedWithoutAShell(bool showWhileAModalPageCloses, bool closeWithClosePopupAsync) =>
+		RunInContentPageAsync(page => PopupDismissedByNavigationScenarios.CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(page, showWhileAModalPageCloses, closeWithClosePopupAsync));
+
 	[Fact]
 	public Task CloseCalledWhileShellNavigationRemovesThePopupCompletes() =>
 		RunInShellAsync(shell => PopupDismissedByNavigationScenarios.CloseCalledWhileShellNavigationRemovesThePopupCompletes(shell));
