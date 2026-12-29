@@ -104,6 +104,44 @@ public partial class PopupPageLayoutTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(0, 0, 130, 30)]
+	[InlineData(10, 0, 120, 30)]
+	[InlineData(0, 40, 130, 40)]
+	[InlineData(10, 40, 120, 40)]
+	public async Task PaddingAndMarginOfAViewShownAsAPopupAreAppliedOnce(double padding, double margin, double expectedPopupLength, double expectedPopupMargin)
+	{
+		// Arrange
+		SetupBuilder();
+		const double contentLength = 100;
+		var view = new ContentView
+		{
+			Padding = padding,
+			Margin = margin,
+			HorizontalOptions = LayoutOptions.Start,
+			VerticalOptions = LayoutOptions.Start,
+			Content = new Grid { WidthRequest = contentLength, HeightRequest = contentLength }
+		};
+		var popupPage = new PopupPage(view, new PopupOptions { Shape = null });
+
+		// Act
+		await AttachAndRun(popupPage, async _ =>
+		{
+			var layoutArea = await WaitForLayout(popupPage);
+			var popup = Assert.IsType<Popup>(popupPage.Content.PopupBorder.Content);
+
+			// Assert
+			await AssertBorderFrame(popupPage, new Rect(layoutArea.X + expectedPopupMargin, layoutArea.Y + expectedPopupMargin, expectedPopupLength, expectedPopupLength));
+			await AssertPopupSize(popup, new Size(expectedPopupLength, expectedPopupLength));
+
+			var expectedViewLength = contentLength + 2 * padding;
+			var expectedViewOffset = (expectedPopupLength - expectedViewLength) / 2;
+			Assert.True(IsClose(view.Frame, new Rect(expectedViewOffset, expectedViewOffset, expectedViewLength, expectedViewLength)), $"The View is at {view.Frame} in the Popup.");
+			var platformViewSize = GetPlatformViewSize(view);
+			Assert.True(IsClose(platformViewSize, new Size(expectedViewLength, expectedViewLength)), $"The View's platform view is {platformViewSize}.");
+		});
+	}
+
 	// In a window the popup fits into, the Border check fails and blames PopupPageLayout; this names the host window instead.
 	static void AssertPopupIsLargerThanThePage(Rect layoutArea, bool checkHeight)
 	{

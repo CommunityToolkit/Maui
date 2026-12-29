@@ -18,6 +18,7 @@ namespace CommunityToolkit.Maui.Views;
 /// <para>
 /// When a <see cref="View"/> that is not a <see cref="Popup"/> is displayed, the <see cref="Popup"/> created to contain it binds its <see cref="Margin"/>, <see cref="HorizontalOptions"/>, <see cref="VerticalOptions"/>, <see cref="VisualElement.Background"/>, <see cref="VisualElement.BackgroundColor"/>
 /// and, when the <see cref="View"/> has a <c>Padding</c> property, <see cref="Padding"/> to those of the <see cref="View"/>, so a <see cref="Style"/> cannot set them.
+/// The margin and the padding of the <see cref="View"/> are applied once: its margin is the space around the <see cref="Popup"/>, not inside it, and while it has a padding, the <see cref="Padding"/> of the <see cref="Popup"/> is 0.
 /// A margin or padding of the <see cref="View"/> that is 0 on every side gives the <see cref="Popup"/> <see cref="DefaultPopupSettings.Margin"/> or <see cref="DefaultPopupSettings.Padding"/> instead.
 /// </para>
 /// <para>
@@ -26,7 +27,7 @@ namespace CommunityToolkit.Maui.Views;
 /// The values of <see cref="VisualElement.WidthRequest"/> and <see cref="VisualElement.HeightRequest"/> do not change.
 /// </para>
 /// </remarks>
-public partial class Popup : ContentView, IPaddingElement, IView
+public partial class Popup : ContentView, IPaddingElement, IView, IPadding
 {
 	Size maximumDisplaySize = new(double.PositiveInfinity, double.PositiveInfinity);
 	bool hasBeenClosed;
@@ -102,6 +103,14 @@ public partial class Popup : ContentView, IPaddingElement, IView
 	// Re-implementing IView maps its members to the public members this class declares, but Popup.Margin is the margin of the PopupBorder,
 	// not of the Popup inside it: keep the implementation of View, which returns View.Margin
 	Thickness IView.Margin => base.Margin;
+
+	// Popup.Margin already applies the margin of a View shown as a popup around the PopupBorder. .NET MAUI's layout applies it again inside the Popup,
+	// so the padding that the layout uses is smaller by that margin, which leaves the View unchanged
+	Thickness IPadding.Padding => IsCreatedFromView && Content is View view
+		? new Thickness(Padding.Left - view.Margin.Left, Padding.Top - view.Margin.Top, Padding.Right - view.Margin.Right, Padding.Bottom - view.Margin.Bottom)
+		: Padding;
+
+	internal bool IsCreatedFromView { get; init; }
 
 	/// <summary>
 	/// Close the Popup.
