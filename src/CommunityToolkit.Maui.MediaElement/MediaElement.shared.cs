@@ -293,6 +293,11 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <remarks>
 	/// Set it in XAML, in a <see cref="Style"/> or in an object initializer. The handler reads it once, when it creates the Android view: a value that
 	/// <see cref="IsAndroidForegroundServiceEnabledProperty"/> receives later applies to the next handler, for example when the page is shown again after it was popped.
+	/// <para>
+	/// Setting it here adds no permissions to the Android manifest. The toolkit adds the permissions that the service needs only when the app passes the constant
+	/// <see langword="true"/> to <see cref="AppBuilderExtensions.UseMauiCommunityToolkitMediaElement"/> or <see cref="MediaElementOptions.SetIsAndroidForegroundServiceEnabled"/>.
+	/// Otherwise, add them to AndroidManifest.xml yourself: without them, Android ends the app when the service starts.
+	/// </para>
 	/// </remarks>
 	public bool IsAndroidForegroundServiceEnabled
 	{
