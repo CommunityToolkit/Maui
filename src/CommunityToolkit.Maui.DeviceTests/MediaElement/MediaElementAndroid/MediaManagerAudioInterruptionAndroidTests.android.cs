@@ -340,10 +340,16 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 
 			// Act
 			mediaElement.Play();
-
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+
 			// Assert
 			AotSafeAssert.Empty(otherPlayer.Changes);
+
+			// Act
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
+
+			// Assert
+			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost after DoNotMix: {otherPlayer.Describe()}.");
 		});
 	}
 
