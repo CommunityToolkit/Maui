@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CoreFoundation;
 using ObjCRuntime;
 
 namespace CommunityToolkit.Maui.Storage;
@@ -13,6 +14,7 @@ sealed class SavePanelObserver : IDisposable
 	static readonly NSString didEndSheetNotification = new("NSWindowDidEndSheetNotification");
 	static readonly Selector attachedSheetSelector = new("attachedSheet");
 	static readonly Selector urlSelector = new("URL");
+	static readonly TimeSpan attachedSheetCheckInterval = TimeSpan.FromMilliseconds(50);
 	static readonly TimeSpan checkInterval = TimeSpan.FromMilliseconds(250);
 	// The write starts within milliseconds after the panel closed, and creates the file first, however large it is
 	static readonly TimeSpan timeForTheFileToAppear = TimeSpan.FromSeconds(3);
@@ -22,6 +24,7 @@ sealed class SavePanelObserver : IDisposable
 	readonly NSObject didEndSheetObserver;
 	NSObject? parentWindow;
 	NSObject? savePanel;
+	bool isDisposed;
 
 	public SavePanelObserver()
 	{
@@ -31,6 +34,7 @@ sealed class SavePanelObserver : IDisposable
 
 	public void Dispose()
 	{
+		isDisposed = true;
 		NSNotificationCenter.DefaultCenter.RemoveObserver(willBeginSheetObserver);
 		NSNotificationCenter.DefaultCenter.RemoveObserver(didEndSheetObserver);
 		willBeginSheetObserver.Dispose();
@@ -84,16 +88,27 @@ sealed class SavePanelObserver : IDisposable
 		}
 
 		// AppKit attaches the sheet to the window only after this notification
-		NSOperationQueue.MainQueue.AddOperation(() =>
+		DispatchQueue.MainQueue.DispatchAsync(() => FindSavePanel(window));
+	}
+
+	void FindSavePanel(NSObject window)
+	{
+		if (isDisposed || savePanel is not null)
 		{
-			if (savePanel is null
-				&& window.PerformSelector(attachedSheetSelector) is NSObject sheet
-				&& sheet.IsKindOfClass(new Class("NSSavePanel")))
-			{
-				parentWindow = window;
-				savePanel = sheet;
-			}
-		});
+			return;
+		}
+
+		if (window.PerformSelector(attachedSheetSelector) is not NSObject sheet)
+		{
+			DispatchQueue.MainQueue.DispatchAfter(new DispatchTime(DispatchTime.Now, attachedSheetCheckInterval), () => FindSavePanel(window));
+			return;
+		}
+
+		if (sheet.IsKindOfClass(new Class("NSSavePanel")))
+		{
+			parentWindow = window;
+			savePanel = sheet;
+		}
 	}
 
 	void OnDidEndSheet(NSNotification notification)

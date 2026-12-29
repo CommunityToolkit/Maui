@@ -69,34 +69,8 @@ public partial class FileSaverTests
 		var operation = await StartSaveInPanelAsync(fileName);
 
 		// Act
-		var picker = await FilesApplePicker.WaitForPickerAsync();
-		var trace = new List<string>();
-		var watch = System.Diagnostics.Stopwatch.StartNew();
-		async Task SampleAsync()
-		{
-			var info = new FileInfo(destination);
-			var state = info.Exists ? $"{info.Length} {info.CreationTimeUtc:O} {info.LastWriteTimeUtc:O} {info.UnixFileMode}" : "absent";
-			state += await InvokeOnMainThreadAsync(() => $" dismissing={picker.IsBeingDismissed} presenting={picker.PresentingViewController is not null}") + $" folder={File.GetUnixFileMode(folder)} entries={string.Join(",", Directory.GetFileSystemEntries(folder).Select(Path.GetFileName))}";
-			if (trace.Count is 0 || !trace[^1].EndsWith(state, StringComparison.Ordinal))
-			{
-				trace.Add($"{watch.ElapsedMilliseconds} {state}");
-			}
-		}
-
-		await SampleAsync();
 		await savePanel.SaveToAsync(destination);
-		while (!operation.IsCompleted && watch.ElapsedMilliseconds < 8000)
-		{
-			await SampleAsync();
-			await Task.Delay(20);
-		}
-
-		if (!operation.IsCompleted)
-		{
-			Assert.Fail(string.Join("\n", trace));
-		}
-
-		var result = await operation;
+		var result = await operation.WaitAsync(operationTimeout);
 
 		// Assert
 		AssertSaveFailed(result, destination);
