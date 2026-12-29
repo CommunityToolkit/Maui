@@ -260,6 +260,30 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
+	[Fact]
+	public async Task SettingTheModeBackToDefaultGivesUpAudioFocusAndHeadphoneHandling()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.DoNotMix);
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			var player = GetPlayer(mediaElement);
+
+			// Act
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.Default;
+			using var otherPlayer = new AudioFocusHolder();
+			SendAudioBecomingNoisy(player);
+
+			// Assert
+			var positionWhenFocusWasTaken = player.CurrentPosition;
+			await WaitUntilAsync(() => player.CurrentPosition > positionWhenFocusWasTaken + playedLongEnoughMs, () => $"The media stopped playing ({DescribePlayback(mediaElement)}).");
+			Assert.True(player.PlayWhenReady);
+		});
+	}
+
 	// Apps often call Play() from code for a muted background video, which must not stop other apps' audio
 	[Fact]
 	public async Task PlayLeavesAudioFocusAloneForInterruptWhenAudibleWhileMuted()
