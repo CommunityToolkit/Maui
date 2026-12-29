@@ -17,11 +17,35 @@ static partial class AudioSessionDuckingPreference
 	static readonly Guid deviceEnumeratorClassId = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
 
 	/// <summary>
+	/// Whether an audio session of this process plays audio now on the default playback device.
+	/// </summary>
+	public static bool IsOwnAudioPlaying()
+	{
+		foreach (var session in GetOwnSessions())
+		{
+			session.GetState(out var state);
+			if (state is activeSessionState)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>
 	/// Sets the preference of every audio session of this process on the default playback device.
 	/// </summary>
 	/// <param name="shouldKeepFullVolume"><see langword="true"/> to keep the sessions at their volume; <see langword="false"/> to let Windows lower them, its default.</param>
-	/// <returns><see langword="true"/> if one of the sessions plays audio now; otherwise <see langword="false"/>.</returns>
-	public static bool Apply(bool shouldKeepFullVolume)
+	public static void Apply(bool shouldKeepFullVolume)
+	{
+		foreach (var session in GetOwnSessions())
+		{
+			session.SetDuckingPreference(shouldKeepFullVolume);
+		}
+	}
+
+	static List<IAudioSessionControl2> GetOwnSessions()
 	{
 		Marshal.ThrowExceptionForHR(CoCreateInstance(deviceEnumeratorClassId, IntPtr.Zero, allClassContexts, typeof(IMMDeviceEnumerator).GUID, out var deviceEnumerator));
 		deviceEnumerator.GetDefaultAudioEndpoint(renderDataFlow, multimediaRole, out var device);
@@ -29,24 +53,20 @@ static partial class AudioSessionDuckingPreference
 		sessionManager.GetSessionEnumerator(out var sessions);
 		sessions.GetCount(out var sessionCount);
 
-		var isPlaying = false;
+		List<IAudioSessionControl2> ownSessions = [];
 		for (var index = 0; index < sessionCount; index++)
 		{
 			sessions.GetSession(index, out var session);
 
 			// GetProcessId succeeds with AUDCLNT_S_NO_SINGLE_PROCESS for a session that several processes share, and names the one that made it
 			session.GetProcessId(out var processId);
-			if (processId != Environment.ProcessId)
+			if (processId == Environment.ProcessId)
 			{
-				continue;
+				ownSessions.Add(session);
 			}
-
-			session.SetDuckingPreference(shouldKeepFullVolume);
-			session.GetState(out var state);
-			isPlaying |= state is activeSessionState;
 		}
 
-		return isPlaying;
+		return ownSessions;
 	}
 
 	[LibraryImport("ole32.dll")]

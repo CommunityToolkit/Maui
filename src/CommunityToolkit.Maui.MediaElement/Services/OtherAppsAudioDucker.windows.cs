@@ -110,8 +110,9 @@ static class OtherAppsAudioDucker
 	{
 		for (var check = 0; check < maximumAudioChecks && Volatile.Read(ref duckingPlayerCount) > 0; check++)
 		{
-			if (AudioSessionDuckingPreference.Apply(shouldKeepFullVolume: true))
+			if (AudioSessionDuckingPreference.IsOwnAudioPlaying())
 			{
+				AudioSessionDuckingPreference.Apply(shouldKeepFullVolume: true);
 				await StartCommunicationsStreamAsync().ConfigureAwait(false);
 				return;
 			}
