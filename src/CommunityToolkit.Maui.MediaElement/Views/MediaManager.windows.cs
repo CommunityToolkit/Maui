@@ -832,14 +832,8 @@ partial class MediaManager : IDisposable
 	// UI thread only
 	async ValueTask UpdateMetadataOfTheOpenedSource(int version)
 	{
-		// A MediaOpened handler can replace Source: the replacement is still opening, and its own MediaOpened updates its metadata. Marking it
-		// as opened here would let a change of the artwork read the artwork of media that is still loading.
-		if (!IsCurrentSourceUpdate(version))
-		{
-			return;
-		}
-
-		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork)
+		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork). When a MediaOpened handler replaced Source, the
+		// version is no longer the current one: nothing is published, and the MediaOpened of the replacement updates its metadata.
 		openedSourceUpdateVersion = version;
 		await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false);
 	}

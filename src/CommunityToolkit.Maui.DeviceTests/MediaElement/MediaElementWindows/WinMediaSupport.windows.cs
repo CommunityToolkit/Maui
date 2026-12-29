@@ -853,7 +853,8 @@ sealed class WinMediaNonSeekableStream(byte[] content) : Stream
 /// <summary>
 /// An async void method posts its exception to the SynchronizationContext that was current when it started; on the UI thread that would
 /// crash the test app, so tests call such methods inside this scope.
-/// Only valid for async void methods that finish synchronously (no await that really yields) or throw before their first await.
+/// It gets what the method throws while the scope is open. After an await that yields it gets the exception later, also when the scope is closed by
+/// then: check <see cref="Exceptions"/> only once the awaited work, such as a queued update that the test runs, has ended.
 /// </summary>
 sealed class WinMediaAsyncVoidCapture : SynchronizationContext, IDisposable
 {

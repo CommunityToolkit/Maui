@@ -304,6 +304,40 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// A playlist app can skip to its next media in a MediaOpened handler. The metadata of the media that it leaves must not appear for the next one.
+	[Fact]
+	public async Task MediaOpenedHandlerThatStartsANewerSourceKeepsTheMetadataFromBeingPublished()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDisplayUpdaterAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			view.MetadataTitle = title;
+			Task? newerSourceUpdateTask = null;
+			view.MediaOpened += (_, _) => newerSourceUpdateTask = manager.UpdateSource().AsTask();
+			var capture = new WinMediaAsyncVoidCapture();
+			using (capture)
+			{
+				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
+			}
+
+			// Act
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Empty(capture.Exceptions);
+			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
+			Assert.NotEqual(MediaPlaybackType.Music, manager.PlayerElement!.MediaPlayer.SystemMediaTransportControls.DisplayUpdater.Type);
+
+			RunQueued(dispatcher);
+			await (newerSourceUpdateTask ?? throw new InvalidOperationException("MediaOpened was not raised."));
+		});
+	}
+
 	[Fact]
 	public async Task UpdateMetadataWithoutArtworkLeavesThePoster()
 	{

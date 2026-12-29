@@ -412,9 +412,6 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			var view = new MediaElement();
 			configure?.Invoke(view);
 
-			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
-			_ = view.Dispatcher;
-
 			var countingDispatcher = dispatchRequired is not null || recordDispatches ? new WinMediaDispatcher(TestDispatcher.Current, dispatchRequired) : null;
 			var manager = new WinMediaManager(MauiContext, view, countingDispatcher ?? TestDispatcher.Current);
 			var element = createPlatformView ? manager.CreatePlatformView() : null;

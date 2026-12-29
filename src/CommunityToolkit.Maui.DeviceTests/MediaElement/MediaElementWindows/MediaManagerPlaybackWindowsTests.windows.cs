@@ -843,13 +843,13 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
 			}
 
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPlayerEventUpdate);
+			var runQueuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPlayerEventUpdate);
 
 			manager.Dispose();
 			platformView.Dispose();
 
 			// Act
-			var exception = Record.Exception(queuedUpdate);
+			var exception = Record.Exception(runQueuedUpdate);
 
 			// Assert
 			Assert.Null(exception);
@@ -875,9 +875,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		var (manager, platformView) = await InvokeOnMainThreadAsync(() =>
 		{
 			var view = new MediaElement();
-
-			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
-			_ = view.Dispatcher;
 			var createdManager = new WinMediaManager(MauiContext, view, dispatcher);
 			var createdPlatformView = new WinMediaView(createdManager.CreatePlatformView());
 			var clip = WinMediaAssets.NewPlaybackItem(WinMediaAssets.VideoUri);
@@ -1056,11 +1053,11 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			RunQueued(dispatcher);
 			Assert.Equal(1, raisedCount);
 			WinMediaReflection.Invoke(manager, handlerName, sender, null);
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued());
+			var runQueuedUpdate = Assert.Single(dispatcher.TakeQueued());
 
 			// Act
 			var newerSourceUpdateTask = manager.UpdateSource();
-			queuedUpdate();
+			runQueuedUpdate();
 
 			// Assert
 			Assert.Equal(1, raisedCount);
@@ -1093,6 +1090,34 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 		// Assert
 		Assert.True(await isRaisedOnTheUiThreadSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds)));
+	}
+
+	// SeekTo reports the position it asked for, and the player can settle elsewhere. An app that shows Position when the seek has completed must get
+	// the player's.
+	[Fact]
+	public async Task PositionIsThatOfThePlayerWhenSeekCompletedIsRaised()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Paused);
+			((IMediaElement)view).Position = TimeSpan.FromSeconds(5);
+			var reportedPositions = new List<TimeSpan>();
+			view.SeekCompleted += (_, _) => reportedPositions.Add(view.Position);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionSeekCompleted", player.PlaybackSession, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal([TimeSpan.Zero], reportedPositions);
+		});
 	}
 
 	// The user leaves the page while the media opens, seeks or ends
@@ -1151,7 +1176,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
-		var (queuedUpdate, capture) = await InvokeOnMainThreadAsync(() =>
+		var (runQueuedUpdate, capture) = await InvokeOnMainThreadAsync(() =>
 		{
 			var (_, manager, _) = CreateManagerWithDispatcher(dispatcher);
 			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
@@ -1167,7 +1192,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 
 		// Act
-		var exception = await Task.Run(() => Record.Exception(queuedUpdate));
+		var exception = await Task.Run(() => Record.Exception(runQueuedUpdate));
 
 		// Assert
 		Assert.Null(exception);
