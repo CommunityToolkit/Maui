@@ -39,9 +39,10 @@ public partial class Snackbar
 		isDisposed = true;
 	}
 
-	static bool TryGetPageActiveModalPage([NotNullWhen(true)] out View? modalPage)
+	bool TryGetPageActiveModalPage([NotNullWhen(true)] out View? modalPage)
 	{
-		if (Application.Current?.Windows is [{ Page: Page mainPage }, ..]
+		var window = (Anchor as VisualElement)?.Window ?? Application.Current?.Windows.FirstOrDefault();
+		if (window?.Page is Page mainPage
 			&& mainPage.Navigation.ModalStack.Count > 0
 			&& mainPage.Navigation.ModalStack.Last().Handler?.PlatformView is View platformModalPage)
 		{
@@ -53,17 +54,20 @@ public partial class Snackbar
 		return false;
 	}
 
-	static View GetParentView()
+	View GetParentView()
 	{
 		if (TryGetPageActiveModalPage(out var modalPage))
 		{
 			return modalPage;
 		}
 
-		return Platform.CurrentActivity?.Window?.DecorView.FindViewById(Android.Resource.Id.Content) ?? throw new NotSupportedException("Unable to retrieve Snackbar parent");
+		// The current activity can be the one of another window than the anchor's
+		var anchorWindowContent = (Anchor?.Handler?.PlatformView as View)?.RootView?.FindViewById(Android.Resource.Id.Content);
+
+		return anchorWindowContent ?? Platform.CurrentActivity?.Window?.DecorView.FindViewById(Android.Resource.Id.Content) ?? throw new NotSupportedException("Unable to retrieve Snackbar parent");
 	}
 
-	static void SetLayoutParametersForView(in View snackbarView)
+	void SetLayoutParametersForView(in View snackbarView)
 	{
 		if (!TryGetPageActiveModalPage(out _) || snackbarView.Context?.Resources is null)
 		{

@@ -4,6 +4,7 @@ using Android.Util;
 using Android.Views;
 using Android.Widget;
 using AndroidX.CoordinatorLayout.Widget;
+using AndroidX.Core.View;
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
 using Google.Android.Material.Shape;
@@ -15,6 +16,7 @@ using Color = Microsoft.Maui.Graphics.Color;
 using Font = Microsoft.Maui.Font;
 using MaterialSnackbar = Google.Android.Material.Snackbar.Snackbar;
 using View = Android.Views.View;
+using Window = Microsoft.Maui.Controls.Window;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -801,6 +803,88 @@ public partial class SnackbarTests
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/2638. A dialog stands in for the activity of another .NET MAUI window: its views have
+	// another root view than those of the current activity.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SnackbarIsShownInTheWindowOfItsAnchor(bool isAnchoredToThePage)
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var button = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+			var page = new ContentPage { Content = new Grid { Children = { button } } };
+			page.ToHandler(MauiContext);
+			var pageView = (View)page.Handler!.PlatformView!;
+			using var dialog = ShowFullScreenDialog(pageView, decorFitsSystemWindows: true);
+			try
+			{
+				await AssertEventually(() => pageView.Height > 0, timeout: 10000, message: "The dialog was never laid out.");
+
+				// Act
+				await Snackbar.Make("In the window of the anchor", duration: longDuration, anchor: isAnchoredToThePage ? page : button).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+				// Assert
+				Assert.Single(AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView));
+				Assert.Empty(AlertsAndroid.GetSnackbarLayouts());
+			}
+			finally
+			{
+				await DismissTheSnackbarAndTheDialogAsync(dialog);
+				page.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public async Task ModalPageOfAnotherWindowDoesNotGetTheSnackbarOfAnAnchor()
+	{
+		// Arrange
+		SetupBuilder();
+		RememberApplicationToRestore();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var anchor = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage { Content = new Grid { Children = { anchor } } };
+			var application = new MultiWindowApplication(firstPage, secondPage);
+			((IApplication)application).CreateWindow(null);
+			((IApplication)application).CreateWindow(null);
+			application.Handler = new StubApplicationHandler(MauiContext);
+			secondPage.ToHandler(MauiContext);
+			var secondPageView = (View)secondPage.Handler!.PlatformView!;
+			AlertsAndroid.Content.AddView(secondPageView);
+			var modalPage = new ContentPage { Content = new Label { Text = "Modal of the first window" } };
+			modalPage.ToHandler(MauiContext);
+			using var dialog = ShowFullScreenDialog((View)modalPage.Handler!.PlatformView!, decorFitsSystemWindows: true);
+			try
+			{
+				await firstPage.Navigation.PushModalAsync(modalPage, false);
+
+				// Act
+				await Snackbar.Make("In the second window", duration: longDuration, anchor: anchor).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+				// Assert
+				Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+				Assert.Empty(AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView));
+			}
+			finally
+			{
+				await DismissTheSnackbarAndTheDialogAsync(dialog);
+				AlertsAndroid.Content.RemoveView(secondPageView);
+				modalPage.Handler?.DisconnectHandler();
+				secondPage.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
 	[Fact]
 	public async Task ShowWithoutACurrentActivityThrowsBecauseThereIsNoParentView()
 	{
@@ -1089,11 +1173,35 @@ public partial class SnackbarTests
 
 	static int GetBottomOnScreen(View view) => GetTopOnScreen(view) + view.Height;
 
+	static Android.App.Dialog ShowFullScreenDialog(View view, bool decorFitsSystemWindows)
+	{
+		var dialog = new Android.App.Dialog(AlertsAndroid.Activity, Resource.Style.Maui_MainTheme_NoActionBar);
+		dialog.SetContentView(view);
+		dialog.Show();
+		dialog.Window!.SetLayout(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
+		WindowCompat.SetDecorFitsSystemWindows(dialog.Window, decorFitsSystemWindows);
+
+		return dialog;
+	}
+
+	// The clean-up of the base class only looks for snackbars in the window of the activity.
+	static async Task DismissTheSnackbarAndTheDialogAsync(Android.App.Dialog dialog)
+	{
+		(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
+		await Wait(() => AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView).Count == 0, timeout: 10000);
+		dialog.Dismiss();
+	}
+
 	static int GetNavigationBarHeight()
 	{
 		var resources = AlertsAndroid.Activity.Resources!;
 		var identifier = resources.GetIdentifier("navigation_bar_height", "dimen", "android");
 		return identifier > 0 ? resources.GetDimensionPixelSize(identifier) : 0;
+	}
+
+	sealed class MultiWindowApplication(params IReadOnlyList<Page> pages) : Application
+	{
+		protected override Window CreateWindow(IActivationState? activationState) => new(pages[Windows.Count]);
 	}
 
 	// A subclass can reach the protected Dispose(bool): a Snackbar has no finalizer, so the false overload is otherwise unreachable.
