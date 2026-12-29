@@ -6,20 +6,20 @@ namespace CommunityToolkit.Maui.Core;
 /// <remarks>
 /// On iOS and Mac Catalyst, this controls the category and options of the <c>AVAudioSession</c>. The app has only one, so the last
 /// <see cref="IMediaElement"/> to apply its mode wins when several coexist.
-/// On Android, this controls ExoPlayer's audio focus handling. A mode that requests the audio focus also pauses the media when another app takes
-/// the focus or the user unplugs their headphones.
-/// On Windows, apps can't request exclusive audio: <see cref="DuckOthers"/> lowers other apps' audio, and every other mode mixes with it.
+/// On Android, this controls ExoPlayer's audio focus handling. A mode that requests the audio focus also pauses the media when another app or
+/// another <see cref="IMediaElement"/> takes the focus, or the user unplugs their headphones.
+/// Windows and Mac Catalyst have no exclusive audio: other apps' audio keeps playing in every mode.
 /// </remarks>
 public enum AudioInterruptionMode
 {
 	/// <summary>
-	/// Each platform's behavior from before this setting existed: exclusive audio on iOS and Mac Catalyst, and audio that mixes with other apps'
-	/// audio on Android and Windows. Choose <see cref="DoNotMix"/> for exclusive audio on Android too.
+	/// Each platform's behavior from before this setting existed: exclusive audio on iOS, and audio that mixes with other apps' audio on Android,
+	/// Mac Catalyst and Windows. Choose <see cref="DoNotMix"/> for exclusive audio on Android too.
 	/// </summary>
 	Default = 0,
 
 	/// <summary>
-	/// Exclusive audio: pauses audio from other applications. On Windows, which has no exclusive audio, this behaves like <see cref="MixWithOthers"/>.
+	/// Exclusive audio: pauses audio from other applications. On Windows and Mac Catalyst, which have no exclusive audio, their audio keeps playing.
 	/// </summary>
 	DoNotMix = 1,
 
@@ -29,7 +29,7 @@ public enum AudioInterruptionMode
 	/// <summary>
 	/// Other applications reduce their audio volume, for short clips. On iOS and Mac Catalyst they stay ducked from when the view is created until
 	/// it is disposed, even while paused. On Windows they are ducked while the media plays, by as much as the user chose in the Communications
-	/// tab of the Windows sound settings. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
+	/// tab of the Windows sound settings, but not on a Bluetooth device, which would lose its stereo sound. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
 	/// </summary>
 	DuckOthers = 3,
 
