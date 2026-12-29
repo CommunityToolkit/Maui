@@ -1046,8 +1046,9 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// Like PlatformUpdateVolume, a change to or from 0 is always applied: InterruptWhenAudible follows it
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01)
+		if (volumeDiff > 0.01 || (Player.Volume is 0f) != (MediaElement.Volume is 0.0))
 		{
 			MediaElement.Volume = Player.Volume;
 		}

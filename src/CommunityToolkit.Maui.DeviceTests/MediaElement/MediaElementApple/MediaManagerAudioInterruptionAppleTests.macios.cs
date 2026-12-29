@@ -162,6 +162,32 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(0f, 0.005f, true)]
+	[InlineData(0.005f, 0f, false)]
+	public async Task NativeVolumeChangeToOrFromZeroUpdatesTheAudioSessionEvenWithinTheVolumeTolerance(float startingVolume, float newVolume, bool isAudible)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+		mediaElement.Volume = startingVolume;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+			var session = AVAudioSession.SharedInstance();
+			Assert.Equal(isAudible ? ambient : playback, session.Category.ToString());
+
+			// Act
+			handler.Manager.NativePlayer!.Volume = newVolume;
+
+			// Assert
+			Assert.Equal(newVolume, mediaElement.Volume, precision: 4);
+			Assert.Equal(isAudible ? playback : ambient, session.Category.ToString());
+		});
+	}
+
 	// Dispose releases the session only for a manager with a player, so a mode change before CreatePlatformView mustn't activate it
 	[Fact]
 	public async Task AudioInterruptionModeChangeWithoutAPlayerLeavesTheAudioSessionAlone()
