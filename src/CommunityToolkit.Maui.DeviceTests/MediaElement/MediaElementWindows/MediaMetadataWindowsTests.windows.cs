@@ -219,42 +219,23 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Same(metadata, WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
 
+	// BitmapImage is a XAML object, so only the queued update can create it
 	[Fact]
-	public async Task UpdateMetadataThatMustBeDispatchedQueuesOneUpdateThatSetsThePoster()
-	{
-		SetupWindowsBuilder();
-		await RequireMediaPlayerAsync();
-
-		await using var server = WinMediaAssets.StartArtworkServer();
-
-		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri, dispatchRequired: true);
-
-		await UpdateMetadataAsync(fixture);
-
-		Assert.Equal(1, fixture.Dispatcher!.DispatchCount);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			var poster = Assert.IsType<BitmapImage>(fixture.Element!.PosterSource);
-			Assert.Equal(ArtworkUri(server).AbsoluteUri, poster.UriSource.AbsoluteUri, ignoreCase: true);
-		});
-	}
-
-	[Fact]
-	public async Task UpdateMetadataFromABackgroundThreadSetsThePosterOnTheUiThread()
+	public async Task MediaOpenedOnAWorkerThreadQueuesOneUpdateThatSetsThePoster()
 	{
 		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
-		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri);
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri, recordDispatches: true);
 
 		// Act
-		// BitmapImage is a XAML object, so only the dispatched arm can create it.
-		await Task.Run(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
+		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null));
 
 		// Assert
-		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set from the background-thread UpdateMetadataOfTheOpenedSource.");
+		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set for the opened media.");
 		await InvokeOnMainThreadAsync(() => Assert.Equal(ArtworkUri(server).AbsoluteUri, ((BitmapImage)fixture.Element!.PosterSource).UriSource.AbsoluteUri, ignoreCase: true));
+		Assert.Equal(1, fixture.Dispatcher!.DispatchCount);
 	}
 
 	// The dispatcher reports a worker thread, as for the native MediaOpened, and hands the queued work to the test. The title that is set before the
@@ -356,9 +337,9 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
 
-	// The native MediaOpened arrives on a worker thread, so its handler can still be running when the MediaElement's handler disconnects and
-	// disposes the manager, and reach UpdateMetadataOfTheOpenedSource after Dispose released the Metadata helper. A new helper would subscribe to the system media
-	// controls of the disposed player again, and they would keep the MediaElement reachable.
+	// A MediaOpened handler can navigate away, which disconnects the MediaElement's handler and disposes the manager before
+	// UpdateMetadataOfTheOpenedSource runs. A new Metadata helper would subscribe to the system media controls of the disposed player again, and they
+	// would keep the MediaElement reachable.
 	[Fact]
 	public async Task UpdateMetadataAfterDisposeCreatesNoNewMetadataHelper()
 	{
