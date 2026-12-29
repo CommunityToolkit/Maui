@@ -220,7 +220,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
-	public async Task UpdateMetadataThatMustBeDispatchedQueuesThePosterUpdate()
+	public async Task UpdateMetadataThatMustBeDispatchedQueuesOneUpdateThatSetsThePoster()
 	{
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
@@ -240,7 +240,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
-	public async Task UpdateMetadataFromABackgroundThreadDispatchesThePosterUpdate()
+	public async Task UpdateMetadataFromABackgroundThreadSetsThePosterOnTheUiThread()
 	{
 		// Arrange
 		SetupWindowsBuilder();
@@ -269,7 +269,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() =>
 		{
-			var (view, manager) = CreateManagerWithDispatcher(dispatcher);
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
 			view.MetadataTitle = "set before the media opened";
 			using var capture = new WinMediaAsyncVoidCapture();
 			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
@@ -289,30 +289,34 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireMediaPlayerAsync();
+		await RequireDisplayUpdaterAsync();
 		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			var (view, manager) = CreateManagerWithDispatcher(dispatcher);
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
 			view.MetadataTitle = title;
-			using (var capture = new WinMediaAsyncVoidCapture())
+
+			// The capture also gets what the async void handler throws after the queued updates ran.
+			var capture = new WinMediaAsyncVoidCapture();
+			using (capture)
 			{
 				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
-				Assert.Empty(capture.Exceptions);
 			}
 
-			var queuedByMediaOpened = dispatcher.TakeQueued();
+			var queuedUpdates = dispatcher.TakeQueued();
 			var newerSourceUpdateTask = manager.UpdateSource();
 
 			// Act
-			foreach (var runQueuedUpdate in queuedByMediaOpened)
+			foreach (var runQueuedUpdate in queuedUpdates)
 			{
 				runQueuedUpdate();
 			}
 
 			// Assert
+			Assert.Empty(capture.Exceptions);
 			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
+			Assert.NotEqual(MediaPlaybackType.Music, manager.PlayerElement!.MediaPlayer.SystemMediaTransportControls.DisplayUpdater.Type);
 
 			RunQueued(dispatcher);
 			await newerSourceUpdateTask;
@@ -1368,7 +1372,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
 
 		// Assert
-		// SetMetadata runs on the thread that raised MediaOpened, and sets the display type after the state of the controls.
+		// The manager publishes the metadata after MediaOpened, and SetMetadata sets the display type after the state of the controls.
 		var controls = fixture.Player!.SystemMediaTransportControls;
 		await WaitUntilAsync(() => controls.DisplayUpdater.Type is MediaPlaybackType.Music, "MediaOpened never published the metadata.");
 		Assert.Equal(hasMetadata, controls.IsEnabled);
@@ -1648,14 +1652,6 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Equal(MediaElementState.Playing, view.CurrentState);
 	}
 
-	static void RunQueued(WinMediaCapturingDispatcher dispatcher)
-	{
-		foreach (var runQueuedUpdate in dispatcher.TakeQueued())
-		{
-			runQueuedUpdate();
-		}
-	}
-
 	static Task UpdateMetadataAsync(WinMediaManagerFixture fixture) =>
 		InvokeOnMainThreadAsync(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
 
@@ -1794,22 +1790,6 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		var path = Path.Combine(folder, fileName);
 		File.WriteAllBytes(path, WinMediaAssets.ReadArtworkBytes());
 		return path;
-	}
-
-	// Call on the UI thread.
-	(MediaElement View, WinMediaManager Manager) CreateManagerWithDispatcher(WinMediaCapturingDispatcher dispatcher)
-	{
-		var view = new MediaElement();
-		var manager = new WinMediaManager(MauiContext, view, dispatcher);
-		var platformView = new WinMediaView(manager.CreatePlatformView());
-		RegisterCleanup(() =>
-		{
-			manager.Dispose();
-			platformView.Dispose();
-			view.Dispose();
-		});
-
-		return (view, manager);
 	}
 
 	// A MediaElement with metadata that plays in the configuration the toolkit leaves its player in, as in OpenedMediaWithMetadataAppearsAsASystemMediaSession.

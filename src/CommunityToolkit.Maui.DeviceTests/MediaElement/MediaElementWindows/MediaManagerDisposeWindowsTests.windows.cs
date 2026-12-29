@@ -5,8 +5,8 @@ using Windows.Media.Playback;
 namespace CommunityToolkit.Maui.DeviceTests;
 
 // The tests that raise native events register their own handler on the same event after the manager's: WinRT raises handlers in subscription
-// order, so when the test's handler ran, the manager's handler (if it were still subscribed) already ran for the same event, and the
-// MediaElement can be inspected without waiting for something that never happens.
+// order, so when the test's handler ran, the manager's handler (if it were still subscribed) already ran for the same event and queued its
+// updates: the updates can be counted, and the MediaElement inspected after a flush, without waiting for something that never happens.
 [Category(TestCategory.MediaManagerWindows)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerDisposeWindowsTests : WinMediaTestBase
@@ -17,7 +17,7 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 		SetupWindowsBuilder();
 		await RequireVideoRenderingAsync();
 
-		var fixture = await CreateManagerAsync();
+		var fixture = await CreateManagerAsync(recordDispatches: true);
 		var view = fixture.View;
 		var player = fixture.Player!;
 		var session = player.PlaybackSession;
@@ -67,6 +67,7 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 		});
 
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
+		var updatesBefore = fixture.Dispatcher!.DispatchCount + fixture.Dispatcher.PlayerEventDispatchCount;
 
 		await InvokeOnMainThreadAsync(() => player.Source = videoItem);
 		await WaitAsync(opened);
@@ -85,7 +86,10 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() => player.Source = corruptItem);
 		await WaitAsync(failed);
+		await FlushDispatcherAsync();
 
+		// A disposed manager drops the update of an event, so only the count shows a handler that is still subscribed.
+		Assert.Equal(updatesBefore, fixture.Dispatcher.DispatchCount + fixture.Dispatcher.PlayerEventDispatchCount);
 		Assert.Equal(0, viewOpened);
 		Assert.Equal(0, viewEnded);
 		Assert.Equal(0, viewFailed);

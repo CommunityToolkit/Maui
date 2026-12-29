@@ -262,6 +262,14 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		}
 	}
 
+	protected static void RunQueued(WinMediaCapturingDispatcher dispatcher)
+	{
+		foreach (var runQueuedUpdate in dispatcher.TakeQueued())
+		{
+			runQueuedUpdate();
+		}
+	}
+
 	protected static Task FlushDispatcherAsync() => InvokeOnMainThreadAsync(static () => { });
 
 	protected static WinMediaFailureRecorder RecordFailures(MediaElement view) => new(view);
@@ -379,6 +387,22 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		{
 			cleanups.Add(cleanup);
 		}
+	}
+
+	// Call on the UI thread.
+	protected (MediaElement View, WinMediaManager Manager, WinMediaView PlatformView) CreateManagerWithDispatcher(WinMediaCapturingDispatcher dispatcher)
+	{
+		var view = new MediaElement();
+		var manager = new WinMediaManager(MauiContext, view, dispatcher);
+		var platformView = new WinMediaView(manager.CreatePlatformView());
+		RegisterCleanup(() =>
+		{
+			manager.Dispose();
+			platformView.Dispose();
+			view.Dispose();
+		});
+
+		return (view, manager, platformView);
 	}
 
 	// Only a fixture that opens no media may pass dispatchRequired: false, because native media events arrive on other threads and must be dispatched.

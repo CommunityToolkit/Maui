@@ -45,7 +45,10 @@ partial class MediaManager : IDisposable
 	HttpClient? headerHttpClient;
 	AdaptiveMediaSource? adaptiveMediaSource;
 
-	// Player.MediaPlayer is a XAML property that only the UI thread can read; the player it returns, kept here, can be used on any thread.
+	// Player.MediaPlayer is a XAML property that only the UI thread can read; the player it returns, kept here until Dispose, can be used on any
+	// thread. The updates that player events queue also use this one: the player goes on raising events while the app closes its last window, and
+	// reading a XAML object once WinUI has shut down throws, which ends the app with an error. Dispose clears it before the platform view closes
+	// the player, so an update that runs later finds no player.
 	WindowsMediaElement? mediaPlayer;
 	int sourceUpdateVersion;
 
@@ -297,7 +300,7 @@ partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
-	// UI thread only (MediaPlayerElement.MediaPlayer). PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
+	// UI thread only. PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
 	protected virtual partial void PlatformUpdatePosition()
 	{
 		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
@@ -310,7 +313,8 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
-		if (GetPlayerInUse() is WindowsMediaElement player
+		if (Player is not null
+			&& mediaPlayer is WindowsMediaElement player
 			&& allowUpdatePositionStates.Contains(MediaElement.CurrentState))
 		{
 			MediaElement.Position = player.Position;
@@ -920,14 +924,15 @@ partial class MediaManager : IDisposable
 
 	// The MediaPlayer raises its events on worker threads, and the properties of a MediaElement can only be used on the UI thread: MAUI keeps their
 	// values in a Dictionary, which two threads that each set a property for the first time corrupt for good, and the next read of a property can
-	// then end the app. An update that a newer source (or Dispose) overtook in the queue concerns media that the player no longer has.
+	// then end the app. An update that a newer source (or Dispose, which comes before the platform view closes the player) overtook in the queue
+	// concerns media that the player no longer has.
 	void UpdateMediaElement(Action applyPlayerEvent)
 	{
 		var version = Volatile.Read(ref sourceUpdateVersion);
 
 		RunOnUiThread(() =>
 		{
-			if (IsCurrentSourceUpdate(version) && GetPlayerInUse() is not null)
+			if (IsCurrentSourceUpdate(version))
 			{
 				applyPlayerEvent();
 			}
@@ -953,25 +958,19 @@ partial class MediaManager : IDisposable
 
 		void ApplyOpenedMedia()
 		{
-			SetDuration(MediaElement, Player);
-
-			if (isPlayRequested)
-			{
-				Player?.MediaPlayer?.Play();
-			}
-		}
-
-		static void SetDuration(in IMediaElement mediaElement, in MediaPlayerElement? mediaPlayerElement)
-		{
-			// A queued update can run after the platform view was disposed, which detached the player (SetMediaPlayer(null))
-			if (mediaPlayerElement?.MediaPlayer is not WindowsMediaElement mediaPlayer)
+			if (mediaPlayer is not WindowsMediaElement player)
 			{
 				return;
 			}
 
-			mediaElement.Duration = mediaPlayer.NaturalDuration == TimeSpan.MaxValue
+			MediaElement.Duration = player.NaturalDuration == TimeSpan.MaxValue
 				? TimeSpan.Zero
-				: mediaPlayer.NaturalDuration;
+				: player.NaturalDuration;
+
+			if (isPlayRequested)
+			{
+				player.Play();
+			}
 		}
 	}
 
@@ -1016,7 +1015,7 @@ partial class MediaManager : IDisposable
 	// Volume (both of which the app sets on the UI thread).
 	void OnMediaElementIsMutedChanged(WindowsMediaElement sender, object args) => Dispatcher.Dispatch(() =>
 	{
-		if (GetPlayerInUse() is WindowsMediaElement player)
+		if (mediaPlayer is WindowsMediaElement player)
 		{
 			MediaElement.ShouldMute = player.IsMuted;
 		}
@@ -1024,15 +1023,11 @@ partial class MediaManager : IDisposable
 
 	void OnMediaElementVolumeChanged(WindowsMediaElement sender, object args) => Dispatcher.Dispatch(() =>
 	{
-		if (GetPlayerInUse() is WindowsMediaElement player)
+		if (mediaPlayer is WindowsMediaElement player)
 		{
 			MediaElement.Volume = player.Volume;
 		}
 	});
-
-	// An update queued by a player event can run after Dispose, which removed the event handlers and released the player, or after the
-	// platform view was disposed, which closed the player and detached it (SetMediaPlayer(null)). UI thread only (MediaPlayerElement.MediaPlayer).
-	WindowsMediaElement? GetPlayerInUse() => mediaPlayer is WindowsMediaElement player && ReferenceEquals(Player?.MediaPlayer, player) ? player : null;
 
 	void OnNaturalVideoSizeChanged(MediaPlaybackSession sender, object args) => UpdateMediaElement(() =>
 	{
@@ -1046,11 +1041,11 @@ partial class MediaManager : IDisposable
 		var playbackRate = sender.PlaybackRate;
 
 		// The event of every write of the rate arrives on a worker thread, so the app may have applied a newer Speed by the time the update runs, which
-		// the rate of an earlier write must not undo: only a rate that the open session still has is applied. Not through UpdateMediaElement: the
-		// player keeps its rate when a newer source replaces the media.
+		// the rate of an earlier write must not undo: only a rate that the open session still has is applied. That also covers a newer
+		// source, so this needs no UpdateMediaElement.
 		RunOnUiThread(() =>
 		{
-			if (Player?.MediaPlayer is not null
+			if (mediaPlayer is not null
 				&& AreFloatingPointNumbersEqual(sender.PlaybackRate, playbackRate)
 				&& !AreFloatingPointNumbersEqual(MediaElement.Speed, playbackRate))
 			{
@@ -1092,7 +1087,7 @@ partial class MediaManager : IDisposable
 			Dispatcher.Dispatch(() =>
 			{
 				// The queued write can run after the platform view was disposed, which closed the player and this session
-				if (Player?.MediaPlayer is not null)
+				if (mediaPlayer is not null)
 				{
 					sender.PlaybackRate = 1;
 				}

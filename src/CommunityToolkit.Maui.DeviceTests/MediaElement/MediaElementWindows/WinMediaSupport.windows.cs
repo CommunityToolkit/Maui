@@ -36,7 +36,7 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the events of the player and of its session queue
+	/// Excludes the updates that the events of the player and of its session queue, except the two of MediaOpened
 	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
 	/// wrote inline or applied when it connected, and for seeks and state changes, so they
 	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
@@ -74,9 +74,9 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
 	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
 	// itself, and what they and those of MediaEnded and MediaFailed change on the MediaElement through UpdateMediaElement (its rate through a
-	// lambda of its own). MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
-	// MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if these names stop matching.
-	static bool IsPlayerEventUpdate(Action action) =>
+	// lambda of its own). MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and SessionEventsAreCountedApart fail if these
+	// names stop matching.
+	public static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnPlaybackSessionPlaybackRateChanged", StringComparison.Ordinal)
