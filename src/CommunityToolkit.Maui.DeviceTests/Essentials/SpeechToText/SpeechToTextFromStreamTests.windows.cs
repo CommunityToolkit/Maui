@@ -30,6 +30,7 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 
 	static readonly TimeSpan recognitionTimeout = TimeSpan.FromMinutes(2);
 	static readonly TimeSpan longRecognitionTimeout = TimeSpan.FromMinutes(4);
+	static readonly TimeSpan garbageCollectionTimeout = TimeSpan.FromSeconds(30);
 	static readonly SpeechToTextOptions options = new() { Culture = new CultureInfo(installedLanguage) };
 
 	[Theory]
@@ -140,6 +141,33 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			: await SpeechToText.RecognizeAsync(stream, options, cancellation.Token);
 
 		AssertContainsExpectedPhrase(result, wavAssetName, isStreamSeekable: true);
+	}
+
+	// A token with a timeout keeps the recognition reachable through its timer, so only a call without one shows whether the toolkit does
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task RecognizeAsyncWithoutACancellationTokenCompletesWhenGarbageIsCollected(bool isOffline)
+	{
+		// Arrange
+		SetupBuilder();
+		Skip.IfNot(HasInstalledRecognizer(installedLanguage), $"Needs a System.Speech recognizer for {installedLanguage} (a Windows desktop recognizer; the speech language packs in Settings are not used by System.Speech).");
+		await using var stream = await OpenAssetAsync(wavAssetName, isStreamSeekable: true);
+		var resultSource = new TaskCompletionSource<SpeechToTextResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var startTimestamp = Stopwatch.GetTimestamp();
+
+		// Act
+		StartRecognition(GetSpeech(isOffline), stream, resultSource);
+		while (!resultSource.Task.IsCompleted && Stopwatch.GetElapsedTime(startTimestamp) < garbageCollectionTimeout)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+			await Task.Delay(20);
+		}
+
+		// Assert
+		Assert.True(resultSource.Task.IsCompleted, $"RecognizeAsync did not complete within {garbageCollectionTimeout.TotalSeconds} s.");
+		AssertContainsExpectedPhrase(await resultSource.Task, wavAssetName, isStreamSeekable: true);
 	}
 
 	[Fact]
@@ -487,6 +515,19 @@ public sealed class SpeechToTextFromStreamTests : CommunityToolkitHandlerTestBas
 			{
 				recognizer.Dispose();
 			}
+		}
+	}
+
+	// An app that awaits RecognizeAsync in an event handler keeps no reference to the task, and a task that the test kept would keep the recognition reachable: so this is async void, and resultSource gets every fault
+	static async void StartRecognition(ISpeechToText speech, Stream stream, TaskCompletionSource<SpeechToTextResult> resultSource)
+	{
+		try
+		{
+			resultSource.TrySetResult(await speech.RecognizeAsync(stream, options));
+		}
+		catch (Exception exception)
+		{
+			resultSource.TrySetException(exception);
 		}
 	}
 
