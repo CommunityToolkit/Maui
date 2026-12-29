@@ -903,14 +903,14 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 			// Act
 			var seek = manager.Seek(TimeSpan.FromSeconds(1));
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPlayerEventUpdate);
+			var runQueuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPlayerEventUpdate);
 
 			// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 			manager.Dispose();
 			platformView.Dispose();
 
 			// Assert
-			Assert.Null(Record.Exception(queuedUpdate));
+			Assert.Null(Record.Exception(runQueuedUpdate));
 			await seek.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 		});
 	}
@@ -1116,7 +1116,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			RunQueued(dispatcher);
 
 			// Assert
-			Assert.Equal([TimeSpan.Zero], reportedPositions);
+			AotSafeAssert.SequenceEqual([TimeSpan.Zero], reportedPositions);
 		});
 	}
 

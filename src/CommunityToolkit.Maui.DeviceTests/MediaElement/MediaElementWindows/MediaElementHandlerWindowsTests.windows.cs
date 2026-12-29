@@ -484,8 +484,8 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 
 		// Assert
 		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 1) <= 0.35, "SeekTo(1 s) in the MediaOpened handler did not move the native position.");
+		await WaitUntilOnUiAsync(() => Math.Abs(view.Position.TotalSeconds - 1) <= 0.35, "SeekTo(1 s) in the MediaOpened handler did not move Position.");
 		Assert.Equal(1.5, session.PlaybackRate);
-		Assert.InRange((await InvokeOnMainThreadAsync(() => view.Position)).TotalSeconds, 0.65, 1.35);
 
 		async void OnMediaOpened(object? sender, EventArgs e)
 		{
@@ -1165,8 +1165,8 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 	}
 
 	// The player raises MediaOpened on a worker thread, so the update that it queues can run after a page has disconnected the handler. It must not
-	// leave anything behind that keeps the MediaElement, which nothing disposes, alive. The UI thread waits for the worker thread, so the update
-	// cannot run before the disconnect.
+	// leave anything behind that keeps the MediaElement, which nothing disposes, alive. The UI thread spins until the update is queued, because a
+	// blocking wait there can run queued work, and the update must not run before the disconnect.
 	[Fact]
 	public async Task MediaElementWhoseHandlerDisconnectsWhileMediaOpenedIsQueuedIsCollected()
 	{
@@ -1186,17 +1186,17 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 			var openedCount = 0;
 			view.MediaOpened += (_, _) => openedCount++;
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var handler = CreateHandler<WinMediaHandler>(view);
 				var manager = handler.Manager ?? throw new InvalidOperationException("The handler created no manager.");
 				var player = handler.Player;
-				var playerThread = new Thread(() => WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null));
-				playerThread.Start();
-				playerThread.Join();
+				var mediaOpenedTask = Task.Run(() => WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null));
+				Assert.True(SpinWait.SpinUntil(() => mediaOpenedTask.IsCompleted, decodeTimeoutMilliseconds), "MediaOpened was not handled on the worker thread.");
 
 				((IElementHandler)handler).DisconnectHandler();
 				Assert.Null(view.Handler);
+				await mediaOpenedTask;
 			});
 
 			await FlushDispatcherAsync();
