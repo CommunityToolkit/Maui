@@ -70,7 +70,7 @@ jobs:
 
       - name: Create Pull Request
         id: create-pull-request
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8
         with:
           # Not GITHUB_TOKEN: its pull requests start no CI until a maintainer approves the runs, and GitHub Actions can't approve its own pull request.
           token: ${{ secrets.ENSURE_CI_ALWAYS_TESTS_LATEST_OPERATING_SYSTEMS_TOKEN }}
