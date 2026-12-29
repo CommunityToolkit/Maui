@@ -47,8 +47,10 @@ public partial class FileSaverTests
 		await AssertSavedAsync(result, destination);
 	}
 
-	[Fact]
-	public async Task SaveAsyncFailsWhenAnExistingFileInAReadOnlyFolderCannotBeReplaced()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SaveAsyncFailsWhenAnExistingFileInAReadOnlyFolderCannotBeReplaced(bool isFileReadOnly)
 	{
 		// Arrange
 		using var savePanel = new FilesSavePanel();
@@ -57,13 +59,44 @@ public partial class FileSaverTests
 		var folder = CreateDestinationFolder();
 		var destination = Path.Combine(folder, fileName);
 		await File.WriteAllTextAsync(destination, "existing");
+		if (isFileReadOnly)
+		{
+			File.SetUnixFileMode(destination, UnixFileMode.UserRead);
+		}
+
 		File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 		AddCleanup(() => File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
 		var operation = await StartSaveInPanelAsync(fileName);
 
 		// Act
+		var picker = await FilesApplePicker.WaitForPickerAsync();
+		var trace = new List<string>();
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		async Task SampleAsync()
+		{
+			var info = new FileInfo(destination);
+			var state = info.Exists ? $"{info.Length} {info.CreationTimeUtc:O} {info.LastWriteTimeUtc:O} {info.UnixFileMode}" : "absent";
+			state += await InvokeOnMainThreadAsync(() => $" dismissing={picker.IsBeingDismissed} presenting={picker.PresentingViewController is not null}") + $" folder={File.GetUnixFileMode(folder)} entries={string.Join(",", Directory.GetFileSystemEntries(folder).Select(Path.GetFileName))}";
+			if (trace.Count is 0 || !trace[^1].EndsWith(state, StringComparison.Ordinal))
+			{
+				trace.Add($"{watch.ElapsedMilliseconds} {state}");
+			}
+		}
+
+		await SampleAsync();
 		await savePanel.SaveToAsync(destination);
-		var result = await operation.WaitAsync(operationTimeout);
+		while (!operation.IsCompleted && watch.ElapsedMilliseconds < 8000)
+		{
+			await SampleAsync();
+			await Task.Delay(20);
+		}
+
+		if (!operation.IsCompleted)
+		{
+			Assert.Fail(string.Join("\n", trace));
+		}
+
+		var result = await operation;
 
 		// Assert
 		AssertSaveFailed(result, destination);
