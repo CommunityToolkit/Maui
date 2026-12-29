@@ -121,8 +121,8 @@ public sealed class WinMediaCapturingDispatcher(bool isDispatchRequired = false)
 /// <summary>
 /// Create it after the manager created the platform view: the manager subscribed first, so its handler for an event has run when this one
 /// counts it. A test that applies a source the platform can open, and does not wait for the open itself, awaits
-/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the open goes on behind the test's cleanup, which disposes the
-/// manager and the player, and the events of the open reach them during the next test.
+/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the cleanup disposes the manager and the player while
+/// the player still opens the media, and an event handler that already runs on a worker thread can go on into the next test.
 /// </summary>
 public sealed class WinMediaOpenWatcher
 {
