@@ -8,6 +8,7 @@ using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Windows.Media;
 using Windows.Media.Control;
+using Windows.Media.Devices;
 using Windows.Media.Playback;
 using FrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using MediaPlayerElement = Microsoft.UI.Xaml.Controls.MediaPlayerElement;
@@ -198,6 +199,13 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		DeviceTestCapabilities.SkipIfDeclaredMissing(DeviceTestCapabilities.VideoRendering);
 		await RequireDecoderAsync();
 		SkipFor(await WinMediaProbe.PlayAtZeroRateUnavailableReason, "This machine's MediaPlayer does not report Playing while its playback rate is 0");
+	}
+
+	// The runners of GitHub Actions have no playback device: media plays there without an audio session
+	protected static async Task RequireAudioOutputAsync()
+	{
+		await RequireMediaPlayerAsync();
+		SkipFor(string.IsNullOrEmpty(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default)) ? "Windows has no default playback device" : null, "The audio of other apps cannot be lowered on this machine");
 	}
 
 	protected static async Task RequireEventSubscriptionControlAsync()
