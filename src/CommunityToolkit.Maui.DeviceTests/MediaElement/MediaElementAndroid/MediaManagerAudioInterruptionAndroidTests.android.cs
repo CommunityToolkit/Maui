@@ -208,9 +208,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			using var otherPlayer = new AudioFocusHolder();
 			var player = GetPlayer(mediaElement);
 			// Assert
-			var positionWhenFocusWasTaken = player.CurrentPosition;
-
-			await WaitUntilAsync(() => player.CurrentPosition > positionWhenFocusWasTaken + playedLongEnoughMs, () => $"The silenced media stopped playing ({DescribePlayback(mediaElement)}).");
+			await WaitUntilStillPlayingAsync(mediaElement);
 			Assert.True(player.PlayWhenReady);
 			Assert.Equal(MediaElementState.Playing, mediaElement.CurrentState);
 		});
@@ -291,8 +289,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			}
 			else
 			{
-				var positionWhenUnplugged = player.CurrentPosition;
-				await WaitUntilAsync(() => player.CurrentPosition > positionWhenUnplugged + playedLongEnoughMs, () => $"The media stopped playing ({DescribePlayback(mediaElement)}).");
+				await WaitUntilStillPlayingAsync(mediaElement);
 				Assert.True(player.PlayWhenReady);
 			}
 		});
@@ -316,8 +313,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			SendAudioBecomingNoisy(player);
 
 			// Assert
-			var positionWhenFocusWasTaken = player.CurrentPosition;
-			await WaitUntilAsync(() => player.CurrentPosition > positionWhenFocusWasTaken + playedLongEnoughMs, () => $"The media stopped playing ({DescribePlayback(mediaElement)}).");
+			await WaitUntilStillPlayingAsync(mediaElement);
 			Assert.True(player.PlayWhenReady);
 		});
 	}
@@ -365,6 +361,14 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	{
 		await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 		await WaitUntilAsync(() => GetPlayer(mediaElement).CurrentPosition > playedLongEnoughMs, () => $"The media did not play ({DescribePlayback(mediaElement)}).");
+	}
+
+	// The media loops, so near its end the position starts again before it is far enough past the starting one
+	static Task WaitUntilStillPlayingAsync(MediaElement mediaElement)
+	{
+		var player = GetPlayer(mediaElement);
+		var startingPosition = player.CurrentPosition;
+		return WaitUntilAsync(() => player.CurrentPosition < startingPosition || player.CurrentPosition > startingPosition + playedLongEnoughMs, () => $"The media stopped playing ({DescribePlayback(mediaElement)}).");
 	}
 
 	static string DescribePlayer(IExoPlayer player) =>
