@@ -27,7 +27,8 @@ public abstract partial class SpeechImplementationTestsBase
 	// IllegalStateException: Service is unbinding", then "RecognitionService#onDestroy"). Such a session does not reach the service in an
 	// orderly way: the platform reports ERROR_SERVER_DISCONNECTED once the connection is gone, and sometimes the service's own answer to
 	// the start afterwards, i.e. two errors for one start. A test that starts a session right after the tests before it ended theirs can
-	// meet it (seen once in a full run of the app: the StartedListener tests start and destroy sessions milliseconds apart). That session is
+	// meet it (seen once in a full run of the app: the StartedListener tests start and destroy sessions milliseconds apart). The toolkit itself keeps the
+	// recognizers of ended sessions to avoid it (EndedSpeechRecognizers), but these tests destroy their recognizers directly. That session is
 	// not the scenario under test, so StartRealSessionAsync starts it again with a new implementation, at most three times. A disconnected
 	// session is stopped only when the test ends (DisposeAsyncCore): destroying it at once would unbind the shared connection under the
 	// next attempt.
@@ -48,6 +49,12 @@ public abstract partial class SpeechImplementationTestsBase
 		NullBundle,
 		BundleWithoutRecognitionList,
 		EmptyRecognitionList,
+	}
+
+	public enum NextSessionStart
+	{
+		OnTheSameInstanceRightAfterTheCompletedEvent,
+		OnAnotherInstanceRightAfterDisposeAsync,
 	}
 
 	protected static Context AppContext => Android.App.Application.Context;
@@ -322,7 +329,7 @@ public abstract partial class SpeechImplementationTestsBase
 	}
 
 	// Before Android 15 the recognizer can still call the listener after Destroy() (ERROR_CLIENT from messages it had queued). A disposed listener
-	// peer turned that callback into a stack overflow on .NET 11, so DisposeAsync disposes the recognizer only and leaves the ended listener to the GC.
+	// peer turned that callback into a stack overflow on .NET 11, so the toolkit disposes the recognizer only and leaves the ended listener to the GC.
 	[Fact]
 	public async Task DisposeAsyncKeepsTheListenerAliveForCallbacksThatStillArrive()
 	{
@@ -339,6 +346,7 @@ public abstract partial class SpeechImplementationTestsBase
 		try
 		{
 			await speech.DisposeAsync();
+			await InvokeOnMainThreadAsync(SpeechKeptRecognizerSupport.ReleaseRecognizers);
 
 			Assert.Equal(IntPtr.Zero, recognizer.Handle);
 			Assert.NotEqual(IntPtr.Zero, listenerPeer.Handle);
@@ -491,7 +499,7 @@ public abstract partial class SpeechImplementationTestsBase
 		var (speech, events, listener) = await StartAndDestroyTheRealRecognizer();
 
 		using var bundle = CreateResultsBundle("hello world", "hello word");
-		listener.OnResults(bundle);
+		await InvokeOnMainThreadAsync(() => listener.OnResults(bundle));
 
 		events.AssertEntries("Completed:Success:hello world");
 
@@ -516,7 +524,7 @@ public abstract partial class SpeechImplementationTestsBase
 	{
 		var (speech, events, listener) = await StartAndDestroyTheRealRecognizer();
 
-		listener.OnError(SpeechRecognizerError.Network);
+		await InvokeOnMainThreadAsync(() => listener.OnError(SpeechRecognizerError.Network));
 
 		events.AssertEntries("Completed:Failed:Failure in speech engine - Network");
 
@@ -536,11 +544,11 @@ public abstract partial class SpeechImplementationTestsBase
 		await speech.DisposeAsync();
 	}
 
-	// DisposeAsync destroys a started recognizer in the turn of its start. Before Android 15 the messages that the recognizer queued on the main
+	// DisposeAsync cancels a started recognizer in the turn of its start. Before Android 15 the messages that the recognizer queued on the main
 	// looper still reach the listener afterwards (ERROR_CLIENT, "not connected to the recognition service"); a disposed listener peer ended the
 	// app with a stack overflow (.NET 11) or "Unable to activate instance of type ...SpeechRecognitionListener".
 	[Fact]
-	public async Task DisposeAsyncWhileListeningDestroysTheRecognizer()
+	public async Task DisposeAsyncWhileListeningEndsTheSessionWithoutAnAnswer()
 	{
 		var options = await GetStartableOptionsAsync();
 		var speech = CreateSpeech();
@@ -682,12 +690,15 @@ public abstract partial class SpeechImplementationTestsBase
 		var (speech, events, listener) = await StartAndDestroyTheRealRecognizer();
 		await InvokeOnMainThreadAsync(() => speech.StopListenAsync());
 
-		listener.OnBeginningOfSpeech();
-		listener.OnEndOfSpeech();
-		listener.OnError(SpeechRecognizerError.NoMatch);
-		listener.OnError(SpeechRecognizerError.Client);
 		using var bundle = CreateResultsBundle("late");
-		listener.OnResults(bundle);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			listener.OnBeginningOfSpeech();
+			listener.OnEndOfSpeech();
+			listener.OnError(SpeechRecognizerError.NoMatch);
+			listener.OnError(SpeechRecognizerError.Client);
+			listener.OnResults(bundle);
+		});
 
 		events.AssertEntries("Completed:Failed:Failure in speech engine - NoMatch");
 		Assert.Equal(SpeechToTextState.Stopped, speech.CurrentState);
@@ -830,6 +841,66 @@ public abstract partial class SpeechImplementationTestsBase
 		}
 	}
 
+	// Android unbinds the connection that the recognizers of the app share when a recognizer is destroyed while no session is in progress on it, also under
+	// a session that has just connected to it. Destroying the recognizer of the ended session right away made the next session end with
+	// ERROR_SERVER_DISCONNECTED or never start, also when another instance started it. The race does not hit every start, so the test starts 20 sessions.
+	[Theory]
+	[InlineData(NextSessionStart.OnTheSameInstanceRightAfterTheCompletedEvent)]
+	[InlineData(NextSessionStart.OnAnotherInstanceRightAfterDisposeAsync)]
+	public async Task SessionThatStartsRightAfterTheEndOfAnotherIsAnsweredByTheRecognitionService(NextSessionStart nextSessionStart)
+	{
+		// Arrange
+		Skip.If(IsRecordAudioGranted, "The recognition service answers every session at once with ERROR_INSUFFICIENT_PERMISSIONS only while RECORD_AUDIO is denied.");
+		var options = await GetStartableOptionsAsync();
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
+		var expectedAnswer = $"Failure in speech engine - {SpeechRecognizerError.InsufficientPermissions}";
+		var answers = new ConcurrentQueue<string?>();
+		var starts = new ConcurrentQueue<Task>();
+		var speech = CreateSpeech();
+		speech.RecognitionResultCompleted += StartTheNextSession;
+
+		try
+		{
+			// Act
+			await InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)).WaitAsync(TimeSpan.FromSeconds(30));
+			await AssertHelpers.Wait(() => answers.Count > immediateRestarts, timeout: 30000);
+
+			// Assert
+			var failedStarts = starts.Where(start => start.IsFaulted).Select(start => start.Exception?.InnerException?.Message);
+			Assert.True(answers.Count == immediateRestarts + 1 && answers.All(answer => answer == expectedAnswer), $"{answers.Count(answer => answer == expectedAnswer)} of {immediateRestarts + 1} sessions were answered as expected. Answers: {string.Join(", ", answers)}. Failed starts: {string.Join(", ", failedStarts)}.");
+			await Task.WhenAll(starts).WaitAsync(TimeSpan.FromSeconds(10));
+		}
+		finally
+		{
+			speech.RecognitionResultCompleted -= StartTheNextSession;
+			await speech.DisposeAsync();
+		}
+
+		void StartTheNextSession(object? sender, SpeechToTextRecognitionResultCompletedEventArgs e)
+		{
+			answers.Enqueue(e.RecognitionResult.Exception?.Message);
+			if (starts.Count < immediateRestarts)
+			{
+				starts.Enqueue(nextSessionStart is NextSessionStart.OnTheSameInstanceRightAfterTheCompletedEvent ? StartOnTheSameInstanceAsync() : StartOnAnotherInstanceAsync());
+			}
+		}
+
+		async Task StartOnTheSameInstanceAsync()
+		{
+			await Task.Yield();
+			await speech.StartListenAsync(options);
+		}
+
+		async Task StartOnAnotherInstanceAsync()
+		{
+			speech.RecognitionResultCompleted -= StartTheNextSession;
+			await speech.DisposeAsync();
+			speech = CreateImplementation();
+			speech.RecognitionResultCompleted += StartTheNextSession;
+			await speech.StartListenAsync(options);
+		}
+	}
+
 	// android.speech.SpeechRecognizer may only be used from the main thread, and StopListenAsync does not marshal (StartListenAsync
 	// neither, see StartListenAsyncFromABackgroundThreadFailsAndStaysStopped): StopListening throws the platform's RuntimeException
 	// before Destroy() and before CurrentState is set, so the call stops nothing (see
@@ -948,7 +1019,6 @@ public abstract partial class SpeechImplementationTestsBase
 		Assert.IsType<Java.Lang.RuntimeException>(backgroundStop);
 		Assert.Empty(entriesAfterTheStop);
 		Assert.StartsWith("Completed:Failed:Failure in speech engine - ", Assert.Single(events.Entries), StringComparison.Ordinal);
-		Assert.NotNull(GetRecognizer(speech));
 
 		await InvokeOnMainThreadAsync(() => speech.StopListenAsync());
 

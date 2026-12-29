@@ -84,6 +84,7 @@ public sealed partial class SpeechToTextTests
 	public async Task StartListenAsyncCancelledWhileStartingStopsTheRecognizerAndRethrows()
 	{
 		Skip.IfNot(IsRecognitionAvailable, "Needs a speech recognition service on the device.");
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		var speech = CreateSpeech();
 		var events = new SpeechEventRecorder(speech);
 		using var cancellation = new CancellationTokenSource();
@@ -93,16 +94,17 @@ public sealed partial class SpeechToTextTests
 		var outcome = await InvokeOnMainThreadAsync(async () =>
 		{
 			var exception = await Record.ExceptionAsync(() => speech.StartListenAsync(options, cancellation.Token));
-			return (Exception: exception, State: speech.CurrentState, Entries: events.Entries, Recognizer: GetRecognizer(speech), Listener: GetListener(speech));
+			return (Exception: exception, State: speech.CurrentState, Entries: events.Entries, Recognizer: GetRecognizer(speech), Listener: GetListener(speech), KeptCount: SpeechKeptRecognizerSupport.CountKeptRecognizers(speech));
 		});
 
 		Assert.IsType<OperationCanceledException>(outcome.Exception, exactMatch: false);
 		Assert.Equal(1, culture.Reads);
 		Assert.Equal(SpeechToTextState.Stopped, outcome.State);
 		Assert.Empty(outcome.Entries);
-		// The recognizer and the listener were created and started before the token was checked again.
-		Assert.NotNull(outcome.Recognizer);
-		Assert.NotNull(outcome.Listener);
+		// The recognizer was created and started before the token was checked again, so the canceled start leaves it to EndedSpeechRecognizers.
+		Assert.Equal(1, outcome.KeptCount);
+		Assert.Null(outcome.Recognizer);
+		Assert.Null(outcome.Listener);
 		await AssertNoLateRecognitionServiceAnswerAsync(events);
 
 		await speech.DisposeAsync();
@@ -111,7 +113,7 @@ public sealed partial class SpeechToTextTests
 	// The stopped session reports its outcome at any time after this turn (see StopListenAsyncSurfacesTheOutcomeOfTheStoppedSession), so the
 	// events are read in the turn.
 	[Fact]
-	public async Task StartListenAsyncCreatesTheRecognizerAndTheListenerAndDisposeDestroysTheRecognizerAndForgetsTheListener()
+	public async Task StartListenAsyncCreatesTheRecognizerAndTheListenerAndDisposeKeepsTheRecognizerUntilItIsReleasedAndForgetsTheListener()
 	{
 		var options = await GetStartableOptionsAsync();
 		var speech = CreateSpeech();
@@ -133,7 +135,10 @@ public sealed partial class SpeechToTextTests
 		Assert.Empty(entries);
 
 		await speech.DisposeAsync();
+		var isRecognizerKept = await InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.GetKeptRecognizers(speech).Contains(recognizer));
+		await InvokeOnMainThreadAsync(SpeechKeptRecognizerSupport.ReleaseRecognizers);
 
+		Assert.True(isRecognizerKept);
 		Assert.Equal(IntPtr.Zero, recognizer.Handle);
 		Assert.NotEqual(IntPtr.Zero, listener.Handle);
 		Assert.Null(GetRecognizer(speech));
