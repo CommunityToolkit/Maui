@@ -149,6 +149,31 @@ public partial class MauiDrawingViewTests
 		DrawingPixelAssert.NotColorAtUnits(image, unclampedProbeX, unclampedProbeY, red, because: $"{side}: the unclamped line would pass here");
 	});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task RenderedLineIsClampedAgainAfterTheViewIsResized(bool hasLineWithManyPoints) => WithViewAsync(async view =>
+	{
+		// Arrange
+		view.Paint = new SolidPaint(white);
+		view.Lines.Add(CreateLine((20, 20), (20, 300)));
+		if (hasLineWithManyPoints)
+		{
+			view.Lines.Add(CreateLineWithManyPoints(y: 5));
+		}
+
+		var height = view.Height;
+		await RenderAsync(view);
+
+		// Act
+		view.LayoutParameters = new Android.Widget.FrameLayout.LayoutParams(view.Width, height * 2);
+		await AssertionExtensions.AssertEventually(() => view.Height == height * 2, message: "The view was not resized.");
+		var image = await RenderAsync(view);
+
+		// Assert
+		DrawingPixelAssert.SegmentHasColor(image, (20, 30), (20, 190), red, because: "the line reaches the bottom of the resized view");
+	});
+
 	[Fact]
 	public Task EmptyStoredLineIsNormalizedWithoutError() => WithViewAsync(async view =>
 	{

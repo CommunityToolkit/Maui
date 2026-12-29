@@ -9,6 +9,7 @@ namespace CommunityToolkit.Maui.Core.Views;
 public partial class MauiDrawingView
 {
 	readonly WeakEventManager weakEventManager = new();
+	readonly MauiDrawingLinesLayer linesLayer = new();
 
 	bool isDrawing;
 	PointF previousPoint;
@@ -121,6 +122,7 @@ public partial class MauiDrawingView
 	public void CleanUp()
 	{
 		currentPath.Dispose();
+		linesLayer.Dispose();
 		Lines.CollectionChanged -= OnLinesCollectionChanged;
 	}
 
@@ -249,7 +251,13 @@ public partial class MauiDrawingView
 				canvas.RestoreState();
 			}
 
-			DrawCurrentLines(canvas, drawingView);
+			if (!drawingView.linesLayer.TryDraw(drawingView, canvas, dirtyRect, drawingView.Lines, DrawLine))
+			{
+				foreach (var line in drawingView.Lines)
+				{
+					DrawLine(canvas, line);
+				}
+			}
 
 			SetStroke(canvas, drawingView.LineWidth, drawingView.LineColor);
 			canvas.DrawPath(drawingView.currentPath);
@@ -265,28 +273,25 @@ public partial class MauiDrawingView
 			canvas.StrokeDashPattern = [];
 		}
 
-		static void DrawCurrentLines(in ICanvas canvas, in MauiDrawingView drawingView)
+		void DrawLine(ICanvas canvas, MauiDrawingLine line)
 		{
-			foreach (var line in drawingView.Lines)
-			{
-				var path = new PathF();
-				var points = line.ShouldSmoothPathWhenDrawn
-					? line.Points.CreateSmoothedPathWithGranularity(line.Granularity)
-					: line.Points;
+			var path = new PathF();
+			var points = line.ShouldSmoothPathWhenDrawn
+				? line.Points.CreateSmoothedPathWithGranularity(line.Granularity)
+				: line.Points;
 #if ANDROID
-				points = CreateCollectionWithNormalizedPoints(points, drawingView.Width, drawingView.Height, canvas.DisplayScale);
+			points = CreateCollectionWithNormalizedPoints(points, drawingView.Width, drawingView.Height, canvas.DisplayScale);
 #endif
-				if (points.Count > 0)
+			if (points.Count > 0)
+			{
+				path.MoveTo(points[0].X, points[0].Y);
+				foreach (var point in points)
 				{
-					path.MoveTo(points[0].X, points[0].Y);
-					foreach (var point in points)
-					{
-						path.LineTo(point);
-					}
-
-					SetStroke(canvas, line.LineWidth, line.LineColor);
-					canvas.DrawPath(path);
+					path.LineTo(point);
 				}
+
+				SetStroke(canvas, line.LineWidth, line.LineColor);
+				canvas.DrawPath(path);
 			}
 		}
 	}
