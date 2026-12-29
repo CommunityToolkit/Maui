@@ -798,7 +798,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			((IMediaElement)fixture.View).Duration = TimeSpan.Zero;
 			using var capture = new WinMediaAsyncVoidCapture();
 
-			// SetDuration runs before the first await of the async void handler, so Duration is already set when the call returns.
+			// The duration is set before the first await of the async void handler, so Duration is already set when the call returns.
 			WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null);
 
 			Assert.Equal(fixture.Player!.PlaybackSession.NaturalDuration, fixture.View.Duration);
@@ -1103,6 +1103,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
 	[InlineData("OnNaturalVideoSizeChanged")]
 	[InlineData("OnPlaybackSessionPlaybackRateChanged")]
+	[InlineData("OnPlaybackSessionPositionChanged")]
 	[InlineData("OnMediaElementMediaOpened")]
 	[InlineData("OnMediaElementMediaEnded")]
 	[InlineData("OnMediaElementVolumeChanged")]
@@ -1585,12 +1586,12 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await RequireMediaPlayerAsync();
 		var fixture = await CreateManagerAsync();
 		var changesOffTheUiThread = RecordPropertyChangesOffTheUiThread(fixture.View);
-		var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		fixture.View.MediaFailed += (_, _) => failed.TrySetResult();
+		var failedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaFailed += (_, _) => failedSource.TrySetResult();
 
 		// Act
 		await SetSourceAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.CorruptPath), fixture.Manager);
-		await failed.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await failedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 
 		// Assert
 		Assert.Empty(changesOffTheUiThread);
@@ -1617,7 +1618,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	}
 
 	// A seek that does not go through MediaElement.SeekTo, as the transport controls make one. The session raises PositionChanged on a worker
-	// thread, and the manager queues the update on the UI thread, which is the only thread that can read the player of the MediaPlayerElement.
+	// thread, and the manager queues the update on the UI thread, which is the only thread that may change the MediaElement.
 	[Fact]
 	public async Task PositionFollowsASeekOfThePausedPlayerOnTheUiThread()
 	{

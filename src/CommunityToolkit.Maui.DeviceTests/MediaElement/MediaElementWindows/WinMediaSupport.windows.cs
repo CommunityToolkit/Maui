@@ -36,8 +36,8 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the events of the player and of its session queue, except the two of MediaOpened
-	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
+	/// Excludes the updates that the events of the player and of its session queue (<see cref="PlayerEventDispatchCount"/>), but counts the two of
+	/// MediaOpened. The player raises those events on a worker thread, also for a volume or mute that the manager
 	/// wrote inline or applied when it connected, and for seeks and state changes, so they
 	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
@@ -121,9 +121,8 @@ public sealed class WinMediaCapturingDispatcher(bool isDispatchRequired = false)
 /// <summary>
 /// Create it after the manager created the platform view: the manager subscribed first, so its handler for an event has run when this one
 /// counts it. A test that applies a source the platform can open, and does not wait for the open itself, awaits
-/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the manager's MediaOpened handler, which runs on a worker thread, can queue
-/// SetDuration behind the test's cleanup; the cleanup disposes the player, and the queued read of the closed player then throws on the UI
-/// thread, which ends the app and with it every later test of the launch.
+/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the open goes on behind the test's cleanup, which disposes the
+/// manager and the player, and the events of the open reach them during the next test.
 /// </summary>
 public sealed class WinMediaOpenWatcher
 {
