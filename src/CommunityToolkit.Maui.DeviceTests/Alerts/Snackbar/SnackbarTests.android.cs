@@ -132,6 +132,38 @@ public partial class SnackbarTests
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/2286: a translucent text view blends the text color with the background color.
+	[Fact]
+	public async Task MessageAndActionTextAreOpaque()
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var options = new SnackbarOptions
+			{
+				BackgroundColor = Color.FromArgb("#D5092E"),
+				TextColor = Colors.White,
+				ActionButtonTextColor = Colors.White
+			};
+
+			// Act
+			await Snackbar.Make("White text", () => { }, "Act", longDuration, options).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+			// Assert
+			var layout = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			var message = AlertsAndroid.GetMessageView(layout);
+			var action = AlertsAndroid.GetActionView(layout);
+			Assert.Equal(Colors.White.ToPlatform().ToArgb(), message.CurrentTextColor);
+			Assert.Equal(1f, message.Alpha);
+			Assert.Equal(Colors.White.ToPlatform().ToArgb(), action.CurrentTextColor);
+			Assert.Equal(1f, action.Alpha);
+		});
+	}
+
 	// The expected values follow the unit documented on SnackbarOptions.CharacterSpacing; a MAUI Label with the same CharacterSpacing is
 	// spaced by CharacterSpacing * 0.0624 em instead.
 	[Theory]
