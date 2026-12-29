@@ -478,7 +478,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	// A probe that needs a MediaPlayer (or the decoder) answers with the player (or decoder) reason when there is none, so each Require*Async that
 	// wraps such a probe first asks RequireMediaPlayerAsync or RequireDecoderAsync: that reason fails a run that requires MediaPlayback instead of
 	// becoming a skip, whatever order a test calls the requirements in.
-	static void SkipFor(string? environmentReason, string consequence)
+	protected static void SkipFor(string? environmentReason, string consequence)
 	{
 		if (environmentReason is not null)
 		{

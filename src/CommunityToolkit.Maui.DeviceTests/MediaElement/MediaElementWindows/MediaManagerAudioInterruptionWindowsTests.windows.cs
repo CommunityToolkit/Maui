@@ -1,6 +1,8 @@
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
+using Windows.Devices.Enumeration;
+using Windows.Media.Devices;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -158,6 +160,24 @@ public class MediaManagerAudioInterruptionWindowsTests : WinMediaTestBase
 
 		// Assert
 		Assert.False(OtherAppsAudioDucker.IsDucking);
+	}
+
+	// A wrong answer would turn ducking off for the speakers of every laptop: they share a device container with the PC's Bluetooth radio
+	[Fact]
+	public async Task PlaybackDeviceOfThePcItselfIsNotABluetoothDevice()
+	{
+		// Arrange
+		await RequireAudioOutputAsync();
+		var playbackDevices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector(), ["System.Devices.ContainerId"]);
+		var pcContainerId = new Guid("00000000-0000-0000-ffff-ffffffffffff");
+		var pcDevice = playbackDevices.FirstOrDefault(device => device.Properties["System.Devices.ContainerId"] is Guid containerId && containerId == pcContainerId);
+		SkipFor(pcDevice is null ? "every playback device is an external one" : null, "This PC has no playback device of its own");
+
+		// Act
+		var isBluetoothDevice = await OtherAppsAudioDucker.IsBluetoothDeviceAsync(Assert.IsType<DeviceInformation>(pcDevice));
+
+		// Assert
+		Assert.False(isBluetoothDevice);
 	}
 
 	async Task<WinMediaManagerFixture> OpenToneAsync(AudioInterruptionMode mode, bool shouldLoopPlayback = true)
