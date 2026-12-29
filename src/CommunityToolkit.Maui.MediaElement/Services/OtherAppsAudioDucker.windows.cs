@@ -122,7 +122,8 @@ static class OtherAppsAudioDucker
 
 	static async Task StartCommunicationsStreamAsync()
 	{
-		var playbackDevice = await DeviceInformation.CreateFromIdAsync(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default), [containerIdProperty]).AsTask().ConfigureAwait(false);
+		// The cast: under NativeAOT, CsWinRT can't pass Windows the list type that the compiler makes for a collection expression
+		var playbackDevice = await DeviceInformation.CreateFromIdAsync(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default), (string[])[containerIdProperty]).AsTask().ConfigureAwait(false);
 
 		// Windows 11 switches a Bluetooth headset to its mono hands-free profile for a communications stream, which the media is worse off with
 		// (https://learn.microsoft.com/windows-hardware/drivers/bluetooth/bluetooth-classic-audio#selection-of-a2dp-and-hfp-endpoints)
