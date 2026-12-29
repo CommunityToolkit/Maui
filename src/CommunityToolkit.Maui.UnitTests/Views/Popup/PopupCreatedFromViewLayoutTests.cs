@@ -125,6 +125,20 @@ public class PopupCreatedFromViewLayoutTests : BaseViewTest
 	}
 
 	[Fact]
+	public void HiddenViewWithAMargin_LeavesOnlyThePaddingOfThePopup()
+	{
+		// Arrange
+		var view = new ContentView { Margin = 40, IsVisible = false, Content = new Label() };
+		var popupPage = new PopupPage(view, PopupOptions.Empty);
+
+		// Act
+		var popupSize = LayOutPopup(popupPage);
+
+		// Assert
+		Assert.Equal(new Size(30, 30), popupSize);
+	}
+
+	[Fact]
 	public void ButtonWithoutPadding_GetsTheDefaultPaddingOfThePopup()
 	{
 		// Arrange

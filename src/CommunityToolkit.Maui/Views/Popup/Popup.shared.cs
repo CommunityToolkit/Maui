@@ -105,8 +105,8 @@ public partial class Popup : ContentView, IPaddingElement, IView, IPadding
 	Thickness IView.Margin => base.Margin;
 
 	// Popup.Margin already applies the margin of a View shown as a popup around the PopupBorder. .NET MAUI's layout applies it again inside the Popup,
-	// so the padding that the layout uses is smaller by that margin, which leaves the View unchanged
-	Thickness IPadding.Padding => IsCreatedFromView && Content is View view
+	// so the padding that the layout uses is smaller by that margin, which leaves the View unchanged. The layout skips a hidden View together with its margin
+	Thickness IPadding.Padding => IsCreatedFromView && Content is View { IsVisible: true } view
 		? new Thickness(Padding.Left - view.Margin.Left, Padding.Top - view.Margin.Top, Padding.Right - view.Margin.Right, Padding.Bottom - view.Margin.Bottom)
 		: Padding;
 
