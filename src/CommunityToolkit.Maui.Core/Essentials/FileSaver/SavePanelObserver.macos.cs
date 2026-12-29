@@ -14,7 +14,7 @@ sealed class SavePanelObserver : IDisposable
 	static readonly NSString didEndSheetNotification = new("NSWindowDidEndSheetNotification");
 	static readonly Selector attachedSheetSelector = new("attachedSheet");
 	static readonly Selector urlSelector = new("URL");
-	static readonly TimeSpan attachedSheetCheckInterval = TimeSpan.FromMilliseconds(50);
+	static readonly TimeSpan attachedSheetCheckInterval = TimeSpan.FromMilliseconds(10);
 	static readonly TimeSpan checkInterval = TimeSpan.FromMilliseconds(250);
 	// The write starts within milliseconds after the panel closed, and creates the file first, however large it is
 	static readonly TimeSpan timeForTheFileToAppear = TimeSpan.FromSeconds(3);
@@ -25,8 +25,6 @@ sealed class SavePanelObserver : IDisposable
 	NSObject? parentWindow;
 	NSObject? savePanel;
 	bool isDisposed;
-	internal static readonly List<string> TemporaryTrace = [];
-	static void Trace(string text) { lock (TemporaryTrace) { TemporaryTrace.Add($"{Environment.TickCount64 % 1000000} {text}"); } }
 
 	public SavePanelObserver()
 	{
@@ -67,12 +65,10 @@ sealed class SavePanelObserver : IDisposable
 			// UIKit dismisses the picker once the file is written, or the person canceled, and calls the delegate after that
 			if (answerTask.IsCompleted || picker.IsBeingDismissed || picker.PresentingViewController is null)
 			{
-				Trace($"return answered={answerTask.IsCompleted} dismissing={picker.IsBeingDismissed} presenting={picker.PresentingViewController is not null}");
 				return;
 			}
 
 			// A file that was already there and stays as it was is one that UIKit could not replace
-			Trace($"file={file}");
 			if (file is not null && file != fileWhenThePanelClosed)
 			{
 				lastTimeTheFileWasBeingWritten = Stopwatch.GetTimestamp();
@@ -86,7 +82,6 @@ sealed class SavePanelObserver : IDisposable
 
 	void OnWillBeginSheet(NSNotification notification)
 	{
-		Trace($"willBegin window={notification.Object?.Handle} {notification.Object?.Class.Name} hasPanel={savePanel is not null}");
 		if (savePanel is not null || notification.Object is not NSObject window)
 		{
 			return;
@@ -109,7 +104,6 @@ sealed class SavePanelObserver : IDisposable
 			return;
 		}
 
-		Trace($"found {sheet.Handle} {sheet.Class.Name} on {window.Handle}");
 		if (sheet.IsKindOfClass(new Class("NSSavePanel")))
 		{
 			parentWindow = window;
@@ -119,7 +113,6 @@ sealed class SavePanelObserver : IDisposable
 
 	void OnDidEndSheet(NSNotification notification)
 	{
-		Trace($"didEnd window={notification.Object?.Handle} parent={parentWindow?.Handle} url={savePanel?.PerformSelector(urlSelector)}");
 		if (savePanel is not null && notification.Object is NSObject window && window.Handle == parentWindow?.Handle)
 		{
 			closedPanelPathSource.TrySetResult((savePanel.PerformSelector(urlSelector) as NSUrl)?.Path);

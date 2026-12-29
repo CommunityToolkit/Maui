@@ -119,7 +119,7 @@ public partial class FileSaverTests
 		var result = await operation.WaitAsync(operationTimeout);
 
 		// Assert
-		Assert.True(FilesSavePanel.SlowWriteFailure is null, $"{FilesSavePanel.SlowWriteFailure} {result}");
+		Assert.Null(FilesSavePanel.SlowWriteFailure);
 		await AssertSavedAsync(result, destination);
 	}
 
@@ -157,7 +157,8 @@ public partial class FileSaverTests
 
 	async Task<Task<FileSaverResult>> StartSaveInPanelAsync(string fileName)
 	{
-		var (operation, _, _) = await StartSaveAsync(fileName, new MemoryStream(sample), token: CanceledWhenTheTestEnds());
+		var (operation, picker, _) = await StartSaveAsync(fileName, new MemoryStream(sample), token: CanceledWhenTheTestEnds());
+		await FilesApplePicker.WaitUntilShownAsync(picker);
 		await FilesSavePanel.WaitUntilShownAsync();
 		return operation;
 	}
