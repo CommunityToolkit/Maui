@@ -32,6 +32,20 @@ public partial class MauiDrawingViewTests
 	});
 
 	[Fact]
+	public Task DownOnADisabledViewLetsTheParentInterceptTouches() => WithView(view =>
+	{
+		// Arrange
+		var parent = (DrawingViewTestPlatform.RecordingFrameLayout)view.Parent!;
+		view.IsDrawingEnabled = false;
+
+		// Act
+		DrawingViewTestPlatform.TouchDown(view, 20, 20);
+
+		// Assert
+		AotSafeAssert.SequenceEqual(new[] { false }, parent.DisallowInterceptRequests);
+	});
+
+	[Fact]
 	public async Task TouchEventsWithoutAParentAreHandledAndDoNotThrow()
 	{
 		SetupBuilder();
