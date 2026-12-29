@@ -4,6 +4,7 @@ using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.DeviceTests.Runners;
+using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Windows.Media;
@@ -206,6 +207,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	{
 		await RequireMediaPlayerAsync();
 		SkipFor(string.IsNullOrEmpty(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default)) ? "Windows has no default playback device" : null, "The audio of other apps cannot be lowered on this machine");
+		SkipFor(await OtherAppsAudioDucker.IsBluetoothDeviceAsync(await OtherAppsAudioDucker.GetDefaultPlaybackDeviceAsync()) ? "the default playback device is a Bluetooth device" : null, "The audio of other apps is not lowered on this machine");
 	}
 
 	protected static async Task RequireEventSubscriptionControlAsync()

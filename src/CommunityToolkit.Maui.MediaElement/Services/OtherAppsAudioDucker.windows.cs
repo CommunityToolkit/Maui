@@ -56,6 +56,12 @@ static class OtherAppsAudioDucker
 		return UpdateAsync(hasDefaultDeviceChanged: false);
 	}
 
+	internal static Task<DeviceInformation> GetDefaultPlaybackDeviceAsync()
+	{
+		// The cast: under NativeAOT, CsWinRT can't pass Windows the list type that the compiler makes for a collection expression
+		return DeviceInformation.CreateFromIdAsync(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default), (string[])[containerIdProperty]).AsTask();
+	}
+
 	/// <summary>
 	/// Whether the playback device is connected with Bluetooth.
 	/// </summary>
@@ -123,8 +129,7 @@ static class OtherAppsAudioDucker
 
 	static async Task StartCommunicationsStreamAsync()
 	{
-		// The cast: under NativeAOT, CsWinRT can't pass Windows the list type that the compiler makes for a collection expression
-		var playbackDevice = await DeviceInformation.CreateFromIdAsync(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default), (string[])[containerIdProperty]).AsTask().ConfigureAwait(false);
+		var playbackDevice = await GetDefaultPlaybackDeviceAsync().ConfigureAwait(false);
 
 		// Windows 11 switches a Bluetooth headset to its mono hands-free profile for a communications stream, which the media is worse off with
 		// (https://learn.microsoft.com/windows-hardware/drivers/bluetooth/bluetooth-classic-audio#selection-of-a2dp-and-hfp-endpoints)
