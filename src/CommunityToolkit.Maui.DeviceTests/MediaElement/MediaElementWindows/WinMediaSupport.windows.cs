@@ -36,8 +36,8 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue
-	/// (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
+	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events and the position updates of its session's events queue,
+	/// and the updates of other apps' audio that its state changes queue (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread, also for a volume or mute that the manager
 	/// wrote inline or applied when it connected, and for seeks and state changes, so they
 	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
