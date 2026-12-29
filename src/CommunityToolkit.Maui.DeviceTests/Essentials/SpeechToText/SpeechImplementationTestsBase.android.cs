@@ -783,6 +783,7 @@ public abstract partial class SpeechImplementationTestsBase
 	{
 		Skip.If(IsRecordAudioGranted, "The recognition service answers every session at once with ERROR_INSUFFICIENT_PERMISSIONS only while RECORD_AUDIO is denied.");
 		var options = await GetStartableOptionsAsync();
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		var answer = $"Completed:Failed:Failure in speech engine - {SpeechRecognizerError.InsufficientPermissions}";
 		var (speech, events) = restartFromTheCompletedEvent ? CreateRecordedSpeech() : await StartAnsweredSessionAsync(options);
 		var answersBeforeTheRestarts = events.Count;
