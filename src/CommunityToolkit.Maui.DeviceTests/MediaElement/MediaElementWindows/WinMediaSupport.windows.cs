@@ -73,9 +73,8 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
 	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
-	// and UpdateOtherAppsAudio themselves. If these names stop matching, MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart
-	// and, in MediaManagerPlaybackWindowsTests, SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching (PlatformUpdatePosition) and
-	// QueuedRateWriteThatRunsAfterThePlatformViewWasDisposedDoesNothing (UpdateOtherAppsAudio) fail.
+	// and UpdateOtherAppsAudio themselves. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// MediaManagerPlaybackWindowsTests.QueuedRateWriteThatRunsAfterThePlatformViewWasDisposedDoesNothing fail if these names stop matching.
 	static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
