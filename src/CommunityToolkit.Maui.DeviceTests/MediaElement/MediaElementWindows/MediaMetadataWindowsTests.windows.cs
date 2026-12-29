@@ -907,11 +907,12 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await WaitForArtworkOfAsync("Third Title");
 		await AssertThumbnailIsAsync(player, WinMediaAssets.ReadArtworkBytes());
 
-		// New media publishes its title before its artwork, without the thumbnail of the previous media
+		// New media publishes its title before its artwork, without the thumbnail of the previous media. Before that, Windows sets the type of the
+		// new media to Video for a moment, and reading MusicProperties then throws.
 		Task WaitForArtworkOfAsync(string mediaTitle) => WaitUntilOnUiAsync(() =>
 		{
 			var updater = player.SystemMediaTransportControls.DisplayUpdater;
-			return updater.MusicProperties.Title == mediaTitle && updater.Thumbnail is not null;
+			return updater.Type is MediaPlaybackType.Music && updater.MusicProperties.Title == mediaTitle && updater.Thumbnail is not null;
 		}, $"The system media controls never showed artwork for \"{mediaTitle}\".");
 	}
 
