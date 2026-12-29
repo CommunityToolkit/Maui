@@ -167,7 +167,6 @@ public class MediaManagerAudioInterruptionWindowsTests : WinMediaTestBase
 	public async Task PlaybackDeviceOfThePcItselfIsNotABluetoothDevice()
 	{
 		// Arrange
-		await RequireAudioOutputAsync();
 		var playbackDevices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector(), ["System.Devices.ContainerId"]);
 		var pcContainerId = new Guid("00000000-0000-0000-ffff-ffffffffffff");
 		var pcDevice = playbackDevices.FirstOrDefault(device => device.Properties["System.Devices.ContainerId"] is Guid containerId && containerId == pcContainerId);
