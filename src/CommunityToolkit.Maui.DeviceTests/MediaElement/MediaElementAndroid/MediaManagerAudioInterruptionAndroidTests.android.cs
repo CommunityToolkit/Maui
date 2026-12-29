@@ -25,20 +25,27 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Fact]
 	public async Task DefaultModeKeepsExoPlayersDefaultAudioAttributes()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync();
 
 		await WithHandlerAsync(mediaElement, handler =>
 		{
+			// Act
 			var player = GetPlayer(mediaElement);
+			// Assert
 			Assert.Equal(AudioInterruptionMode.Default, mediaElement.AudioInterruptionMode);
 			Assert.Equal(Media3AudioAttributes.Default, player.AudioAttributes);
 
+			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
+			// Assert
 			Assert.Equal(C.AudioContentTypeMovie, player.AudioAttributes!.ContentType);
 			Assert.Equal(C.UsageMedia, player.AudioAttributes.Usage);
 
+			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.Default;
+			// Assert
 			Assert.Equal(Media3AudioAttributes.Default, player.AudioAttributes);
 		});
 	}
@@ -47,6 +54,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Fact]
 	public async Task InterruptWhenAudibleSetsTheAudioAttributesOnlyWhenAudibilityChanges()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible);
 
@@ -56,10 +64,14 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			Assert.Equal(C.AudioContentTypeMovie, player.AudioAttributes!.ContentType);
 			player.SetAudioAttributes(Media3AudioAttributes.Default, false);
 
+			// Act
 			mediaElement.Volume = 0.5;
+			// Assert
 			Assert.Equal(Media3AudioAttributes.Default, player.AudioAttributes);
 
+			// Act
 			mediaElement.Volume = 0;
+			// Assert
 			Assert.Equal(C.AudioContentTypeMovie, player.AudioAttributes!.ContentType);
 		});
 	}
@@ -72,14 +84,17 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
 	public async Task PlaybackTakesAudioFocus(AudioInterruptionMode mode)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = mode);
 
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitForStateAsync(mediaElement, MediaElementState.Playing);
 
+			// Assert
 			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost: {otherPlayer.Describe()}.");
 			AotSafeAssert.DoesNotContain(AudioFocus.LossTransientCanDuck, otherPlayer.Changes);
 		});
@@ -94,6 +109,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[InlineData(true, AudioInterruptionMode.NonInterrupting)]
 	public async Task PlaybackLeavesAudioFocusAloneUntilDoNotMixIsSet(bool isModeSet, AudioInterruptionMode mode)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element =>
@@ -107,11 +123,15 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			// Assert
 			AotSafeAssert.Empty(otherPlayer.Changes);
 
+			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
 
+			// Assert
 			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost after DoNotMix: {otherPlayer.Describe()}.");
 		});
 	}
@@ -122,6 +142,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[InlineData(false)]
 	public async Task InterruptWhenAudibleTakesAudioFocusOnlyOnceAudible(bool startsMuted)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element =>
@@ -139,9 +160,12 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
+			// Act
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			// Assert
 			AotSafeAssert.Empty(otherPlayer.Changes);
 
+			// Act
 			if (startsMuted)
 			{
 				mediaElement.ShouldMute = false;
@@ -151,6 +175,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 				mediaElement.Volume = 1;
 			}
 
+			// Assert
 			await WaitUntilAsync(() => otherPlayer.Changes.Contains(AudioFocus.Loss), () => $"The test's focus was not lost once audible: {otherPlayer.Describe()}.");
 		});
 	}
@@ -162,6 +187,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[InlineData(false)]
 	public async Task InterruptWhenAudibleGivesUpAudioFocusOnceSilent(bool silenceByMuting)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible);
 
@@ -169,6 +195,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		{
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
 
+			// Act
 			if (silenceByMuting)
 			{
 				mediaElement.ShouldMute = true;
@@ -180,6 +207,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 
 			using var otherPlayer = new AudioFocusHolder();
 			var player = GetPlayer(mediaElement);
+			// Assert
 			var positionWhenFocusWasTaken = player.CurrentPosition;
 
 			await WaitUntilAsync(() => player.CurrentPosition > positionWhenFocusWasTaken + playedLongEnoughMs, () => $"The silenced media stopped playing ({DescribePlayback(mediaElement)}).");
@@ -191,6 +219,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Fact]
 	public async Task AudioFocusTakenByAnotherAppPausesPlayback()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.DoNotMix);
 
@@ -199,8 +228,10 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
 			var player = GetPlayer(mediaElement);
 
+			// Act
 			using var otherPlayer = new AudioFocusHolder();
 
+			// Assert
 			await WaitUntilAsync(() => !player.PlayWhenReady, () => $"The player kept playing after losing audio focus ({DescribePlayback(mediaElement)}).");
 			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
 		});
@@ -210,6 +241,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Fact]
 	public async Task ShortAudioFocusLossStopsPlaybackUntilTheFocusComesBack()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.DoNotMix);
 
@@ -218,13 +250,16 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
 			var player = GetPlayer(mediaElement);
 
+			// Act
 			using (new AudioFocusHolder(AudioFocus.GainTransient))
 			{
+				// Assert
 				await WaitUntilAsync(() => player.PlaybackSuppressionReason == PlayerConsts.PlaybackSuppressionReasonTransientAudioFocusLoss && !player.IsPlaying,
 					() => $"The player kept playing while another app held the audio focus: {DescribePlayer(player)}.");
 				Assert.True(player.PlayWhenReady);
 			}
 
+			// Assert
 			await WaitUntilAsync(() => player.PlaybackSuppressionReason == PlayerConsts.PlaybackSuppressionReasonNone && player.IsPlaying,
 				() => $"The player did not play again once the audio focus came back: {DescribePlayer(player)}.");
 		});
@@ -236,6 +271,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[InlineData(AudioInterruptionMode.Default, false)]
 	public async Task UnpluggingHeadphonesPausesPlaybackOnlyWhenTheModeTakesAudioFocus(AudioInterruptionMode mode, bool shouldPause)
 	{
+		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = mode);
 
@@ -244,8 +280,10 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
 			var player = GetPlayer(mediaElement);
 
+			// Act
 			SendAudioBecomingNoisy(player);
 
+			// Assert
 			if (shouldPause)
 			{
 				await WaitForStateAsync(mediaElement, MediaElementState.Paused);
@@ -288,6 +326,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Fact]
 	public async Task PlayLeavesAudioFocusAloneForInterruptWhenAudibleWhileMuted()
 	{
+		// Arrange
 		SetupProbeBuilder();
 		using var otherPlayer = new AudioFocusHolder();
 		var mediaElement = await CreateMediaElementAsync(element =>
@@ -303,9 +342,11 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
 			AotSafeAssert.Empty(otherPlayer.Changes);
 
+			// Act
 			mediaElement.Play();
 
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			// Assert
 			AotSafeAssert.Empty(otherPlayer.Changes);
 		});
 	}
