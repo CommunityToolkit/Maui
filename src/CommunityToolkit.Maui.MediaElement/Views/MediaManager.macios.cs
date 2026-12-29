@@ -633,7 +633,7 @@ public partial class MediaManager : IDisposable
 
 	void UpdateAudioSessionForAudibility()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != wasAudibleWhenApplied)
 		{
 			ApplyAudioInterruptionMode();
 		}
@@ -641,7 +641,7 @@ public partial class MediaManager : IDisposable
 
 	void ApplyAudioInterruptionMode()
 	{
-		appliedAudibility = IsAudible;
+		wasAudibleWhenApplied = IsAudible;
 
 		AVAudioSessionCategoryOptions? options;
 		(var category, options) = MediaElement.AudioInterruptionMode switch

@@ -185,7 +185,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public async Task InterruptWhenAudibleGivesUpAudioFocusOnceSilent(bool silenceByMuting)
+	public async Task InterruptWhenAudibleGivesUpAudioFocusOnceSilent(bool isSilencedByMuting)
 	{
 		// Arrange
 		SetupProbeBuilder();
@@ -196,7 +196,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			await WaitUntilPlayedLongEnoughAsync(mediaElement);
 
 			// Act
-			if (silenceByMuting)
+			if (isSilencedByMuting)
 			{
 				mediaElement.ShouldMute = true;
 			}
