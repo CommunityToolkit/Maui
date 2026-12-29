@@ -27,9 +27,10 @@ public enum AudioInterruptionMode
 	MixWithOthers = 2,
 
 	/// <summary>
-	/// Other applications reduce their audio volume, for short clips. On iOS and Mac Catalyst they stay ducked from when the view is created until
-	/// it is disposed, even while paused. On Windows they are ducked while the media plays, by as much as the user chose in the Communications
-	/// tab of the Windows sound settings, but not on a Bluetooth device, which would lose its stereo sound. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
+	/// Other applications reduce their audio volume, for short clips. On iOS and Mac Catalyst they stay ducked from when the mode is applied
+	/// until every <see cref="IMediaElement"/> of the app is disposed, even while paused. On Windows they are ducked while the media plays, by as
+	/// much as the user chose in the Communications tab of the Windows sound settings, but not on a Bluetooth device, which would lose its stereo
+	/// sound. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
 	/// </summary>
 	DuckOthers = 3,
 
