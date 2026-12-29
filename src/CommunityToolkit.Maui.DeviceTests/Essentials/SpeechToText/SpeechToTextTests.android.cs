@@ -124,12 +124,12 @@ public sealed partial class SpeechToTextTests
 			Assert.Null(startException);
 			var created = (Recognizer: GetRecognizer(speech), Listener: GetListener(speech));
 			await speech.StopListenAsync();
+			Assert.Same(created.Recognizer, GetRecognizer(speech));
 			return (created.Recognizer, created.Listener, events.Entries);
 		});
 
 		Assert.NotNull(recognizer);
 		Assert.NotNull(listener);
-		Assert.Same(recognizer, GetRecognizer(speech));
 		Assert.NotEqual(IntPtr.Zero, recognizer.Handle);
 		Assert.NotEqual(IntPtr.Zero, listener.Handle);
 		Assert.Empty(entries);

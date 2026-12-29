@@ -52,19 +52,36 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 	}
 
 	[Fact]
-	public async Task RecognizeAsyncKeepsALimitedNumberOfRecognizersOfFailedStreams()
+	public async Task KeepReleasesTheEarlierRecognizersWhenTheLimitIsReached()
 	{
+		// Arrange
 		SetupBuilder();
-		await SkipUnlessOfflineStreamsFailForAnUnsupportedCultureAsync();
+		Skip.IfNot(SpeechRecognizer.IsRecognitionAvailable(Android.App.Application.Context), "Needs a speech recognition service on the device.");
 		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
-		await using var speech = new OfflineSpeechToTextImplementation();
 
-		for (var stream = 0; stream <= EndedSpeechRecognizers.MaxRecognizersPerService; stream++)
+		// Act
+		var (countAtTheLimit, keptAfterTheLimit, lastRecognizer) = await InvokeOnMainThreadAsync(() =>
 		{
-			await RecognizeWithAnUnsupportedCultureAsync(speech);
-		}
+			for (var recognizerCount = 0; recognizerCount < EndedSpeechRecognizers.MaxRecognizersPerService; recognizerCount++)
+			{
+				KeepNewRecognizer();
+			}
 
-		SpeechKeptRecognizerSupport.AssertObservedValue("entries after more failed streams than the limit", await CountEntriesAsync(speech), EndedSpeechRecognizers.MaxRecognizersPerService, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+			var countAtLimit = EndedSpeechRecognizers.GetRecognizers(isOnDevice: false).Length;
+			var last = KeepNewRecognizer();
+			return (countAtLimit, EndedSpeechRecognizers.GetRecognizers(isOnDevice: false), last);
+		});
+
+		// Assert
+		Assert.Equal(EndedSpeechRecognizers.MaxRecognizersPerService, countAtTheLimit);
+		Assert.Same(lastRecognizer, Assert.Single(keptAfterTheLimit));
+
+		static SpeechRecognizer KeepNewRecognizer()
+		{
+			var recognizer = SpeechRecognizer.CreateSpeechRecognizer(Android.App.Application.Context) ?? throw new InvalidOperationException("The recognizer could not be created.");
+			EndedSpeechRecognizers.Keep(recognizer, isOnDevice: false);
+			return recognizer;
+		}
 	}
 
 	[Fact]
@@ -289,7 +306,8 @@ public sealed partial class SpeechToTextFromStreamPermissionTests
 		});
 
 		// Assert
-		SpeechKeptRecognizerSupport.AssertObservedValue("entries before the idle release", countBeforeRelease, 2, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		// A stream that made progress before it failed has already released the listening session's recognizer
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries are kept before the idle release", countBeforeRelease is 1 or 2, true, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the idle release", countAfterRelease, 0);
 		GC.KeepAlive(events);
 	}

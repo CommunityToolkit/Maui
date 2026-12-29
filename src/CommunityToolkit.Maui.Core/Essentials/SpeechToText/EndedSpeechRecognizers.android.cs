@@ -12,8 +12,9 @@ namespace CommunityToolkit.Maui.Media;
 /// </summary>
 static class EndedSpeechRecognizers
 {
-	// Every session that is in progress releases the recognizers, so only an app that starts one failing session after another reaches this limit
-	internal const int MaxRecognizersPerService = 10;
+	// Every session that is in progress releases the recognizers, so only an app that starts one failing session after another reaches this limit.
+	// It is high and releases all of them at once, because each release can disconnect the session that starts next.
+	internal const int MaxRecognizersPerService = 50;
 
 	// Android's own idle disconnect for a bound service (ServiceConnector's DEFAULT_DISCONNECT_TIMEOUT_MS)
 	internal static readonly TimeSpan IdleReleaseDelay = TimeSpan.FromSeconds(15);
@@ -42,15 +43,14 @@ static class EndedSpeechRecognizers
 	{
 		if (recognizers.Count(kept => kept.IsOnDevice == isOnDevice) >= MaxRecognizersPerService)
 		{
-			Destroy(recognizer);
-			return;
+			ReleaseRecognizers(isOnDevice);
 		}
 
 		recognizers.Add((recognizer, isOnDevice));
 		ScheduleIdleRelease();
 	}
 
-	/// <summary>Destroys the kept recognizers of a recognition service. Call it only while a session is in progress at that service.</summary>
+	/// <summary>Destroys the kept recognizers of a recognition service, which is safe while a session is in progress at that service.</summary>
 	public static void ReleaseRecognizers(bool isOnDevice)
 	{
 		foreach (var (recognizer, _) in recognizers.Where(kept => kept.IsOnDevice == isOnDevice))
