@@ -19,8 +19,11 @@ public sealed class FilesSavePanel : IDisposable
 	static NSUrl? chosenUrl;
 	static IntPtr originalCopyItem;
 	static TimeSpan copyDuration;
+	static Exception? slowWriteFailure;
 
 	readonly Stack<Action> restoreActions = new();
+
+	public static Exception? SlowWriteFailure => slowWriteFailure;
 
 	public static Task WaitUntilShownAsync() =>
 		AssertionExtensions.AssertEventuallyAsync(() => MainThread.InvokeOnMainThreadAsync(() => FindWindowWithSavePanel() is not null), timeout: 15000, message: "The save panel was not shown.");
@@ -38,6 +41,7 @@ public sealed class FilesSavePanel : IDisposable
 	public void SlowDownTheWrite(TimeSpan duration)
 	{
 		copyDuration = duration;
+		slowWriteFailure = null;
 		originalCopyItem = ReplaceMethod("NSFileManager", "copyItemAtURL:toURL:error:", copyItemSlowly);
 	}
 
@@ -80,8 +84,8 @@ public sealed class FilesSavePanel : IDisposable
 	static byte CopyItemSlowly(IntPtr self, IntPtr selector, IntPtr source, IntPtr destination, IntPtr error)
 	{
 		const int steps = 10;
-		var path = Runtime.GetNSObject<NSUrl>(destination)?.Path;
-		if (path is not null)
+		var path = Runtime.GetNSObject<NSUrl>(destination)?.Path ?? string.Empty;
+		try
 		{
 			for (var step = 0; step < steps; step++)
 			{
@@ -90,6 +94,11 @@ public sealed class FilesSavePanel : IDisposable
 			}
 
 			File.Delete(path);
+		}
+		catch (Exception e)
+		{
+			// An exception that leaves this method would end the app: native code called it
+			slowWriteFailure = e;
 		}
 
 		return Marshal.GetDelegateForFunctionPointer<CopyItemImplementation>(originalCopyItem)(self, selector, source, destination, error);

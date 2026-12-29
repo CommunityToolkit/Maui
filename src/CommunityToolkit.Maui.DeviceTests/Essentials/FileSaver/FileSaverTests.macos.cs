@@ -112,6 +112,7 @@ public partial class FileSaverTests
 		var result = await operation.WaitAsync(operationTimeout);
 
 		// Assert
+		Assert.True(FilesSavePanel.SlowWriteFailure is null, $"{FilesSavePanel.SlowWriteFailure} {result}");
 		await AssertSavedAsync(result, destination);
 	}
 
