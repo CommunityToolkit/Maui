@@ -5,7 +5,8 @@ namespace CommunityToolkit.Maui.Core;
 /// </summary>
 /// <remarks>
 /// On iOS and Mac Catalyst, this controls the category and options of the <c>AVAudioSession</c>. The app has only one, so the last
-/// <see cref="IMediaElement"/> to apply its mode wins when several coexist.
+/// <see cref="IMediaElement"/> to apply its mode wins when several coexist. While it lets other apps' audio play, iOS may not show the media's
+/// controls on the lock screen and in Control Center.
 /// On Android, this controls ExoPlayer's audio focus handling. A mode that requests the audio focus also pauses the media when another app or
 /// another <see cref="IMediaElement"/> takes the focus, or the user unplugs their headphones.
 /// Windows and Mac Catalyst have no exclusive audio: other apps' audio keeps playing in every mode.
