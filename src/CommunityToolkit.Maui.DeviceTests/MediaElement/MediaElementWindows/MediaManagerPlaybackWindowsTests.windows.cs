@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.DeviceTests.Runners;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Windows.Media.Playback;
@@ -831,24 +832,26 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 			manager.Play();
 
-			// The rest of the handler (MediaOpened on the view, the metadata) runs to its end right here; only the update of the opened media is queued.
+			// The handler raises MediaOpened on the view right here; the update of the opened media and that of its metadata are queued.
 			using (var capture = new WinMediaAsyncVoidCapture())
 			{
 				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
 				Assert.Empty(capture.Exceptions);
 			}
 
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+			var queuedUpdates = dispatcher.TakeQueued().Where(IsNotPositionUpdate).ToArray();
+			Assert.Equal(2, queuedUpdates.Length);
 
 			manager.Dispose();
 			platformView.Dispose();
 
 			// Act
-			var exception = Record.Exception(queuedUpdate);
+			var exceptions = queuedUpdates.Select(static runQueuedUpdate => Record.Exception(runQueuedUpdate)).ToArray();
 
 			// Assert
-			Assert.Null(exception);
+			Assert.All(exceptions, Assert.Null);
 			Assert.Equal(TimeSpan.Zero, view.Duration);
+			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
 		});
 	}
 
@@ -1355,6 +1358,109 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await AssertStaysAtTheStartAsync(fixture);
 	}
 
+	// The Play() of the loading source is repeated once the media has opened, which must not undo what a MediaOpened handler asks for
+	[Fact]
+	public async Task PauseInAMediaOpenedHandlerHasTheLastWord()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync();
+		await OpenAndPlayAsync(fixture, clip);
+		var pausedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaOpened += (_, _) => fixture.View.Dispatcher.Dispatch(() =>
+		{
+			fixture.Manager.Pause();
+			pausedSource.TrySetResult();
+		});
+
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			fixture.View.Source = MediaSource.FromFile(clip);
+			var sourceUpdateTask = fixture.Manager.UpdateSource();
+			fixture.Manager.Play();
+			await sourceUpdateTask;
+		});
+		await pausedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		// Assert
+		await WaitUntilTheOwnPlayerRestsInPausedAsync(fixture);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "CurrentState never became Paused.");
+	}
+
+	// The player raises its events on worker threads. Two threads that each set a property of the MediaElement for the first time corrupt the
+	// Dictionary in which MAUI keeps its values, and a later read of any property then ends the app ("Operations that change non-concurrent
+	// collections must have exclusive access"). That race is rare, so these tests check what prevents it: the thread that changes the properties.
+	[Fact]
+	public async Task OpeningMediaChangesTheStateOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var fixture = await CreateManagerAsync();
+		var changesOffTheUiThread = RecordPropertyChangesOffTheUiThread(fixture.View);
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
+
+		// Assert
+		Assert.Empty(changesOffTheUiThread);
+	}
+
+	[Fact]
+	public async Task OpeningAVideoChangesTheVideoSizeOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireVideoRenderingAsync();
+		var fixture = await CreateManagerAsync();
+		var changesOffTheUiThread = RecordPropertyChangesOffTheUiThread(fixture.View);
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.MediaHeight == WinMediaAssets.VideoHeight, "MediaHeight did not follow the natural video size.");
+
+		// Assert
+		Assert.DoesNotContain(nameof(MediaElement.MediaWidth), changesOffTheUiThread);
+		Assert.DoesNotContain(nameof(MediaElement.MediaHeight), changesOffTheUiThread);
+	}
+
+	[Fact]
+	public async Task TheEndOfTheMediaChangesTheStateOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await OpenVideoAsync(loop: false);
+		await PlayAsync(fixture);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, "CurrentState never became Playing.");
+		var changesOffTheUiThread = RecordPropertyChangesOffTheUiThread(fixture.View);
+
+		// Act
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Stopped, "Stopped was never reported at the end of the media.");
+
+		// Assert
+		Assert.Empty(changesOffTheUiThread);
+	}
+
+	[Fact]
+	public async Task MediaThatCannotBeOpenedChangesTheStateOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateManagerAsync();
+		var changesOffTheUiThread = RecordPropertyChangesOffTheUiThread(fixture.View);
+
+		// Act
+		await SetSourceAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.CorruptPath), fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Failed, "Failed was never reported for a file that is not media.");
+
+		// Assert
+		Assert.Empty(changesOffTheUiThread);
+	}
+
 	// Without ShouldAutoPlay the update pauses the player, which must not report Paused for a MediaElement that never had a source
 	[Fact]
 	public async Task ManagerWithoutASourceReportsNoState()
@@ -1590,6 +1696,20 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 	// The player's state changes queue position updates of their own, at any time
 	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
+
+	static ConcurrentQueue<string?> RecordPropertyChangesOffTheUiThread(MediaElement view)
+	{
+		var changes = new ConcurrentQueue<string?>();
+		view.PropertyChanged += (_, e) =>
+		{
+			if (TestDispatcher.Current.IsDispatchRequired)
+			{
+				changes.Enqueue(e.PropertyName);
+			}
+		};
+
+		return changes;
+	}
 
 	static async Task PlayAsync(WinMediaManagerFixture fixture)
 	{

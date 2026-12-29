@@ -10,13 +10,14 @@ namespace CommunityToolkit.Maui.Core.Views;
 
 partial class MediaManager
 {
-	// The source update whose media has opened: a change of the artwork before then needs no update, the opening media reads its artwork itself
+	// The source update whose media has opened: a change of the artwork before then needs no update, the opening media reads its artwork itself.
+	// UI thread only.
 	int openedSourceUpdateVersion = -1;
 
 	private protected virtual async partial ValueTask PlatformUpdateMetadataArtwork()
 	{
 		var version = Volatile.Read(ref sourceUpdateVersion);
-		if (Player is null || Volatile.Read(ref openedSourceUpdateVersion) != version)
+		if (Player is null || openedSourceUpdateVersion != version)
 		{
 			return;
 		}
@@ -64,7 +65,7 @@ partial class MediaManager
 		return poster;
 	}
 
-	// The token alone is not enough: MediaOpened can start its update on the player's thread just after a newer source cancelled the previous one
+	// The token alone is not enough: a subclass can run PlatformUpdateSource itself, which replaces the media without cancelling the update
 	bool IsCurrentMetadataUpdate(int version, CancellationToken token) => IsCurrentSourceUpdate(version) && !token.IsCancellationRequested;
 
 	// Runs inside the async void MediaOpened handler, where an exception would end the app: every failure is logged and means "no artwork".
@@ -144,18 +145,6 @@ partial class MediaManager
 
 	async Task SetPoster(MetadataArtwork? artwork, int version, CancellationToken token)
 	{
-		if (Dispatcher.IsDispatchRequired)
-		{
-			await Dispatcher.DispatchAsync(() => SetPosterOnUiThread(artwork, version, token));
-		}
-		else
-		{
-			await SetPosterOnUiThread(artwork, version, token);
-		}
-	}
-
-	async Task SetPosterOnUiThread(MetadataArtwork? artwork, int version, CancellationToken token)
-	{
 		try
 		{
 			// Without artwork the poster is empty, as PlatformUpdateSource leaves it for new media
@@ -185,7 +174,6 @@ partial class MediaManager
 		}
 	}
 
-	// The thumbnail goes to the system media controls from any thread; the poster is a XAML object, so it is created by the caller of CreatePoster
-	// on the UI thread.
+	// The poster is a XAML object, so it is created by the caller of CreatePoster on the UI thread
 	sealed record MetadataArtwork(RandomAccessStreamReference? Thumbnail, Func<CancellationToken, Task<BitmapImage>> CreatePoster);
 }
