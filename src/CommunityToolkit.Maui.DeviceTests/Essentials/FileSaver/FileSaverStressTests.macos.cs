@@ -12,15 +12,28 @@ public partial class FileSaverTests
 			var name = UniqueName("stress", ".txt");
 			TrackTemporaryFolders(name);
 			var operation = await StartSaveInPanelAsync(name);
+			var picker = await FilesApplePicker.WaitForPickerAsync();
+			if (i % 2 is 1)
+			{
+				await FilesApplePicker.WaitUntilShownAsync(picker);
+			}
+
+			var state = await InvokeOnMainThreadAsync(() => $"beingPresented={picker.IsBeingPresented}");
 			await savePanel.SaveToAsync("/" + name);
 			var finished = await Task.WhenAny(operation, Task.Delay(8000)) == operation;
 			outcomes.Add(finished ? (await operation).Exception?.GetType().Name ?? "saved" : "HUNG");
+			var after = await InvokeOnMainThreadAsync(() => $"presenting={picker.PresentingViewController is not null} dismissing={picker.IsBeingDismissed}");
+			lock (CommunityToolkit.Maui.Storage.SavePanelObserver.TemporaryTrace)
+			{
+				outcomes[^1] += finished ? $" {state}" : $" {state} {after}\n   " + string.Join("\n   ", CommunityToolkit.Maui.Storage.SavePanelObserver.TemporaryTrace);
+				CommunityToolkit.Maui.Storage.SavePanelObserver.TemporaryTrace.Clear();
+			}
 			if (!finished)
 			{
 				await InvokeOnMainThreadAsync(FilesApplePicker.DismissAnyPickerAsync);
 			}
 		}
 
-		Assert.True(outcomes.All(outcome => outcome == "FileSaveException"), string.Join(",", outcomes));
+		Assert.True(outcomes.All(outcome => outcome.StartsWith("FileSaveException", StringComparison.Ordinal)), string.Join("\n", outcomes));
 	}
 }
