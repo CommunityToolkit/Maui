@@ -18,9 +18,9 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 	bool isPlacedBelowAnchorView;
 
 	/// <summary>
-	/// Parent UIView
+	/// Parent UIView: the key window, or the window of the anchor once the <see cref="Alert"/> is shown
 	/// </summary>
-	public UIView ParentView { get; } = Microsoft.Maui.Platform.UIApplicationExtensions.GetKeyWindow(UIApplication.SharedApplication) ?? throw new InvalidOperationException("KeyWindow is not found");
+	public UIView ParentView { get; private set; } = Microsoft.Maui.Platform.UIApplicationExtensions.GetKeyWindow(UIApplication.SharedApplication) ?? throw new InvalidOperationException("KeyWindow is not found");
 
 	/// <summary>
 	/// PopupView Children
@@ -73,6 +73,20 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 	{
 		Initialize();
 		SetParentConstraints();
+	}
+
+	/// <summary>
+	/// Shows the view in another window than the key window. Call it before <see cref="Setup"/>, which adds the constraints to <see cref="ParentView"/>.
+	/// </summary>
+	internal void MoveToWindow(UIWindow window)
+	{
+		if (window == ParentView)
+		{
+			return;
+		}
+
+		ParentView = window;
+		window.AddSubview(this);
 	}
 
 	/// <inheritdoc />
