@@ -4,6 +4,7 @@ using Android.Util;
 using Android.Views;
 using Android.Widget;
 using AndroidX.CoordinatorLayout.Widget;
+using AndroidX.Core.View;
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
 using Google.Android.Material.Shape;
@@ -15,6 +16,7 @@ using Color = Microsoft.Maui.Graphics.Color;
 using Font = Microsoft.Maui.Font;
 using MaterialSnackbar = Google.Android.Material.Snackbar.Snackbar;
 using View = Android.Views.View;
+using Window = Microsoft.Maui.Controls.Window;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -129,6 +131,38 @@ public partial class SnackbarTests
 			Assert.Equal(18 * AlertsAndroid.Density, action.TextSize, 0.5);
 			Assert.True(action.Typeface!.IsItalic);
 			Assert.False(action.Typeface.IsBold);
+		});
+	}
+
+	// https://github.com/CommunityToolkit/Maui/issues/2286: a translucent text view blends the text color with the background color.
+	[Fact]
+	public async Task MessageAndActionTextAreOpaque()
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var options = new SnackbarOptions
+			{
+				BackgroundColor = Color.FromArgb("#D5092E"),
+				TextColor = Colors.White,
+				ActionButtonTextColor = Colors.White
+			};
+
+			// Act
+			await Snackbar.Make("White text", () => { }, "Act", longDuration, options).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+			// Assert
+			var layout = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			var message = AlertsAndroid.GetMessageView(layout);
+			var action = AlertsAndroid.GetActionView(layout);
+			Assert.Equal(Colors.White.ToPlatform().ToArgb(), message.CurrentTextColor);
+			Assert.Equal(1f, message.Alpha);
+			Assert.Equal(Colors.White.ToPlatform().ToArgb(), action.CurrentTextColor);
+			Assert.Equal(1f, action.Alpha);
 		});
 	}
 
@@ -407,16 +441,17 @@ public partial class SnackbarTests
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/2994
 	[Fact]
-	public async Task SnackbarAboveAModalPageAddsTheNavigationBarHeightToTheBottomMargin()
+	public async Task SnackbarOnAModalPageHasTheBottomMarginOfASnackbarOnAPage()
 	{
+		// Arrange
 		SetupBuilder();
 		await PreparePlatformAsync();
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			var navigationBarHeight = GetNavigationBarHeight();
-			Skip.IfNot(navigationBarHeight > 0, "The device reports a navigation bar height of 0, so the modal margin cannot be told apart.");
+			Skip.IfNot(GetNavigationBarHeight() > 0, "The device reports a navigation bar height of 0, so a margin that adds it cannot be told apart.");
 			var mainPage = (Page)Application.Current!.Windows[0].Page!;
 
 			await Snackbar.Make("Baseline", duration: longDuration).Show();
@@ -434,18 +469,95 @@ public partial class SnackbarTests
 			try
 			{
 				await mainPage.Navigation.PushModalAsync(modalPage, false);
-				Assert.Single(mainPage.Navigation.ModalStack);
 
+				// Act
 				await Snackbar.Make("Over the modal", duration: longDuration).Show();
 				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The modal snackbar was never shown.");
 
-				var modalMargin = GetBottomMargin(Assert.Single(AlertsAndroid.GetSnackbarLayouts()));
-				Assert.Equal(baselineMargin + navigationBarHeight, modalMargin);
+				// Assert
+				Assert.Single(mainPage.Navigation.ModalStack);
+				Assert.Equal(baselineMargin, GetBottomMargin(Assert.Single(AlertsAndroid.GetSnackbarLayouts())));
 			}
 			finally
 			{
 				host.RemoveAllViews();
 				AlertsAndroid.Content.RemoveView(host);
+				modalPage.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	// https://github.com/CommunityToolkit/Maui/issues/3009: before Android 11, a view that consumes the window insets hides them from the
+	// views after it in the same parent, and the root view of .NET MAUI consumes them.
+	[Fact]
+	public async Task SnackbarStaysAboveTheNavigationBarWhenTheContentConsumesTheWindowInsets()
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var window = AlertsAndroid.Activity.Window!;
+			var content = new FrameLayout(AlertsAndroid.Activity);
+			ViewCompat.SetOnApplyWindowInsetsListener(content, new ConsumingInsetsListener());
+			AlertsAndroid.Content.AddView(content, 0);
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
+			try
+			{
+				await AssertEventually(() => GetBottomOnScreen(AlertsAndroid.Content) == GetBottomOnScreen(window.DecorView), timeout: 10000, message: "The content was not laid out edge to edge.");
+				Skip.IfNot(GetSystemBarsBottomInset(window.DecorView) > 0, "The device has no navigation bar at the bottom of the window.");
+
+				// Act
+				await Snackbar.Make("Above the navigation bar", duration: longDuration).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+				// Assert
+				await AssertIsAboveTheSystemBarsAsync(Assert.Single(AlertsAndroid.GetSnackbarLayouts()), window.DecorView);
+			}
+			finally
+			{
+				(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
+				AlertsAndroid.Content.RemoveView(content);
+				WindowCompat.SetDecorFitsSystemWindows(window, true);
+			}
+		});
+	}
+
+	// .NET MAUI shows a modal page in the window of a dialog, which it lays out edge to edge from Android 11 on only.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SnackbarOnAModalPageInADialogStaysAboveTheNavigationBar(bool decorFitsSystemWindows)
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var mainPage = (Page)Application.Current!.Windows[0].Page!;
+			var modalPage = new ContentPage { Content = new Label { Text = "Modal in a dialog" } };
+			modalPage.ToHandler(MauiContext);
+			var modalView = (View)modalPage.Handler!.PlatformView!;
+			ViewCompat.SetOnApplyWindowInsetsListener(modalView, new ConsumingInsetsListener());
+			using var dialog = ShowFullScreenDialog(modalView, decorFitsSystemWindows);
+			var decorView = dialog.Window!.DecorView;
+			try
+			{
+				await AssertEventually(() => modalView.Height > 0, timeout: 10000, message: "The dialog was never laid out.");
+				await mainPage.Navigation.PushModalAsync(modalPage, false);
+
+				// Act
+				await Snackbar.Make("Over the dialog", duration: longDuration).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The modal snackbar was never shown.");
+
+				// Assert
+				await AssertIsAboveTheSystemBarsAsync(Assert.Single(AlertsAndroid.GetSnackbarLayouts(decorView)), decorView);
+			}
+			finally
+			{
+				await DismissTheSnackbarAndTheDialogAsync(dialog);
 				modalPage.Handler?.DisconnectHandler();
 			}
 		});
@@ -726,18 +838,24 @@ public partial class SnackbarTests
 		});
 	}
 
-	// A modal page that sits in a CoordinatorLayout (as in Shell) gets a snackbar whose layout parameters are CoordinatorLayout.LayoutParams,
-	// which the navigation bar compensation does not handle.
+	// https://github.com/CommunityToolkit/Maui/issues/2994. .NET MAUI puts a modal page in a CoordinatorLayout, where a snackbar can be swiped
+	// away, and Material lifts such a snackbar above the area of the system gestures, which is higher than a gesture navigation bar.
 	[Fact]
-	public async Task SnackbarAboveAModalPageInACoordinatorLayoutKeepsTheMarginsMaterialGaveIt()
+	public async Task SnackbarOnAModalPageInACoordinatorLayoutEndsWhereASnackbarOnAPageEnds()
 	{
+		// Arrange
 		SetupBuilder();
 		await PreparePlatformAsync();
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			Skip.IfNot(GetNavigationBarHeight() > 0, "The device reports a navigation bar height of 0, so a compensated margin cannot be told apart.");
 			var mainPage = (Page)Application.Current!.Windows[0].Page!;
+			await Snackbar.Make("Baseline", duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The baseline snackbar was never shown.");
+			var expectedBottom = GetBottomOnScreen(Assert.Single(AlertsAndroid.GetSnackbarLayouts()));
+			await Snackbar.Make("Done").Dismiss();
+			await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 0, timeout: 10000, message: "The baseline snackbar did not go away.");
+
 			var modalPage = new ContentPage { Content = new Label { Text = "Modal in a coordinator" } };
 			modalPage.ToHandler(MauiContext);
 			var modalView = (View)modalPage.Handler!.PlatformView!;
@@ -746,25 +864,105 @@ public partial class SnackbarTests
 			coordinator.AddView(modalView);
 			try
 			{
-				var nativeSnackbar = MaterialSnackbar.Make(modalView, "Native", MaterialSnackbar.LengthIndefinite)!;
-				nativeSnackbar.Show();
-				await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 1, timeout: 10000, message: "The native snackbar was never shown.");
-				var nativeMargin = Assert.IsType<CoordinatorLayout.LayoutParams>(Assert.Single(AlertsAndroid.GetSnackbarLayouts()).LayoutParameters).BottomMargin;
-				nativeSnackbar.Dismiss();
-				await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 0, timeout: 10000, message: "The native snackbar did not go away.");
-
 				await mainPage.Navigation.PushModalAsync(modalPage, false);
+
+				// Act
 				await Snackbar.Make("Over the modal", duration: longDuration).Show();
 				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The modal snackbar was never shown.");
 
-				var layoutParameters = Assert.IsType<CoordinatorLayout.LayoutParams>(Assert.Single(AlertsAndroid.GetSnackbarLayouts()).LayoutParameters);
-				Assert.Equal(nativeMargin, layoutParameters.BottomMargin);
+				// Assert
+				var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+				Assert.IsType<CoordinatorLayout.LayoutParams>(snackbarView.LayoutParameters);
+				Assert.True(AlertsAndroid.GetNativeSnackbar(GetPlatformSnackbar()).IsGestureInsetBottomIgnored);
+				Assert.Equal(expectedBottom, GetBottomOnScreen(snackbarView));
 			}
 			finally
 			{
 				coordinator.RemoveAllViews();
 				AlertsAndroid.Content.RemoveView(coordinator);
 				modalPage.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	// https://github.com/CommunityToolkit/Maui/issues/2638. A dialog stands in for the activity of another .NET MAUI window: its views have
+	// another root view than those of the current activity.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SnackbarIsShownInTheWindowOfItsAnchor(bool isAnchoredToThePage)
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var button = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+			var page = new ContentPage { Content = new Grid { Children = { button } } };
+			page.ToHandler(MauiContext);
+			var pageView = (View)page.Handler!.PlatformView!;
+			using var dialog = ShowFullScreenDialog(pageView, decorFitsSystemWindows: true);
+			try
+			{
+				await AssertEventually(() => pageView.Height > 0, timeout: 10000, message: "The dialog was never laid out.");
+
+				// Act
+				await Snackbar.Make("In the window of the anchor", duration: longDuration, anchor: isAnchoredToThePage ? page : button).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+				// Assert
+				Assert.Single(AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView));
+				Assert.Empty(AlertsAndroid.GetSnackbarLayouts());
+			}
+			finally
+			{
+				await DismissTheSnackbarAndTheDialogAsync(dialog);
+				page.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	[Fact]
+	public async Task ModalPageOfAnotherWindowDoesNotGetTheSnackbarOfAnAnchor()
+	{
+		// Arrange
+		SetupBuilder();
+		RememberApplicationToRestore();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var anchor = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+			var firstPage = new ContentPage();
+			var secondPage = new ContentPage { Content = new Grid { Children = { anchor } } };
+			var application = new MultiWindowApplication(firstPage, secondPage);
+			((IApplication)application).CreateWindow(null);
+			((IApplication)application).CreateWindow(null);
+			application.Handler = new StubApplicationHandler(MauiContext);
+			secondPage.ToHandler(MauiContext);
+			var secondPageView = (View)secondPage.Handler!.PlatformView!;
+			AlertsAndroid.Content.AddView(secondPageView);
+			var modalPage = new ContentPage { Content = new Label { Text = "Modal of the first window" } };
+			modalPage.ToHandler(MauiContext);
+			using var dialog = ShowFullScreenDialog((View)modalPage.Handler!.PlatformView!, decorFitsSystemWindows: true);
+			try
+			{
+				await firstPage.Navigation.PushModalAsync(modalPage, false);
+
+				// Act
+				await Snackbar.Make("In the second window", duration: longDuration, anchor: anchor).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+				// Assert
+				Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+				Assert.Empty(AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView));
+			}
+			finally
+			{
+				await DismissTheSnackbarAndTheDialogAsync(dialog);
+				AlertsAndroid.Content.RemoveView(secondPageView);
+				modalPage.Handler?.DisconnectHandler();
+				secondPage.Handler?.DisconnectHandler();
 			}
 		});
 	}
@@ -1057,11 +1255,53 @@ public partial class SnackbarTests
 
 	static int GetBottomOnScreen(View view) => GetTopOnScreen(view) + view.Height;
 
+	static int GetSystemBarsBottomInset(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars())?.Bottom ?? 0;
+
+	// The toolkit changes no margin of the snackbar, and Material gives it the same margin on every side before it adds the window insets.
+	static async Task AssertIsAboveTheSystemBarsAsync(View snackbarView, View decorView)
+	{
+		var materialMargin = Assert.IsType<FrameLayout.LayoutParams>(snackbarView.LayoutParameters).TopMargin;
+		var expectedGap = GetSystemBarsBottomInset(decorView) + materialMargin;
+
+		var isAboveTheSystemBars = await Wait(() => GetBottomOnScreen(decorView) - GetBottomOnScreen(snackbarView) == expectedGap, timeout: 5000);
+
+		Assert.True(isAboveTheSystemBars, $"The snackbar ends {GetBottomOnScreen(decorView) - GetBottomOnScreen(snackbarView)} px above the bottom of the window instead of {expectedGap} px (system bars {GetSystemBarsBottomInset(decorView)} px, margin {materialMargin} px).");
+	}
+
+	static Android.App.Dialog ShowFullScreenDialog(View view, bool decorFitsSystemWindows)
+	{
+		var dialog = new Android.App.Dialog(AlertsAndroid.Activity, Resource.Style.Maui_MainTheme_NoActionBar);
+		dialog.SetContentView(view);
+		dialog.Show();
+		dialog.Window!.SetLayout(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
+		WindowCompat.SetDecorFitsSystemWindows(dialog.Window, decorFitsSystemWindows);
+
+		return dialog;
+	}
+
+	// The clean-up of the base class only looks for snackbars in the window of the activity.
+	static async Task DismissTheSnackbarAndTheDialogAsync(Android.App.Dialog dialog)
+	{
+		(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
+		await Wait(() => AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView).Count == 0, timeout: 10000);
+		dialog.Dismiss();
+	}
+
 	static int GetNavigationBarHeight()
 	{
 		var resources = AlertsAndroid.Activity.Resources!;
 		var identifier = resources.GetIdentifier("navigation_bar_height", "dimen", "android");
 		return identifier > 0 ? resources.GetDimensionPixelSize(identifier) : 0;
+	}
+
+	sealed class MultiWindowApplication(params IReadOnlyList<Page> pages) : Application
+	{
+		protected override Window CreateWindow(IActivationState? activationState) => new(pages[Windows.Count]);
+	}
+
+	sealed class ConsumingInsetsListener : Java.Lang.Object, IOnApplyWindowInsetsListener
+	{
+		public WindowInsetsCompat? OnApplyWindowInsets(View? view, WindowInsetsCompat? insets) => WindowInsetsCompat.Consumed;
 	}
 
 	// A subclass can reach the protected Dispose(bool): a Snackbar has no finalizer, so the false overload is otherwise unreachable.

@@ -335,6 +335,48 @@ public class AlertViewTests : AlertsTestBase
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/2645: a view that fits on neither side of its anchor goes to the side that has more
+	// room and shrinks to it, instead of leaving the screen.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ViewTooTallForEitherSideOfItsAnchorFillsTheSideWithMoreRoom(bool isAnchorAtTheBottom)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var safeArea = AlertsApple.KeyWindow.SafeAreaLayoutGuide.LayoutFrame;
+			var anchor = new UIView { Frame = new CGRect(20, isAnchorAtTheBottom ? safeArea.Bottom - 30 : safeArea.Top, 120, 30) };
+			AlertsApple.KeyWindow.AddSubview(anchor);
+			var alertView = CreateAlertView(false, anchor);
+			alertView.AddChild(new UILabel { Lines = 0, Text = string.Join('\n', Enumerable.Repeat("Line", 200)) });
+			try
+			{
+				// Act
+				await AddToKeyWindowAndLayOutAsync(alertView);
+
+				// Assert
+				AlertsApple.AssertClose(isAnchorAtTheBottom ? safeArea.Top : anchor.Frame.Bottom + defaultSpacing, alertView.Frame.Top);
+				AlertsApple.AssertClose(isAnchorAtTheBottom ? anchor.Frame.Top : safeArea.Bottom, alertView.Frame.Bottom);
+
+				// Act: the shrunk view must not count as one that fits elsewhere on the next layout pass
+				alertView.SetNeedsLayout();
+				AlertsApple.KeyWindow.LayoutIfNeeded();
+
+				// Assert
+				AlertsApple.AssertClose(isAnchorAtTheBottom ? safeArea.Top : anchor.Frame.Bottom + defaultSpacing, alertView.Frame.Top);
+				AlertsApple.AssertClose(isAnchorAtTheBottom ? anchor.Frame.Top : safeArea.Bottom, alertView.Frame.Bottom);
+			}
+			finally
+			{
+				alertView.Dismiss();
+				anchor.RemoveFromSuperview();
+			}
+		});
+	}
+
 	// Constraints added on every layout pass would pile up and contradict each other, so they are only replaced when the placement changes.
 	[Fact]
 	public async Task LayoutPassThatKeepsThePlacementKeepsTheVerticalConstraints()
