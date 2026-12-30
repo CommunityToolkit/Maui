@@ -1,3 +1,4 @@
+using Android.Content.PM;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Util;
@@ -313,7 +314,8 @@ public partial class SnackbarTests
 		});
 	}
 
-	// The insets of the window can change without a layout pass of the snackbar.
+	// The insets of the window can change without a layout pass of the snackbar. In portrait, a display cutout can be as high as the status bar
+	// and keep the top inset when the status bar is hidden: in landscape, it is at the side.
 	[Fact]
 	public async Task MessageThatIsTooLongMakesRoomForTheStatusBarThatAppears()
 	{
@@ -324,13 +326,20 @@ public partial class SnackbarTests
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			var window = AlertsAndroid.Activity.Window!;
+			var activity = AlertsAndroid.Activity;
+			var window = activity.Window!;
+			var requestedOrientation = activity.RequestedOrientation;
+			var wasPortrait = IsPortrait(window.DecorView);
 			var insetsController = WindowCompat.GetInsetsController(window, window.DecorView)!;
 			WindowCompat.SetDecorFitsSystemWindows(window, false);
-			insetsController.Hide(WindowInsetsCompat.Type.StatusBars());
+			activity.RequestedOrientation = ScreenOrientation.Landscape;
 			try
 			{
-				await AssertEventually(() => ViewCompat.GetRootWindowInsets(window.DecorView)?.IsVisible(WindowInsetsCompat.Type.StatusBars()) is false, timeout: 10000, message: "The status bar was never hidden.");
+				await AssertEventually(() => !IsPortrait(window.DecorView) && GetTopInset(window.DecorView) > 0, timeout: 10000, message: "The window did not turn to landscape with a status bar.");
+				var topInsetWithStatusBar = GetTopInset(window.DecorView);
+				insetsController.Hide(WindowInsetsCompat.Type.StatusBars());
+				await AssertEventually(() => GetTopInset(window.DecorView) < topInsetWithStatusBar, timeout: 10000, message: "Hiding the status bar did not make the top inset smaller, so the free height did not change.");
+				var topInsetWithoutStatusBar = GetTopInset(window.DecorView);
 				await Snackbar.Make(CreateMessage(200), duration: longDuration).Show();
 				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
 				var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
@@ -338,7 +347,7 @@ public partial class SnackbarTests
 
 				// Act
 				insetsController.Show(WindowInsetsCompat.Type.StatusBars());
-				await AssertEventually(() => ViewCompat.GetRootWindowInsets(window.DecorView)?.IsVisible(WindowInsetsCompat.Type.StatusBars()) is true, timeout: 10000, message: "The status bar never appeared.");
+				await AssertEventually(() => GetTopInset(window.DecorView) > topInsetWithoutStatusBar, timeout: 10000, message: "The status bar never appeared.");
 
 				// Assert
 				await AssertFillsTheFreeHeightAsync(snackbarView);
@@ -347,6 +356,10 @@ public partial class SnackbarTests
 			{
 				insetsController.Show(WindowInsetsCompat.Type.StatusBars());
 				WindowCompat.SetDecorFitsSystemWindows(window, true);
+
+				// The tests after this one expect the window in the orientation it had
+				activity.RequestedOrientation = requestedOrientation;
+				await Wait(() => IsPortrait(window.DecorView) == wasPortrait, timeout: 10000);
 			}
 		});
 	}
@@ -539,6 +552,34 @@ public partial class SnackbarTests
 		});
 	}
 
+	// Material places an anchored snackbar above its anchor only, where an anchor that fills the page leaves no room.
+	[Fact]
+	public async Task AnchorThatFillsThePageLeavesTheSnackbarWhereItGoesWithoutAnAnchor()
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+		var anchor = new BoxView { WidthRequest = 300, HeightRequest = 5000 };
+
+		await AttachAndRun(anchor, async _ =>
+		{
+			await Snackbar.Make("Baseline", duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The baseline snackbar was never shown.");
+			var baselineView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			var (expectedTop, expectedBottom) = (GetTopOnScreen(baselineView), GetBottomOnScreen(baselineView));
+			await Snackbar.Make("Done").Dismiss();
+			await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 0, timeout: 10000, message: "The baseline snackbar did not go away.");
+
+			// Act
+			await Snackbar.Make("Baseline", anchor: anchor, duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The anchored snackbar was never shown.");
+
+			// Assert
+			var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			Assert.Equal((expectedTop, expectedBottom), (GetTopOnScreen(snackbarView), GetBottomOnScreen(snackbarView)));
+		});
+	}
+
 	[Fact]
 	public async Task DisplaySnackbarExtensionForwardsTheVisualOptionsAndTheDurationToThePlatform()
 	{
@@ -661,6 +702,53 @@ public partial class SnackbarTests
 				(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
 				AlertsAndroid.Content.RemoveView(content);
 				WindowCompat.SetDecorFitsSystemWindows(window, true);
+			}
+		});
+	}
+
+	// In landscape, the navigation bar of a phone can be at its side.
+	[Fact]
+	public async Task SnackbarStaysBesideAndAboveTheNavigationBarWhenTheDeviceRotates()
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var activity = AlertsAndroid.Activity;
+			var window = activity.Window!;
+			var requestedOrientation = activity.RequestedOrientation;
+			var wasPortrait = IsPortrait(window.DecorView);
+			var content = new FrameLayout(activity);
+			ViewCompat.SetOnApplyWindowInsetsListener(content, new ConsumingInsetsListener());
+			AlertsAndroid.Content.AddView(content, 0);
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
+			activity.RequestedOrientation = ScreenOrientation.Portrait;
+			try
+			{
+				await AssertEventually(() => IsPortrait(window.DecorView) && GetBottomOnScreen(AlertsAndroid.Content) == GetBottomOnScreen(window.DecorView), timeout: 10000, message: "The content was not laid out edge to edge in portrait.");
+				await Snackbar.Make("Rotates", duration: longDuration).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+				var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+				await AssertKeepsClearOfTheSystemBarsAsync(snackbarView, window.DecorView);
+
+				// Act
+				activity.RequestedOrientation = ScreenOrientation.Landscape;
+				await AssertEventually(() => !IsPortrait(window.DecorView), timeout: 10000, message: "The window did not turn to landscape.");
+
+				// Assert
+				await AssertKeepsClearOfTheSystemBarsAsync(snackbarView, window.DecorView);
+			}
+			finally
+			{
+				(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
+				AlertsAndroid.Content.RemoveView(content);
+				WindowCompat.SetDecorFitsSystemWindows(window, true);
+
+				// The tests after this one expect the window in the orientation it had
+				activity.RequestedOrientation = requestedOrientation;
+				await Wait(() => IsPortrait(window.DecorView) == wasPortrait, timeout: 10000);
 			}
 		});
 	}
@@ -1438,13 +1526,41 @@ public partial class SnackbarTests
 	{
 		var message = AlertsAndroid.GetMessageView(snackbarView);
 		var decorView = AlertsAndroid.Activity.Window!.DecorView;
-		var topInset = ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Top ?? 0;
-		var highestTop = GetTopOnScreen(decorView) + topInset + Assert.IsType<ViewGroup.MarginLayoutParams>(snackbarView.LayoutParameters, exactMatch: false).TopMargin;
+		var highestTop = GetTopOnScreen(decorView) + GetTopInset(decorView) + Assert.IsType<ViewGroup.MarginLayoutParams>(snackbarView.LayoutParameters, exactMatch: false).TopMargin;
 
 		var fillsTheFreeHeight = await Wait(() => IsEllipsized(message) && GetTopOnScreen(snackbarView) >= highestTop && GetTopOnScreen(snackbarView) < highestTop + (1.5 * message.LineHeight), timeout: 10000);
 
 		Assert.True(fillsTheFreeHeight, $"The snackbar starts at {GetTopOnScreen(snackbarView)} px, where {highestTop} px is the highest place, its message has {message.LineCount} lines of {message.LineHeight} px and is {(IsEllipsized(message) ? string.Empty : "not ")}ellipsized.");
 		Assert.True(message.Layout is Android.Text.Layout layout && layout.Height <= message.Height - message.CompoundPaddingTop - message.CompoundPaddingBottom, "The last line of the message is cut off.");
+	}
+
+	static int GetTopInset(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Top ?? 0;
+
+	static bool IsPortrait(View decorView) => decorView.Height > decorView.Width;
+
+	// Material gives the snackbar the same margin on every side before it adds the window insets, a display cutout at the side included.
+	static async Task AssertKeepsClearOfTheSystemBarsAsync(View snackbarView, View decorView)
+	{
+		var materialMargin = Assert.IsType<FrameLayout.LayoutParams>(snackbarView.LayoutParameters).TopMargin;
+
+		var keepsClear = await Wait(() => GetGaps() == GetExpectedGaps(), timeout: 10000);
+
+		Assert.True(keepsClear, $"The gaps between the snackbar and the window (left, right, bottom) are {GetGaps()} px instead of {GetExpectedGaps()} px.");
+
+		(int Left, int Right, int Bottom) GetGaps()
+		{
+			var location = new int[2];
+			snackbarView.GetLocationInWindow(location);
+
+			return (location[0], decorView.Width - location[0] - snackbarView.Width, decorView.Height - location[1] - snackbarView.Height);
+		}
+
+		(int Left, int Right, int Bottom) GetExpectedGaps()
+		{
+			var insets = ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout());
+
+			return ((insets?.Left ?? 0) + materialMargin, (insets?.Right ?? 0) + materialMargin, (insets?.Bottom ?? 0) + materialMargin);
+		}
 	}
 
 	static int GetNavigationBarHeight()
