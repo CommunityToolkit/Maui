@@ -33,6 +33,10 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	/// </summary>
 	static readonly SemaphoreSlim navigationSemaphoreSlim = new(1, 1);
 
+	// The popups that ShowAsync has not finished showing, in the order in which the app showed them: they may not be on the ModalStack yet
+	static readonly List<PopupPage> popupPagesBeingShown = [];
+	static readonly Lock popupPagesBeingShownLock = new();
+
 	// One field for every PopupPage, because CloseAsync sets it only while it holds navigationSemaphoreSlim
 	static PopupPage? popupPageBeingClosed;
 
@@ -47,6 +51,10 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	readonly Command tapOutsideOfPopupCommand;
 	readonly TaskCompletionSource<IPopupResult> closedResultSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+	// Completes once ShowAsync waits for navigationSemaphoreSlim, or has failed before that: the semaphore is handed to its waiters in order, so a CloseAsync that waits for it from then on runs after ShowAsync
+	readonly TaskCompletionSource navigationRequestedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	IReadOnlyList<Page>? modalStackBeingShownOn;
 	Window? windowObservedForDismissal;
 	bool hasNotifiedPopupIsOpened;
 
@@ -107,15 +115,35 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// Casts `PopupPage.Content` to return typeof(PopupPageLayout)
 	internal new PopupPageLayout Content => (PopupPageLayout)base.Content;
 
+	// Shows the popup once getNavigation returns the INavigation of the page to show it on, and lets CloseAsync wait for the popup in the meantime
+	public async Task ShowAsync(Window window, Func<Task<INavigation>> getNavigation, CancellationToken token = default)
+	{
+		ArgumentNullException.ThrowIfNull(window);
+		ArgumentNullException.ThrowIfNull(getNavigation);
+		StartShowing(window.Navigation);
+
+		INavigation navigation;
+		try
+		{
+			navigation = await getNavigation();
+		}
+		catch
+		{
+			AbandonShowing();
+			throw;
+		}
+
+		await ShowAsync(navigation, token);
+	}
+
 	public async Task ShowAsync(INavigation navigation, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(navigation);
-		await navigationSemaphoreSlim.WaitAsync(token);
+		StartShowing(navigation);
+		await WaitForNavigationSemaphoreAsync(token);
 
 		try
 		{
-			token.ThrowIfCancellationRequested();
-
 			TryInheritHideSoftInputFromPresentingPage(GetVisiblePage(navigation));
 
 			await navigation.PushModalAsync(this, false);
@@ -124,6 +152,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		}
 		finally
 		{
+			StopShowing();
 			navigationSemaphoreSlim.Release();
 		}
 	}
@@ -132,12 +161,11 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	{
 		ArgumentNullException.ThrowIfNull(shell);
 		ArgumentException.ThrowIfNullOrEmpty(shellRoute);
-		await navigationSemaphoreSlim.WaitAsync(token);
+		StartShowing(shell.Navigation);
+		await WaitForNavigationSemaphoreAsync(token);
 
 		try
 		{
-			token.ThrowIfCancellationRequested();
-
 			TryInheritHideSoftInputFromPresentingPage(shell.Navigation.ModalStack.Count > 0
 														? GetVisiblePage(shell.Navigation)
 														: shell.CurrentPage);
@@ -156,6 +184,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		}
 		finally
 		{
+			StopShowing();
 			navigationSemaphoreSlim.Release();
 		}
 	}
@@ -171,8 +200,18 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			return await closedResultSource.Task.WaitAsync(token);
 		}
 
-		// .NET MAUI takes the PopupPage off the ModalStack before the platform has dismissed it, so while an earlier CloseAsync removes this PopupPage the check would throw
-		var navigationPageOnModalStackContainingPopupPage = popupPageBeingClosed == this ? null : GetContainerAndThrowIfNotOnTopOfModalStack();
+		IPageContainer<Page>? navigationPageOnModalStackContainingPopupPage = null;
+		if (modalStackBeingShownOn is not null)
+		{
+			// The popup may not be on the ModalStack yet, because it waits for another popup or for a modal page that closes. If it never opens, the check below, after the wait, throws
+			await navigationRequestedSource.Task.WaitAsync(token);
+		}
+		else if (popupPageBeingClosed != this)
+		{
+			// .NET MAUI takes the PopupPage off the ModalStack before the platform has dismissed it, so while an earlier CloseAsync removes this PopupPage the check would throw
+			navigationPageOnModalStackContainingPopupPage = GetContainerAndThrowIfNotOnTopOfModalStack();
+		}
+
 		var popupConfirmedPoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		await navigationSemaphoreSlim.WaitAsync(token);
@@ -313,6 +352,16 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		return popupPage is not null;
 	}
 
+	internal static bool TryGetMostRecentPopupPageBeingShown(INavigation navigation, [NotNullWhen(true)] out PopupPage? popupPage)
+	{
+		lock (popupPagesBeingShownLock)
+		{
+			popupPage = popupPagesBeingShown.FindLast(popupPageBeingShown => popupPageBeingShown.modalStackBeingShownOn == navigation.ModalStack);
+		}
+
+		return popupPage is not null;
+	}
+
 	internal bool TryExecuteTapOutsideOfPopupCommand()
 	{
 		if (!tapOutsideOfPopupCommand.CanExecute(null))
@@ -330,7 +379,8 @@ partial class PopupPage : ContentPage, IQueryAttributable
 
 		var popup = new T
 		{
-			Content = view
+			Content = view,
+			IsCreatedFromView = true
 		};
 		popup.SetBinding(BackgroundProperty, static (View view) => view.Background, source: view, mode: BindingMode.OneWay);
 		popup.SetBinding(BindingContextProperty, static (View view) => view.BindingContext, source: view, mode: BindingMode.OneWay);
@@ -383,6 +433,57 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// Only dismiss when a user taps outside Popup when **both** Popup.CanBeDismissedByTappingOutsideOfPopup and PopupOptions.CanBeDismissedByTappingOutsideOfPopup are true
 	// If either value is false, do not dismiss Popup
 	static bool GetCanBeDismissedByTappingOutsideOfPopup(in Popup popup, in IPopupOptions popupOptions) => popup.CanBeDismissedByTappingOutsideOfPopup & popupOptions.CanBeDismissedByTappingOutsideOfPopup;
+
+	void StartShowing(INavigation navigation)
+	{
+		lock (popupPagesBeingShownLock)
+		{
+			modalStackBeingShownOn = navigation.ModalStack;
+			if (!popupPagesBeingShown.Contains(this))
+			{
+				popupPagesBeingShown.Add(this);
+			}
+		}
+	}
+
+	void StopShowing()
+	{
+		lock (popupPagesBeingShownLock)
+		{
+			modalStackBeingShownOn = null;
+			popupPagesBeingShown.Remove(this);
+		}
+	}
+
+	// The popup never opens, for example because the app canceled the token
+	void AbandonShowing()
+	{
+		StopShowing();
+		navigationRequestedSource.TrySetResult();
+		ReleasePopupResources();
+	}
+
+	async Task WaitForNavigationSemaphoreAsync(CancellationToken token)
+	{
+		try
+		{
+			var semaphoreTask = navigationSemaphoreSlim.WaitAsync(token);
+			navigationRequestedSource.TrySetResult();
+			await semaphoreTask;
+
+			// The semaphore can be handed to this wait at the same time as the token is canceled
+			if (token.IsCancellationRequested)
+			{
+				navigationSemaphoreSlim.Release();
+				token.ThrowIfCancellationRequested();
+			}
+		}
+		catch
+		{
+			AbandonShowing();
+			throw;
+		}
+	}
 
 	// Called again once CloseAsync holds the semaphore, because the ModalStack can change while CloseAsync waits.
 	IPageContainer<Page>? GetContainerAndThrowIfNotOnTopOfModalStack()
@@ -937,7 +1038,8 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	{
 		public override Thickness DefaultConvertReturnValue { get; set; } = Options.DefaultPopupSettings.Padding;
 
-		public override Thickness ConvertFrom(Thickness value, CultureInfo? culture) => value.IsEmpty || value.IsNaN ? DefaultConvertReturnValue : value;
+		// The View keeps its own padding inside the Popup, so the Popup adds none
+		public override Thickness ConvertFrom(Thickness value, CultureInfo? culture) => value.IsEmpty || value.IsNaN ? DefaultConvertReturnValue : Thickness.Zero;
 	}
 
 	sealed partial class MarginConverter : BaseConverterOneWay<Thickness, Thickness>

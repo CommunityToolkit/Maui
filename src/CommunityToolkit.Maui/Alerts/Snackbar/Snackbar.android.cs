@@ -4,6 +4,7 @@ using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Util;
 using Android.Widget;
+using AndroidX.Core.View;
 using CommunityToolkit.Maui.Extensions;
 using Google.Android.Material.Shape;
 using Google.Android.Material.Snackbar;
@@ -39,9 +40,10 @@ public partial class Snackbar
 		isDisposed = true;
 	}
 
-	static bool TryGetPageActiveModalPage([NotNullWhen(true)] out View? modalPage)
+	bool TryGetPageActiveModalPage([NotNullWhen(true)] out View? modalPage)
 	{
-		if (Application.Current?.Windows is [{ Page: Page mainPage }, ..]
+		var window = (Anchor as VisualElement)?.Window ?? Application.Current?.Windows.FirstOrDefault();
+		if (window?.Page is Page mainPage
 			&& mainPage.Navigation.ModalStack.Count > 0
 			&& mainPage.Navigation.ModalStack.Last().Handler?.PlatformView is View platformModalPage)
 		{
@@ -53,34 +55,59 @@ public partial class Snackbar
 		return false;
 	}
 
-	static View GetParentView()
+	View GetParentView()
 	{
 		if (TryGetPageActiveModalPage(out var modalPage))
 		{
 			return modalPage;
 		}
 
-		return Platform.CurrentActivity?.Window?.DecorView.FindViewById(Android.Resource.Id.Content) ?? throw new NotSupportedException("Unable to retrieve Snackbar parent");
+		// The current activity can be the one of another window than the anchor's
+		var anchorWindowContent = (Anchor?.Handler?.PlatformView as View)?.RootView?.FindViewById(Android.Resource.Id.Content);
+
+		return anchorWindowContent ?? Platform.CurrentActivity?.Window?.DecorView.FindViewById(Android.Resource.Id.Content) ?? throw new NotSupportedException("Unable to retrieve Snackbar parent");
 	}
 
-	static void SetLayoutParametersForView(in View snackbarView)
+	// Material adds the window insets that the snackbar receives to its margins, which keeps it above the system bars. Before Android 11, a view
+	// that consumes the insets also hides them from the views after it in the same parent, as the root view of .NET MAUI does, so the snackbar
+	// gets them here: when it is attached, and again after every layout pass, because a rotation changes them.
+	static void KeepAboveTheSystemBarsBeforeAndroid11(View snackbarView)
 	{
-		if (!TryGetPageActiveModalPage(out _) || snackbarView.Context?.Resources is null)
+		if (OperatingSystem.IsAndroidVersionAtLeast(30))
 		{
 			return;
 		}
 
-		var resourceId = snackbarView.Context.Resources.GetIdentifier(
-			"navigation_bar_height",
-			"dimen",
-			"android"
-		);
-		var navBarHeight = snackbarView.Context.Resources.GetDimensionPixelSize(resourceId);
-		if (snackbarView.LayoutParameters is FrameLayout.LayoutParams layoutParameters)
+		snackbarView.ViewAttachedToWindow += static (_, e) => DispatchWindowInsets(e.AttachedView);
+
+		// Android ignores a layout request that a view makes while its layout change is reported
+		snackbarView.LayoutChange += static (sender, _) =>
 		{
-			layoutParameters.SetMargins(layoutParameters.LeftMargin, layoutParameters.TopMargin, layoutParameters.RightMargin, layoutParameters.BottomMargin + navBarHeight);
-			snackbarView.LayoutParameters = layoutParameters;
+			if (sender is View view)
+			{
+				view.Post(() => DispatchWindowInsets(view));
+			}
+		};
+	}
+
+	static void DispatchWindowInsets(View snackbarView)
+	{
+		if (snackbarView.Parent is not View parentView
+			|| parentView.RootView is not View rootView
+			|| ViewCompat.GetRootWindowInsets(snackbarView) is not WindowInsetsCompat rootInsets)
+		{
+			return;
 		}
+
+		// Where the parent already ends above a system bar, for example in a window that fits the system windows, no inset is left
+		var location = new int[2];
+		parentView.GetLocationInWindow(location);
+		var left = Math.Max(location[0], 0);
+		var top = Math.Max(location[1], 0);
+		var right = Math.Max(rootView.Width - location[0] - parentView.Width, 0);
+		var bottom = Math.Max(rootView.Height - location[1] - parentView.Height, 0);
+
+		ViewCompat.DispatchApplyWindowInsets(snackbarView, rootInsets.Inset(left, top, right, bottom));
 	}
 
 	// Material reads 0, -1 and -2 as its LENGTH_LONG, LENGTH_SHORT and LENGTH_INDEFINITE constants and only a positive duration as a
@@ -130,7 +157,12 @@ public partial class Snackbar
 		}
 
 		var fontManager = Application.Current?.Handler?.MauiContext?.Services.GetRequiredService<IFontManager>() ?? throw new InvalidOperationException($"{nameof(IFontManager)} Required");
-		SetLayoutParametersForView(snackbarView);
+		KeepAboveTheSystemBarsBeforeAndroid11(snackbarView);
+
+		// Material lifts a snackbar that can be swiped away above the area of the system gestures. Only the snackbar of a modal page can be
+		// swiped away, because its parent is a CoordinatorLayout, so it would sit higher than the snackbar of any other page
+		PlatformSnackbar.SetGestureInsetBottomIgnored(true);
+
 		SetContainerForView(snackbarView);
 		SetMessageForView(snackbarView, fontManager);
 		SetActionForSnackbar(PlatformSnackbar, fontManager);
@@ -179,6 +211,10 @@ public partial class Snackbar
 		snackTextView.SetMaxLines(10);
 
 		snackTextView.SetTextColor(VisualOptions.TextColor.ToPlatform());
+
+		// Material's style makes the message translucent, which blends the text color with the background color
+		snackTextView.Alpha = 1;
+
 		if (VisualOptions.Font.Size > 0)
 		{
 			snackTextView.SetTextSize(ComplexUnitType.Dip, (float)VisualOptions.Font.Size);
