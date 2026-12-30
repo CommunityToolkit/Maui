@@ -619,6 +619,74 @@ public sealed partial class SpeechToTextTests
 		}
 	}
 
+	// The recognizer can still be idle right after the start, although its session is open
+	[Fact]
+	[Category(TestCategory.RequiresUserInteraction)]
+	public async Task StopListenAsyncRightAfterTheStartReportsTheResult()
+	{
+		const int sessionCount = 5;
+		SetupBuilder();
+
+		for (var session = 1; session <= sessionCount; session++)
+		{
+			// Arrange
+			var speech = CreateImplementation();
+			var events = new SpeechEventRecorder(speech);
+			await OpenOnDeviceSessionAsync(speech, TimeSpan.MaxValue);
+
+			// Act
+			await speech.StopListenAsync();
+
+			// Assert
+			Assert.True(Assert.Single(events.Results).IsSuccessful, $"Session {session} failed: {events.Results[0].Exception?.Message}");
+			Assert.Null(GetRecognizer(speech));
+
+			await speech.DisposeAsync();
+		}
+	}
+
+	// Windows makes the recognizer idle a moment before it raises Completed, so a handler of StateChanged runs before the result was reported.
+	// The new start fails when the online speech privacy setting is off, which does not matter here
+	[Fact]
+	[Category(TestCategory.RequiresUserInteraction)]
+	public async Task StartListenAsyncFromTheStateChangedHandlerOfAnEndedSessionKeepsItsResult()
+	{
+		const int sessionCount = 5;
+		SetupBuilder();
+
+		for (var session = 1; session <= sessionCount; session++)
+		{
+			// Arrange
+			var speech = CreateImplementation();
+			var events = new SpeechEventRecorder(speech);
+			await StartOnDeviceSessionAsync(speech, TimeSpan.MaxValue);
+			SpeechInternals.SetField(speech, "recognitionText", "text before the end");
+			var recognizer = Assert.IsType<SpeechRecognizer>(GetRecognizer(speech));
+			recognizer.StateChanged += SpeechInternals.CreateHandler<TypedEventHandler<SpeechRecognizer, SpeechRecognizerStateChangedEventArgs>>(speech, "SpeechRecognizer_StateChanged");
+			var restartedSource = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+			EventHandler<SpeechToTextStateChangedEventArgs> restart = (_, e) =>
+			{
+				if (e.State is SpeechToTextState.Stopped && !restartedSource.Task.IsCompleted)
+				{
+					restartedSource.TrySetResult(speech.StartListenAsync(DefaultOptions));
+				}
+			};
+			speech.StateChanged += restart;
+
+			// Act
+			await recognizer.ContinuousRecognitionSession.StopAsync();
+			var restartTask = await restartedSource.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			var restartException = await Record.ExceptionAsync(() => restartTask);
+
+			// Assert
+			Assert.True(events.Results.Count > 0, $"Session {session} did not report its result. Events: {string.Join(", ", events.Entries)}. Restart: {restartException?.Message ?? "listening"}");
+			Assert.Equal("text before the end", events.Results[0].Text);
+
+			speech.StateChanged -= restart;
+			await speech.DisposeAsync();
+		}
+	}
+
 	[Fact]
 	[Category(TestCategory.RequiresUserInteraction)]
 	public async Task RequestPermissionsReturnsTheDecisionOfTheUser()
@@ -647,7 +715,10 @@ public sealed partial class SpeechToTextTests
 
 	// Does what StartListenAsync does, with a grammar that Windows recognizes on the device: the dictation grammar of StartListenAsync needs the online
 	// speech privacy setting
-	static async Task StartOnDeviceSessionAsync(ISpeechToText speech, TimeSpan autoStopSilenceTimeout)
+	static async Task StartOnDeviceSessionAsync(ISpeechToText speech, TimeSpan autoStopSilenceTimeout) =>
+		await WaitUntilTheSessionListensAsync(await OpenOnDeviceSessionAsync(speech, autoStopSilenceTimeout));
+
+	static async Task<SpeechRecognizer> OpenOnDeviceSessionAsync(ISpeechToText speech, TimeSpan autoStopSilenceTimeout)
 	{
 		var recognizer = await CreateIdleRecognizerOrSkipAsync();
 		recognizer.Constraints.Add(new SpeechRecognitionListConstraint(["community toolkit"]));
@@ -658,7 +729,8 @@ public sealed partial class SpeechToTextTests
 		session.AutoStopSilenceTimeout = autoStopSilenceTimeout;
 		session.Completed += SpeechInternals.CreateHandler<TypedEventHandler<SpeechContinuousRecognitionSession, SpeechContinuousRecognitionCompletedEventArgs>>(speech, "OnCompleted");
 		await session.StartAsync();
-		await WaitUntilTheSessionListensAsync(recognizer);
+		SpeechInternals.SetField(speech, "didListeningSessionStart", true);
+		return recognizer;
 	}
 
 	// The recognizer can stay Idle for some milliseconds after StartAsync has ended

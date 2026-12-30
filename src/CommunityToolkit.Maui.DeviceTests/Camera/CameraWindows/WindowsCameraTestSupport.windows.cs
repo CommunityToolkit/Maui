@@ -455,7 +455,18 @@ sealed class WindowsRecordingSynchronizationContext : SynchronizationContext
 	// (after posting the exception that escaped it, if any).
 	public override void OperationStarted() => Interlocked.Increment(ref runningAsyncVoidMethods);
 
-	public override void OperationCompleted() => Interlocked.Decrement(ref runningAsyncVoidMethods);
+	// An async void method that awaits with ConfigureAwait(false) ends without a Post, so its end has to wake the drain itself.
+	public override void OperationCompleted()
+	{
+		TaskCompletionSource signal;
+		lock (posted)
+		{
+			Interlocked.Decrement(ref runningAsyncVoidMethods);
+			signal = postedSignal;
+		}
+
+		signal.TrySetResult();
+	}
 
 	// Like Drain, for async void methods that await WinRT operations: the continuations after such an await are posted here when the
 	// operation completes, on a thread pool thread.
@@ -478,7 +489,7 @@ sealed class WindowsRecordingSynchronizationContext : SynchronizationContext
 			Task nextPost;
 			lock (posted)
 			{
-				if (posted.Count > 0)
+				if (posted.Count > 0 || Volatile.Read(ref runningAsyncVoidMethods) <= 0)
 				{
 					continue;
 				}
