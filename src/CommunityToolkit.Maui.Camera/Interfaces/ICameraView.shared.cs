@@ -73,8 +73,10 @@ public interface ICameraView : IView
 	/// </summary>
 	/// <remarks>
 	/// It is <see langword="true"/> from the start of a capture until the capture returns its image, fails or is cancelled, so it is still
-	/// <see langword="true"/> while the view raises its MediaCaptured or MediaCaptureFailed event for that capture. A capture that waits for
-	/// another capture to end does not count until it starts. It does not report video recordings.
+	/// <see langword="true"/> while the view raises its MediaCaptured event, or its MediaCaptureFailed event for a failure that the camera reported.
+	/// When the capture itself throws, for example because the view has no handler, the capture command raises MediaCaptureFailed after the capture
+	/// ended, so it is already <see langword="false"/>.
+	/// A capture that waits for another capture to end does not count until it starts. It does not report video recordings.
 	/// It changes on the main thread. For a capture that was started on another thread, each change can arrive slightly later than the capture started or ended.
 	/// </remarks>
 	bool IsBusy { get; internal set; }
