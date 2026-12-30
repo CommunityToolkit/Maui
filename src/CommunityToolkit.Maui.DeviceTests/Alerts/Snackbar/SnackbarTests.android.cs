@@ -594,7 +594,7 @@ public partial class SnackbarTests
 		SetupBuilder();
 		await PreparePlatformAsync();
 
-		await RunWithAFieldAtTheTopAsync(softInputMode, async (field, decorView) =>
+		await RunWithFieldsAsync(softInputMode, async (field, _, decorView) =>
 		{
 			await ShowKeyboardAsync(field, decorView);
 
@@ -620,7 +620,7 @@ public partial class SnackbarTests
 		SetupBuilder();
 		await PreparePlatformAsync();
 
-		await RunWithAFieldAtTheTopAsync(SoftInput.AdjustPan, async (field, decorView) =>
+		await RunWithFieldsAsync(SoftInput.AdjustPan, async (field, _, decorView) =>
 		{
 			await Snackbar.Make(CreateMessage(200), duration: longDuration).Show();
 			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
@@ -642,6 +642,59 @@ public partial class SnackbarTests
 			await AssertEventually(() => GetBottomOnScreen(snackbarView) == bottomWithoutKeyboard, timeout: 10000, message: "The snackbar did not go back to the bottom of the window.");
 			await AssertFillsTheFreeHeightAsync(snackbarView);
 		});
+	}
+
+	// The window is panned for a field that the keyboard would cover, and back for a field at the top.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SnackbarStaysJustAboveTheKeyboardWhenTheFocusMovesToAnotherField(bool isFieldAtTheTopFocusedFirst)
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await RunWithFieldsAsync(SoftInput.AdjustPan, async (fieldAtTheTop, fieldAtTheBottom, decorView) =>
+		{
+			await ShowKeyboardAsync(isFieldAtTheTopFocusedFirst ? fieldAtTheTop : fieldAtTheBottom, decorView);
+			await AssertPanEndsAsync(decorView, isPanned: !isFieldAtTheTopFocusedFirst);
+			await Snackbar.Make("Stays above the keyboard", duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+			var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			await AssertEndsAboveTheKeyboardAsync(snackbarView, decorView);
+
+			// Act
+			EditTextHelpers.GetEditText(isFieldAtTheTopFocusedFirst ? fieldAtTheBottom : fieldAtTheTop).RequestFocus();
+			await AssertPanEndsAsync(decorView, isPanned: isFieldAtTheTopFocusedFirst);
+
+			// Assert
+			await AssertEndsAboveTheKeyboardAsync(snackbarView, decorView);
+		});
+	}
+
+	// The error of a form at its first field while the user types in the last one: the window is panned up, and the first field with it.
+	[Fact]
+	public async Task ShortMessageOfAFieldThatIsPannedOffTheScreenIsShownAboveTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await RunWithFieldsAsync(SoftInput.AdjustPan, async (fieldAtTheTop, fieldAtTheBottom, decorView) =>
+		{
+			await ShowKeyboardAsync(fieldAtTheBottom, decorView);
+			await AssertPanEndsAsync(decorView, isPanned: true);
+			Assert.True(GetTopOnScreen((View)fieldAtTheTop.Handler!.PlatformView!) < 0, "The field at the top is still on the screen.");
+
+			// Act
+			await Snackbar.Make("Enter a name.", anchor: fieldAtTheTop, duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+			// Assert
+			await AssertEndsAboveTheKeyboardAsync(Assert.Single(AlertsAndroid.GetSnackbarLayouts()), decorView);
+		}, spaceAboveTheFieldAtTheTop: 160);
 	}
 
 	[Fact]
@@ -1600,17 +1653,19 @@ public partial class SnackbarTests
 
 	static int GetTopInset(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Top ?? 0;
 
-	// A page at the size of the window, laid out edge to edge as .NET MAUI does, with a field below the status bar.
-	async Task RunWithAFieldAtTheTopAsync(SoftInput softInputMode, Func<Entry, View, Task> runTest)
+	// A page at the size of the window, laid out edge to edge as .NET MAUI does, with a field near its top and one at its bottom.
+	async Task RunWithFieldsAsync(SoftInput softInputMode, Func<Entry, Entry, View, Task> runTest, double spaceAboveTheFieldAtTheTop = 60)
 	{
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			var window = AlertsAndroid.Activity.Window!;
 			var previousSoftInputMode = window.Attributes!.SoftInputMode;
-			var field = new Entry { Text = "Field", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Start };
-			var page = new ContentPage { Content = new Grid { Padding = new Thickness(0, 60, 0, 0), Children = { field } } };
+			var fieldAtTheTop = new Entry { Text = "Top", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Start };
+			var fieldAtTheBottom = new Entry { Text = "Bottom", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.End };
+			var page = new ContentPage { Content = new Grid { Padding = new Thickness(0, spaceAboveTheFieldAtTheTop, 0, 60), Children = { fieldAtTheTop, fieldAtTheBottom } } };
 			page.ToHandler(MauiContext);
-			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(field);
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(fieldAtTheTop);
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(fieldAtTheBottom);
 			var pageView = (View)page.Handler!.PlatformView!;
 			WindowCompat.SetDecorFitsSystemWindows(window, false);
 			window.SetSoftInputMode(softInputMode);
@@ -1618,7 +1673,7 @@ public partial class SnackbarTests
 			try
 			{
 				await AssertEventually(() => pageView.Height > 0, timeout: 10000, message: "The page was never laid out.");
-				await runTest(field, window.DecorView);
+				await runTest(fieldAtTheTop, fieldAtTheBottom, window.DecorView);
 			}
 			finally
 			{
@@ -1650,6 +1705,33 @@ public partial class SnackbarTests
 		}
 
 		Assert.Fail($"The keyboard did not open after {maximumRequests} requests: {SoftKeyboardHelpers.Describe()}.");
+	}
+
+	// Android pans the window frame by frame. The location of the window's root view includes the pan.
+	static async Task AssertPanEndsAsync(View decorView, bool isPanned)
+	{
+		const int steadyPollsBeforeThePanHasEnded = 5;
+		var steadyPolls = 0;
+		var previousPan = GetPan();
+
+		var hasEnded = await Wait(() =>
+		{
+			var pan = GetPan();
+			steadyPolls = pan == previousPan && pan > 0 == isPanned ? steadyPolls + 1 : 0;
+			previousPan = pan;
+
+			return steadyPolls >= steadyPollsBeforeThePanHasEnded;
+		}, timeout: 10000);
+
+		Assert.True(hasEnded, $"The window is panned by {GetPan()} px, but it should {(isPanned ? string.Empty : "not ")}be panned: {SoftKeyboardHelpers.Describe()}.");
+
+		int GetPan()
+		{
+			var location = new int[2];
+			decorView.GetLocationInWindow(location);
+
+			return -location[1];
+		}
 	}
 
 	static int GetKeyboardHeight(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;

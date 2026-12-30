@@ -99,7 +99,11 @@ public partial class Snackbar
 		var insets = ViewCompat.GetRootWindowInsets(rootView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout() | WindowInsetsCompat.Type.Ime());
 		var topInset = insets?.Top ?? 0;
 		var freeHeight = rootView.Height - topInset - (insets?.Bottom ?? 0);
-		var freeHeightAbove = GetTopOnScreen(anchorView) - GetTopOnScreen(rootView) - topInset;
+
+		// The location in the window includes its pan for the keyboard, so an anchor that is panned off the screen has no room above it
+		var anchorLocation = new int[2];
+		anchorView.GetLocationInWindow(anchorLocation);
+		var freeHeightAbove = anchorLocation[1] - topInset;
 
 		snackbarView.Measure(
 			View.MeasureSpec.MakeMeasureSpec(Math.Max(parentView.Width - margins.LeftMargin - margins.RightMargin, 0), MeasureSpecMode.Exactly),
@@ -107,14 +111,6 @@ public partial class Snackbar
 
 		return freeHeightAbove >= snackbarView.MeasuredHeight + margins.TopMargin + margins.BottomMargin
 			|| freeHeightAbove >= minimumRoomAboveAnchor * freeHeight;
-
-		static int GetTopOnScreen(View view)
-		{
-			var location = new int[2];
-			view.GetLocationOnScreen(location);
-
-			return location[1];
-		}
 	}
 
 	// Material reads 0, -1 and -2 as its LENGTH_LONG, LENGTH_SHORT and LENGTH_INDEFINITE constants and only a positive duration as a
