@@ -4,6 +4,7 @@ using CommunityToolkit.Maui.Core.Views;
 using CoreGraphics;
 using CoreText;
 using Foundation;
+using Microsoft.Maui.Platform;
 using UIKit;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using Font = Microsoft.Maui.Font;
@@ -487,6 +488,50 @@ public partial class SnackbarTests
 			var anchorTop = platformAnchor.ConvertRectToView(platformAnchor.Bounds, AlertsApple.KeyWindow).Top;
 			AlertsApple.AssertClose(anchorTop, alertView.Frame.Bottom);
 			alertView.Dismiss();
+		});
+	}
+
+	// https://github.com/CommunityToolkit/Maui/issues/2638. The key window is the one that the user touched last, which can be another one.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SnackbarIsShownInTheWindowOfItsAnchor(bool isAnchoredToThePage)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var button = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+			var page = new ContentPage { Content = new Grid { Children = { button } } };
+			page.ToHandler(MauiContext);
+			var pageView = (UIView)page.Handler!.PlatformView!;
+			var otherWindow = AlertsApple.ShowWindowThatIsNotKey();
+			pageView.Frame = otherWindow.Bounds;
+			otherWindow.AddSubview(pageView);
+			otherWindow.LayoutIfNeeded();
+			try
+			{
+				// Act
+				await Snackbar.Make("In the window of the anchor", duration: longDuration, anchor: isAnchoredToThePage ? page : button).Show();
+
+				// Assert
+				Assert.NotSame(AlertsApple.KeyWindow, otherWindow);
+				Assert.Empty(AlertsApple.GetAlertViews());
+				var alertView = Assert.Single(otherWindow.Subviews.OfType<AlertView>());
+				Assert.Same(otherWindow, alertView.ParentView);
+				await AlertsApple.WaitForLayoutAsync(alertView);
+				var expectedBottom = isAnchoredToThePage
+					? (double)otherWindow.SafeAreaLayoutGuide.LayoutFrame.Bottom - 10
+					: ((UIView)button.Handler!.PlatformView!).ConvertRectToView(((UIView)button.Handler.PlatformView!).Bounds, otherWindow).Top;
+				AlertsApple.AssertClose(expectedBottom, alertView.Frame.Bottom);
+			}
+			finally
+			{
+				await Snackbar.Make(string.Empty).Dismiss();
+				page.Handler?.DisconnectHandler();
+				otherWindow.Hidden = true;
+			}
 		});
 	}
 
