@@ -25,6 +25,7 @@ public partial class MauiMediaElement : CoordinatorLayout
 	int defaultSystemBarsBehavior = WindowInsetsControllerCompat.BehaviorDefault;
 	bool isStatusBarVisible;
 	bool isNavigationBarVisible;
+	bool hasBackground;
 	bool isDetachingFromWindow;
 	bool shouldHideSystemBarsOnWindowFocus;
 	MediaElementScreenState screenState = MediaElementScreenState.Default;
@@ -74,7 +75,7 @@ public partial class MauiMediaElement : CoordinatorLayout
 		ArgumentNullException.ThrowIfNull(playerView);
 
 		this.playerView = playerView;
-		this.playerView.SetBackgroundColor(global::Android.Graphics.Color.Black);
+		SetPlayerBackground(isTransparent: false);
 		playerView.FullscreenButtonClick += OnFullscreenButtonClick;
 		var layout = new RelativeLayout.LayoutParams(LayoutParams.WrapContent, LayoutParams.WrapContent);
 		layout.AddRule(LayoutRules.CenterInParent);
@@ -222,6 +223,16 @@ public partial class MauiMediaElement : CoordinatorLayout
 		}
 	}
 
+	internal void UpdatePlayerBackground(bool hasBackground)
+	{
+		this.hasBackground = hasBackground;
+
+		if (relativeLayout.Parent == this)
+		{
+			SetPlayerBackground(hasBackground);
+		}
+	}
+
 	void OnFullscreenButtonClick(object? sender, PlayerView.FullscreenButtonClickEventArgs e)
 	{
 		// Ensure there is a player view
@@ -279,12 +290,19 @@ public partial class MauiMediaElement : CoordinatorLayout
 
 	void MoveLayoutOverWindow(global::Android.Views.Window window)
 	{
+		SetPlayerBackground(isTransparent: false);
 		RemoveView(relativeLayout);
 		(window.DecorView as ViewGroup)?.AddView(relativeLayout);
 	}
 
+	// A transparent player view shows the background of this view. Over the window it would show the page, so it is black there.
+	void SetPlayerBackground(bool isTransparent) =>
+		playerView.SetBackgroundColor(isTransparent ? global::Android.Graphics.Color.Transparent : global::Android.Graphics.Color.Black);
+
 	void MoveLayoutBackIntoThisView()
 	{
+		SetPlayerBackground(hasBackground);
+
 		// The layout always leaves the decor view. The view can detach while its activity is destroyed and the decor view lives on: in OnDestroy,
 		// or when Android relaunches the activity with its window preserved (a resize) and hands the decor view to the new activity. Left there,
 		// the layout would be measured with the layout parameters of this view, which throws ClassCastException. A window that is removed has

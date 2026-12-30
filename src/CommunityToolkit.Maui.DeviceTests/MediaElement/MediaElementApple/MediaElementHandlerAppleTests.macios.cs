@@ -377,6 +377,43 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// Catches: the black player view covering the background of the MediaElement around the video (#1655). Reads the drawn pixels, because
+	// the BackgroundColor of AVKit's view says that it is transparent while it draws black.
+	[Fact]
+	public async Task BackgroundOfTheMediaElementIsDrawnOnlyWhileItIsSet()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var platformView = handler.PlatformView;
+			await WaitUntilAsync(() => platformView.Bounds.Size == new CGSize(200, 100), "The platform view was not laid out.");
+
+			// Assert
+			await WaitUntilCornerIsAsync(platformView, (0, 0, 0), "without a background");
+
+			// Act
+			mediaElement.BackgroundColor = Colors.Red;
+
+			// Assert
+			await WaitUntilCornerIsAsync(platformView, (255, 0, 0), "with a red background");
+
+			// Act
+			mediaElement.BackgroundColor = null;
+
+			// Assert
+			await WaitUntilCornerIsAsync(platformView, (0, 0, 0), "after the background was removed");
+
+			// Act
+			mediaElement.Background = new LinearGradientBrush([new GradientStop(Colors.Lime, 0), new GradientStop(Colors.Lime, 1)]);
+
+			// Assert
+			await WaitUntilCornerIsAsync(platformView, (0, 255, 0), "with a gradient background");
+		});
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
@@ -754,6 +791,21 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 	// A separate method, so that no local of the test keeps the task alive.
 	[MethodImpl(MethodImplOptions.NoInlining)]
+	static async Task WaitUntilCornerIsAsync(UIView view, (byte Red, byte Green, byte Blue) expected, string situation) =>
+		await WaitUntilAsync(() => GetCornerColor(view) == expected, () => $"The corner is {GetCornerColor(view)} {situation}, not {expected}.");
+
+	static (byte Red, byte Green, byte Blue) GetCornerColor(UIView view)
+	{
+		var pixel = new byte[4];
+		using var colorSpace = CGColorSpace.CreateDeviceRGB();
+		using var context = new CGBitmapContext(pixel, 1, 1, 8, 4, colorSpace, CGImageAlphaInfo.PremultipliedLast);
+		using var renderer = new UIGraphicsImageRenderer(view.Bounds.Size, new UIGraphicsImageRendererFormat { Scale = 1 });
+		using var image = renderer.CreateImage(_ => view.DrawViewHierarchy(view.Bounds, afterScreenUpdates: true));
+		using var corner = image.CGImage?.WithImageInRect(new CGRect(2, 2, 1, 1)) ?? throw new InvalidOperationException("The view was not drawn.");
+		context.DrawImage(new CGRect(0, 0, 1, 1), corner);
+		return (pixel[0], pixel[1], pixel[2]);
+	}
+
 	static WeakReference GetSeekRequestTask(MediaElement mediaElement) => new(((IAsynchronousMediaElementHandler)mediaElement).SeekCompletedTCS.Task);
 
 	// Its own method, so that no local of the test keeps the popped page or its MediaElement alive while the garbage collector runs.

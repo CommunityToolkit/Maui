@@ -10,6 +10,7 @@ using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
 using AColor = Android.Graphics.Color;
 using ARelativeLayout = Android.Widget.RelativeLayout;
+using AView = Android.Views.View;
 using PlayerConsts = AndroidX.Media3.Common.BasePlayer.InterfaceConsts;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -44,6 +45,43 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 			Assert.False(player.PlayWhenReady);
 			Assert.Equal(PlayerConsts.StateIdle, player.PlaybackState);
 			Assert.Equal(0, player.MediaItemCount);
+		});
+	}
+
+	// Catches: the black player view covering the background of the MediaElement around the video (#1655).
+	[Fact]
+	public async Task PlayerViewIsTransparentOnlyWhileTheMediaElementHasABackground()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element => element.BackgroundColor = Colors.Red);
+
+		await HostAsync(mediaElement, handler =>
+		{
+			var platformView = GetMauiMediaElement(mediaElement);
+			var playerView = GetPlayerView(mediaElement);
+
+			// Assert
+			Assert.Equal(AColor.Transparent, GetBackgroundColor(playerView));
+			Assert.Equal(AColor.Red, GetBackgroundColor(platformView));
+
+			// Act
+			mediaElement.BackgroundColor = null;
+
+			// Assert
+			Assert.Equal(AColor.Black, GetBackgroundColor(playerView));
+
+			// Act
+			mediaElement.Background = new LinearGradientBrush([new GradientStop(Colors.Red, 0), new GradientStop(Colors.Blue, 1)]);
+
+			// Assert
+			Assert.Equal(AColor.Transparent, GetBackgroundColor(playerView));
+
+			// Act
+			mediaElement.Background = null;
+
+			// Assert
+			Assert.Equal(AColor.Black, GetBackgroundColor(playerView));
 		});
 	}
 
@@ -859,6 +897,8 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 
 	static int GetResourceId(PlayerView playerView, string name) =>
 		playerView.Context!.Resources!.GetIdentifier(name, "id", playerView.Context.PackageName);
+
+	static AColor GetBackgroundColor(AView view) => Assert.IsType<ColorDrawable>(view.Background, exactMatch: false).Color;
 
 	static AColor GetShutterColor(PlayerView playerView)
 	{

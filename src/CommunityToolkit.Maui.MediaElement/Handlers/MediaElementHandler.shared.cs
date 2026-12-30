@@ -14,6 +14,9 @@ public partial class MediaElementHandler
 	/// </summary>
 	public static IPropertyMapper<MediaElement, MediaElementHandler> PropertyMapper = new PropertyMapper<MediaElement, MediaElementHandler>(ViewMapper)
 	{
+#if ANDROID || IOS || MACCATALYST
+		[nameof(IView.Background)] = UpdateBackground,
+#endif
 		[nameof(IMediaElement.Aspect)] = MapAspect,
 		[nameof(IMediaElement.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
 		// Before Source: no media is loaded yet when the handler connects, so only the media that Source then loads reads the artwork
@@ -371,5 +374,19 @@ public partial class MediaElementHandler
 	partial void PlatformRefreshPlaybackControlsVisibility(bool shouldShowPlaybackControls);
 
 	partial void PlatformDispose();
+#endif
+
+#if ANDROID || IOS || MACCATALYST
+	static void UpdateBackground(MediaElementHandler handler, MediaElement mediaElement)
+	{
+		// .NET MAUI paints the background on the platform view, which the player view covers
+		ViewMapper.UpdateProperty(handler, mediaElement, nameof(IView.Background));
+
+		// The mapper also runs while the handler has no platform view (after DisconnectHandler), and the PlatformView property throws then
+		if (((IElementHandler)handler).PlatformView is MauiMediaElement platformView)
+		{
+			platformView.UpdatePlayerBackground(((IView)mediaElement).Background is not null);
+		}
+	}
 #endif
 }

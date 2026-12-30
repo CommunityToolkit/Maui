@@ -14,6 +14,7 @@ public class MauiMediaElement : UIView
 	readonly AVPlayerViewController playerViewController;
 	readonly UIView playerView;
 	bool isPlayerAppearing;
+	bool isPlayerTransparent;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="MauiMediaElement"/> class.
@@ -127,6 +128,18 @@ public class MauiMediaElement : UIView
 
 			playerViewController.RemoveFromParentViewController();
 		}
+	}
+
+	// A transparent player view shows the background of this view
+	internal void UpdatePlayerBackground(bool hasBackground)
+	{
+		// AVKit draws a black background until the color is set, but reports a transparent one: there is no default color to read and restore
+		if (hasBackground || isPlayerTransparent)
+		{
+			playerView.BackgroundColor = hasBackground ? UIColor.Clear : UIColor.Black;
+		}
+
+		isPlayerTransparent = hasBackground;
 	}
 
 	static UIEdgeInsets CreateSafeAreaInsets(UIView parentView)

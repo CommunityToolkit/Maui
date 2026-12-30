@@ -296,6 +296,43 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 		});
 	}
 
+	// Catches: the page showing through the transparent player view in full screen.
+	[Fact]
+	public async Task PlayerViewOfAMediaElementWithABackgroundIsBlackInFullscreen()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(element =>
+		{
+			element.ShouldShowPlaybackControls = true;
+			element.BackgroundColor = Colors.Red;
+		});
+
+		await HostAsync(mediaElement, _ =>
+		{
+			var playerView = GetPlayerView(mediaElement);
+			var button = GetFullscreenButton(mediaElement);
+
+			// Act
+			button.PerformClick();
+
+			// Assert
+			Assert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
+
+			// Act
+			mediaElement.BackgroundColor = Colors.Blue;
+
+			// Assert
+			Assert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
+
+			// Act
+			button.PerformClick();
+
+			// Assert
+			Assert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
+		});
+	}
+
 	[Fact]
 	public async Task FullscreenWithTheSystemBarsAlreadyHiddenStillMovesThePlayerLayout()
 	{
@@ -1638,6 +1675,8 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 
 		await activity.Destroyed.WaitAsync(TimeSpan.FromMilliseconds(activityDestroyTimeout));
 	}
+
+	static AColor GetPlayerBackgroundColor(PlayerView playerView) => Assert.IsType<ColorDrawable>(playerView.Background, exactMatch: false).Color;
 
 	static AView GetFullscreenButton(MediaElement mediaElement) => GetFullscreenButton(GetPlayerView(mediaElement));
 

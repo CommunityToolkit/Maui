@@ -16,6 +16,7 @@ using CommunityToolkit.Maui.DeviceTests.Runners.HeadlessRunner;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Maui.Platform;
+using AColor = Android.Graphics.Color;
 using AView = Android.Views.View;
 using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 using Rect = Android.Graphics.Rect;
@@ -163,6 +164,39 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 			// Up to Android 13, the activity can stop only after Android reported the end, on Android 12.0 up to about 14 seconds later
 			await WaitUntilAsync(() => !player.PlayWhenReady, "The video played on after its small window was closed.", videoWaitTimeout);
+		});
+	}
+
+	// Catches: the page showing through the transparent player view in the small window.
+	[Fact]
+	public async Task PlayerViewOfAMediaElementWithABackgroundIsBlackInPictureInPicture()
+	{
+		// Arrange
+		SkipWithoutPictureInPicture();
+
+		await WithPictureInPictureHostAsync(async (hostActivity, platformView, playerView) =>
+		{
+			platformView.ConnectMediaElement(CreateMediaElementWithVideo(), NullLogger.Instance);
+			var relativeLayout = GetLayout(platformView);
+			platformView.UpdatePlayerBackground(hasBackground: true);
+			Assert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
+
+			// Act
+			GetPictureInPictureButton(playerView).PerformClick();
+
+			// Assert
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode, "Picture-in-picture never started.", videoWaitTimeout);
+			Assert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
+
+			// Arrange
+			await WaitUntilAndroidRecordedPictureInPictureAsync();
+
+			// Act
+			hostActivity.MoveTaskToBack(true);
+
+			// Assert
+			await WaitUntilAsync(() => ParentHandle(relativeLayout) == platformView.Handle, "The video never went back on the page.", videoWaitTimeout);
+			Assert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
 		});
 	}
 
@@ -2023,6 +2057,8 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 	static int GetId(PlayerView playerView, string name) =>
 		playerView.Context?.Resources?.GetIdentifier(name, "id", playerView.Context.PackageName) ?? throw new InvalidOperationException("The PlayerView has no resources.");
+
+	static AColor GetPlayerBackgroundColor(PlayerView playerView) => Assert.IsType<ColorDrawable>(playerView.Background, exactMatch: false).Color;
 
 	static AView GetFullscreenButton(PlayerView playerView) =>
 		playerView.FindViewById(GetId(playerView, "exo_fullscreen")) ?? throw new InvalidOperationException("The PlayerView has no full-screen button.");
