@@ -520,13 +520,13 @@ public partial class TouchBehavior : BasePlatformBehavior<VisualElement>
 				// while its element is unloaded gets no detach, and keeping the children transparent until then would leave them so.
 				SetChildrenInputTransparent(false);
 			}
-			gestureManager.AbortAnimations(this, CancellationToken.None).SafeFireAndForget<TaskCanceledException>(ex => Trace.WriteLine(ex));
+			gestureManager.AbortAnimations(this, CancellationToken.None).SafeFireAndForget(static ex => Trace.WriteLine(ex));
 			View = value;
 
 			if (value is not null)
 			{
 				SetChildrenInputTransparent(ShouldMakeChildrenInputTransparent);
-				ForceUpdateState(CancellationToken.None, false).SafeFireAndForget<TaskCanceledException>(ex => Trace.WriteLine(ex));
+				ForceUpdateState(CancellationToken.None, false).SafeFireAndForget(static ex => Trace.WriteLine(ex));
 			}
 		}
 	}

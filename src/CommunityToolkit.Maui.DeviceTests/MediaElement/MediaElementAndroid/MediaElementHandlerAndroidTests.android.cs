@@ -129,6 +129,26 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 	}
 
 	[Fact]
+	public async Task AndroidViewTypeSetWhileAHandlerExists_IsUsedByTheNextHandler()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateMediaElementAsync(() => new MediaElement { AndroidViewType = AndroidViewType.SurfaceView, WidthRequest = 200, HeightRequest = 100 });
+
+		await WithHandlerAsync(mediaElement, _ =>
+		{
+			// Act
+			mediaElement.SetValue(MediaElement.AndroidViewTypeProperty, AndroidViewType.TextureView);
+
+			// Assert
+			AssertShowsTheVideoIn(AndroidViewType.SurfaceView, GetPlayerView(mediaElement));
+		});
+
+		// Act & Assert
+		await WithHandlerAsync(mediaElement, _ => AssertShowsTheVideoIn(AndroidViewType.TextureView, GetPlayerView(mediaElement)));
+	}
+
+	[Fact]
 	public async Task HandlerCreationThrowsNotSupportedForUnknownAndroidViewType()
 	{
 		SetupProbeBuilder();

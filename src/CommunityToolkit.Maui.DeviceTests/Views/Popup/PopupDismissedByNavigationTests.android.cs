@@ -91,6 +91,31 @@ public partial class PopupDismissedByNavigationTests
 		return RunInWindowAsync(page, page, hostShell: false, _ => PopupDismissedByNavigationScenarios.ClosePopupAsyncCalledAgainWhileThePopupClosesKeepsThePopupBelowOpen(page));
 	}
 
+	// A modal page is never presented in a Window without a handler, so a popup that waits for a modal page to close is only covered on iOS, Mac Catalyst and Windows
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(bool closeWithClosePopupAsync)
+	{
+		SetupBuilder();
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+
+		return RunInWindowAsync(shell, firstPage, hostShell: true, _ =>
+			PopupDismissedByNavigationScenarios.CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(shell, showWhileAModalPageCloses: false, closeWithClosePopupAsync));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task CloseBeforeThePopupHasOpenedClosesItOnceItHasOpenedWithoutAShell(bool closeWithClosePopupAsync)
+	{
+		SetupBuilder();
+		var page = new ContentPage();
+
+		return RunInWindowAsync(page, page, hostShell: false, _ =>
+			PopupDismissedByNavigationScenarios.CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(page, showWhileAModalPageCloses: false, closeWithClosePopupAsync));
+	}
+
 	[Fact]
 	public Task CloseCalledWhileShellNavigationRemovesThePopupCompletes()
 	{

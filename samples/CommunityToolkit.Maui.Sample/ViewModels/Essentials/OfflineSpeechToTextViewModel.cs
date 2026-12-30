@@ -196,14 +196,11 @@ public partial class OfflineSpeechToTextViewModel : BaseViewModel
 		// StartListenAsync is enabled again once the stop has completed, so an outcome that the stop reports cannot end the next session
 		CanStartListenExecute = true;
 
-		// A session that was stopped before its first result does not keep showing the prompt: Windows reports no RecognitionResultCompleted after StopListenAsync
+		// A session that was stopped before its first result does not keep showing the prompt: Android reports no RecognitionResultCompleted for a session that is stopped while it still starts
 		if (RecognitionText is beginSpeakingPrompt)
 		{
 			RecognitionText = string.Empty;
 		}
-
-		// Windows unsubscribes from StateChanged before it releases the recognizer, so no event refreshes the State label
-		OnPropertyChanged(nameof(State));
 	}
 
 	// The speech-to-text events can come on a background thread (Windows): the view model handles them on the main thread, where the buttons are updated.
