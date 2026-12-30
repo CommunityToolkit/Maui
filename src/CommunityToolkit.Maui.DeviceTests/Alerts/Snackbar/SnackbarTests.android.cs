@@ -580,6 +580,70 @@ public partial class SnackbarTests
 		});
 	}
 
+	// A form that shows an error at its first field while the keyboard is open: the message fits neither above the field nor behind the keyboard.
+	// .NET MAUI pans the window for the keyboard by default, and then Android does not tell Material about the keyboard.
+	[Theory]
+	[InlineData(false, SoftInput.AdjustPan)]
+	[InlineData(false, SoftInput.AdjustResize)]
+	[InlineData(true, SoftInput.AdjustPan)]
+	[InlineData(true, SoftInput.AdjustResize)]
+	public async Task SnackbarIsShownInFullAboveTheKeyboard(bool isAnchoredToAFieldAtTheTop, SoftInput softInputMode)
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await RunWithAFieldAtTheTopAsync(softInputMode, async (field, decorView) =>
+		{
+			await ShowKeyboardAsync(field, decorView);
+
+			// Act
+			await Snackbar.Make(CreateMessage(4), anchor: isAnchoredToAFieldAtTheTop ? field : null, duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+			// Assert
+			var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			await AssertEndsAboveTheKeyboardAsync(snackbarView, decorView);
+			var message = AlertsAndroid.GetMessageView(snackbarView);
+			Assert.Equal(4, message.LineCount);
+			Assert.False(IsEllipsized(message), "The message was cut off.");
+			Assert.True(GetTopOnScreen(snackbarView) >= GetTopOnScreen(decorView) + GetTopInset(decorView), "The snackbar covers the status bar.");
+		});
+	}
+
+	[Fact]
+	public async Task SnackbarFollowsTheKeyboardThatOpensAndCloses()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await RunWithAFieldAtTheTopAsync(SoftInput.AdjustPan, async (field, decorView) =>
+		{
+			await Snackbar.Make(CreateMessage(200), duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+			var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			await AssertFillsTheFreeHeightAsync(snackbarView);
+			var bottomWithoutKeyboard = GetBottomOnScreen(snackbarView);
+
+			// Act
+			await ShowKeyboardAsync(field, decorView);
+
+			// Assert
+			await AssertEndsAboveTheKeyboardAsync(snackbarView, decorView);
+			await AssertFillsTheFreeHeightAsync(snackbarView);
+
+			// Act
+			Assert.True(await SoftKeyboardHelpers.HideAsync(), "The keyboard did not close.");
+
+			// Assert
+			await AssertEventually(() => GetBottomOnScreen(snackbarView) == bottomWithoutKeyboard, timeout: 10000, message: "The snackbar did not go back to the bottom of the window.");
+			await AssertFillsTheFreeHeightAsync(snackbarView);
+		});
+	}
+
 	[Fact]
 	public async Task DisplaySnackbarExtensionForwardsTheVisualOptionsAndTheDurationToThePlatform()
 	{
@@ -1535,6 +1599,78 @@ public partial class SnackbarTests
 	}
 
 	static int GetTopInset(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Top ?? 0;
+
+	// A page at the size of the window, laid out edge to edge as .NET MAUI does, with a field below the status bar.
+	async Task RunWithAFieldAtTheTopAsync(SoftInput softInputMode, Func<Entry, View, Task> runTest)
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var window = AlertsAndroid.Activity.Window!;
+			var previousSoftInputMode = window.Attributes!.SoftInputMode;
+			var field = new Entry { Text = "Field", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Start };
+			var page = new ContentPage { Content = new Grid { Padding = new Thickness(0, 60, 0, 0), Children = { field } } };
+			page.ToHandler(MauiContext);
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(field);
+			var pageView = (View)page.Handler!.PlatformView!;
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
+			window.SetSoftInputMode(softInputMode);
+			AlertsAndroid.Content.AddView(pageView, 0);
+			try
+			{
+				await AssertEventually(() => pageView.Height > 0, timeout: 10000, message: "The page was never laid out.");
+				await runTest(field, window.DecorView);
+			}
+			finally
+			{
+				(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
+				await SoftKeyboardHelpers.HideAsync();
+				AlertsAndroid.Content.RemoveView(pageView);
+				page.Handler?.DisconnectHandler();
+				window.SetSoftInputMode(previousSoftInputMode);
+				WindowCompat.SetDecorFitsSystemWindows(window, true);
+			}
+		});
+	}
+
+	// Android 11 and 12 can lose the request for a keyboard that comes right after another test hid it, although they answer that they show it.
+	static async Task ShowKeyboardAsync(Entry field, View decorView)
+	{
+		const int maximumRequests = 5;
+
+		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(decorView);
+
+		for (var request = 1; request <= maximumRequests; request++)
+		{
+			Assert.True(await SoftKeyboardHelpers.TryShowAsync(field), "The keyboard could not be shown.");
+
+			if (await Wait(() => GetKeyboardHeight(decorView) > 0, timeout: 2000))
+			{
+				return;
+			}
+		}
+
+		Assert.Fail($"The keyboard did not open after {maximumRequests} requests: {SoftKeyboardHelpers.Describe()}.");
+	}
+
+	static int GetKeyboardHeight(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;
+
+	// The visible display frame comes from the window manager, not from the window insets that the toolkit reads.
+	static async Task AssertEndsAboveTheKeyboardAsync(View snackbarView, View decorView)
+	{
+		var endsAboveTheKeyboard = await Wait(() => GetGap() is >= 0 and var gap && gap < 2 * GetMaterialMargin(), timeout: 10000);
+
+		Assert.True(endsAboveTheKeyboard, $"The snackbar ends {GetGap()} px above the keyboard: {SoftKeyboardHelpers.Describe()}.");
+
+		int GetGap()
+		{
+			using var visibleFrame = new Android.Graphics.Rect();
+			decorView.GetWindowVisibleDisplayFrame(visibleFrame);
+
+			return visibleFrame.Bottom - GetBottomOnScreen(snackbarView);
+		}
+
+		int GetMaterialMargin() => Assert.IsType<FrameLayout.LayoutParams>(snackbarView.LayoutParameters).TopMargin;
+	}
 
 	static bool IsPortrait(View decorView) => decorView.Height > decorView.Width;
 

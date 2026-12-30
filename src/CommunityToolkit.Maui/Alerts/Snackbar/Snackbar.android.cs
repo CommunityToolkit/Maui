@@ -96,7 +96,7 @@ public partial class Snackbar
 			return true;
 		}
 
-		var insets = ViewCompat.GetRootWindowInsets(rootView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout());
+		var insets = ViewCompat.GetRootWindowInsets(rootView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout() | WindowInsetsCompat.Type.Ime());
 		var topInset = insets?.Top ?? 0;
 		var freeHeight = rootView.Height - topInset - (insets?.Bottom ?? 0);
 		var freeHeightAbove = GetTopOnScreen(anchorView) - GetTopOnScreen(rootView) - topInset;
@@ -206,6 +206,11 @@ public partial class Snackbar
 		if (PlatformSnackbar.AnchorView is View anchorView && !HasRoomAbove(anchorView, snackbarView, parentView))
 		{
 			PlatformSnackbar.SetAnchorView(null);
+		}
+
+		if (PlatformSnackbar.AnchorView is null)
+		{
+			SnackbarKeyboardAvoider.KeepAboveTheKeyboard(snackbarView);
 		}
 
 		PlatformSnackbar.Show();
