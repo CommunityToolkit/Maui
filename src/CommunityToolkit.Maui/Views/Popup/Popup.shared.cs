@@ -18,6 +18,7 @@ namespace CommunityToolkit.Maui.Views;
 /// <para>
 /// When a <see cref="View"/> that is not a <see cref="Popup"/> is displayed, the <see cref="Popup"/> created to contain it binds its <see cref="Margin"/>, <see cref="HorizontalOptions"/>, <see cref="VerticalOptions"/>, <see cref="VisualElement.Background"/>, <see cref="VisualElement.BackgroundColor"/>
 /// and, when the <see cref="View"/> has a <c>Padding</c> property, <see cref="Padding"/> to those of the <see cref="View"/>, so a <see cref="Style"/> cannot set them.
+/// The margin and the padding of the <see cref="View"/> are applied once: its margin is the space around the <see cref="Popup"/>, not inside it, and while it has a padding, the <see cref="Padding"/> of the <see cref="Popup"/> is 0.
 /// A margin or padding of the <see cref="View"/> that is 0 on every side gives the <see cref="Popup"/> <see cref="DefaultPopupSettings.Margin"/> or <see cref="DefaultPopupSettings.Padding"/> instead.
 /// </para>
 /// <para>
@@ -26,7 +27,7 @@ namespace CommunityToolkit.Maui.Views;
 /// The values of <see cref="VisualElement.WidthRequest"/> and <see cref="VisualElement.HeightRequest"/> do not change.
 /// </para>
 /// </remarks>
-public partial class Popup : ContentView, IPaddingElement, IView
+public partial class Popup : ContentView, IPaddingElement, IView, IPadding
 {
 	Size maximumDisplaySize = new(double.PositiveInfinity, double.PositiveInfinity);
 	bool hasBeenClosed;
@@ -103,6 +104,14 @@ public partial class Popup : ContentView, IPaddingElement, IView
 	// not of the Popup inside it: keep the implementation of View, which returns View.Margin
 	Thickness IView.Margin => base.Margin;
 
+	// Popup.Margin already applies the margin of a View shown as a popup around the PopupBorder. .NET MAUI's layout applies it again inside the Popup,
+	// so the padding that the layout uses is smaller by that margin, which leaves the View unchanged. The layout skips a hidden View together with its margin
+	Thickness IPadding.Padding => IsCreatedFromView && Content is View { IsVisible: true } view
+		? new Thickness(Padding.Left - view.Margin.Left, Padding.Top - view.Margin.Top, Padding.Right - view.Margin.Right, Padding.Bottom - view.Margin.Bottom)
+		: Padding;
+
+	internal bool IsCreatedFromView { get; init; }
+
 	/// <summary>
 	/// Close the Popup.
 	/// </summary>
@@ -110,10 +119,11 @@ public partial class Popup : ContentView, IPaddingElement, IView
 	/// <returns>A <see cref="Task"/> that completes when the popup has closed.</returns>
 	/// <remarks>
 	/// It is safe to call this method more than once, for example when the user taps a close button twice, or taps outside of the popup right before the app closes it.
+	/// When the popup has not opened yet, for example because another popup is still opening, this method waits until it has opened and then closes it.
 	/// While the popup is closing, this method waits until it has closed. After the popup has closed, this method does nothing.
 	/// The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowPopupAsync</c> returned completes.
 	/// </remarks>
-	/// <exception cref="PopupNotFoundException">Thrown when the popup has not been shown.</exception>
+	/// <exception cref="PopupNotFoundException">Thrown when the popup has not been shown, or when it never opens, for example because the token passed to <c>ShowPopupAsync</c> is canceled first.</exception>
 	/// <exception cref="PopupBlockedException">Thrown when another page or popup is shown above the popup. The popup stays open.</exception>
 	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	public virtual Task CloseAsync(CancellationToken token = default) => ClosePopupPageAsync(new PopupResult(false), token);
@@ -233,12 +243,13 @@ public partial class Popup<T> : Popup
 	/// <param name="result">Popup result</param>
 	/// <param name="token">Cancels this call until it starts to close the popup. A close that has already started is not stopped.</param>
 	/// <returns>A <see cref="Task"/> that completes when the popup has closed.</returns>
-	/// <exception cref="PopupNotFoundException">Thrown when the popup has not been shown.</exception>
+	/// <exception cref="PopupNotFoundException">Thrown when the popup has not been shown, or when it never opens, for example because the token passed to <c>ShowPopupAsync</c> is canceled first.</exception>
 	/// <exception cref="PopupBlockedException">Thrown when another page or popup is shown above the popup. The popup stays open.</exception>
 	/// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is canceled, or when the app cancels the navigation that removes the popup, for example in a <see cref="Window.ModalPopping"/>, <see cref="Microsoft.Maui.Controls.Application.ModalPopping"/> or <see cref="Shell.Navigating"/> handler. This call does not close the popup, which stays open unless something else closes it.</exception>
 	/// <remarks>
 	/// <para>
 	/// It is safe to call this method more than once, for example when the user taps a close button twice, or taps outside of the popup right before the app closes it.
+	/// When the popup has not opened yet, for example because another popup is still opening, this method waits until it has opened and then closes it.
 	/// While the popup is closing, this method waits until it has closed. After the popup has closed, this method does nothing. The popup returns the result of the call that closed it, and ignores <paramref name="result"/> of the other calls.
 	/// The code after every call runs, so do work that must happen once, such as navigating to another page, after the task that <c>ShowPopupAsync</c> returned completes.
 	/// </para>

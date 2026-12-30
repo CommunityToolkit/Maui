@@ -11,6 +11,9 @@ public sealed partial class SpeechToTextImplementation
 {
 	const uint privacyStatementDeclinedCode = 0x80045509;
 
+	// Windows raises Completed within milliseconds of a stop: the limit only keeps a session that never raises it from blocking the stop
+	static readonly TimeSpan maximumCompletionDelay = TimeSpan.FromSeconds(5);
+
 	string recognitionText = string.Empty;
 	SpeechRecognizer? speechRecognizer;
 	SpeechToTextOptions? speechToTextOptions;
@@ -46,6 +49,15 @@ public sealed partial class SpeechToTextImplementation
 	{
 		await StopRecording(CancellationToken.None);
 	}
+
+	// A session that AutoStopSilenceTimeout ends has the status TimeoutExceeded: the user finished speaking, so what was recognized is the result
+	// https://learn.microsoft.com/windows/apps/design/input/enable-continuous-dictation
+	static SpeechToTextResult CreateSessionResult(SpeechRecognitionResultStatus status, string recognizedText) => status switch
+	{
+		SpeechRecognitionResultStatus.Success or SpeechRecognitionResultStatus.TimeoutExceeded => SpeechToTextResult.Success(recognizedText),
+		SpeechRecognitionResultStatus.UserCanceled => new SpeechToTextResult(recognizedText, new TaskCanceledException("Operation cancelled")),
+		_ => SpeechToTextResult.Failed(new Exception(status.ToString()))
+	};
 
 	// Windows.Media.SpeechRecognition listens to the capture device only, so a stream is recognized offline with System.Speech
 	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
@@ -97,20 +109,7 @@ public sealed partial class SpeechToTextImplementation
 	void OnCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args)
 	{
 		Volatile.Write(ref didListeningSessionComplete, true);
-
-		switch (args.Status)
-		{
-			case SpeechRecognitionResultStatus.Success:
-				OnRecognitionResultCompleted(SpeechToTextResult.Success(recognitionText));
-				break;
-			case SpeechRecognitionResultStatus.UserCanceled:
-				OnRecognitionResultCompleted(new SpeechToTextResult(recognitionText,
-					new TaskCanceledException("Operation cancelled")));
-				break;
-			default:
-				OnRecognitionResultCompleted(SpeechToTextResult.Failed(new Exception(args.Status.ToString())));
-				break;
-		}
+		OnRecognitionResultCompleted(CreateSessionResult(args.Status, recognitionText));
 	}
 
 	void ResultGenerated(SpeechContinuousRecognitionSession sender,
@@ -134,12 +133,22 @@ public sealed partial class SpeechToTextImplementation
 			return;
 		}
 
+		var sessionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
 		try
 		{
 			if (recognizer.State != SpeechRecognizerState.Idle)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
+
+				// Handlers run in the order they were added, so OnCompleted has reported the result once this one runs
+				recognizer.ContinuousRecognitionSession.Completed += OnStoppedSessionCompleted;
+
+				if (await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime))
+				{
+					// StopAsync can end before the session raises Completed, and the release below would lose the event and with it the result
+					await IsStillStoredAfter(sessionCompletedSource.Task.WaitAsync(maximumCompletionDelay, cancellationToken), recognizer, lifetime);
+				}
 			}
 		}
 		catch
@@ -148,7 +157,7 @@ public sealed partial class SpeechToTextImplementation
 		}
 		finally
 		{
-			// The session raises RecognitionResultCompleted and StateChanged while StopAsync runs: a start from a handler of either releases this
+			// The session raises RecognitionResultCompleted and StateChanged while this stop waits: a start from a handler of either releases this
 			// recognizer before it stores its own, and so does a second stop that ran meanwhile. A closed recognizer must not be used again
 			if (ReferenceEquals(recognizer, speechRecognizer))
 			{
@@ -158,9 +167,12 @@ public sealed partial class SpeechToTextImplementation
 				recognizer.StateChanged -= SpeechRecognizer_StateChanged;
 				recognizer.ContinuousRecognitionSession.ResultGenerated -= ResultGenerated;
 				recognizer.ContinuousRecognitionSession.Completed -= OnCompleted;
+				recognizer.ContinuousRecognitionSession.Completed -= OnStoppedSessionCompleted;
 				lifetime.Release(recognizer);
 			}
 		}
+
+		void OnStoppedSessionCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args) => sessionCompletedSource.TrySetResult();
 	}
 
 	// A released recognizer's operations get no token, so they may take long or never end: waiting for one could hang the caller. A recognizer that is
