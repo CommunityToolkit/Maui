@@ -170,6 +170,60 @@ public class PopupCloseBeforeOpenedTests : BaseViewTest
 		Assert.Empty(window.Navigation.ModalStack);
 	});
 
+	// A canceled wait leaves the queue of the semaphore a little later, so the popup that opens can still hand the semaphore to the canceled CloseAsync.
+	// The callbacks of a token run in reverse order, so the callback of the test runs first and holds back the cancellation of that wait until CloseAsync has completed.
+	[Fact(Timeout = (int)TestDuration.Medium)]
+	public void CloseAsync_ShouldThrowOperationCanceledExceptionAndLeaveThePopupOpen_WhenItGetsItsTurnAfterItsTokenIsCanceled() => AsyncContext.Run(async () =>
+	{
+		// Arrange
+		var navigation = SetRootPage(RootPageType.ContentPage);
+		var popup = new Popup();
+		var closedCount = 0;
+		popup.Closed += (_, _) => closedCount++;
+		var navigationSemaphore = GetNavigationSemaphore();
+		await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
+		using var closeCancellationTokenSource = new CancellationTokenSource();
+		using var closeCompletedEvent = new ManualResetEventSlim();
+		var showPopupTask = navigation.ShowPopupAsync(popup, PopupOptions.Empty, TestContext.Current.CancellationToken);
+		var closeTask = CloseAndSignalAsync();
+		var didCloseCompleteBeforeItsWaitWasCanceled = false;
+		await using var registration = closeCancellationTokenSource.Token.Register(() =>
+		{
+			navigationSemaphore.Release();
+			didCloseCompleteBeforeItsWaitWasCanceled = closeCompletedEvent.Wait(completionTimeout);
+		});
+
+		// Act
+		await Task.Factory.StartNew(closeCancellationTokenSource.Cancel, TestContext.Current.CancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+		// Assert
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => closeTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken));
+		Assert.True(didCloseCompleteBeforeItsWaitWasCanceled);
+		Assert.IsType<PopupPage>(Assert.Single(navigation.ModalStack));
+		Assert.Equal(0, closedCount);
+		Assert.False(showPopupTask.IsCompleted);
+
+		// Act
+		await popup.CloseAsync(TestContext.Current.CancellationToken).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+
+		// Assert
+		await showPopupTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		Assert.Empty(navigation.ModalStack);
+		Assert.Equal(1, navigationSemaphore.CurrentCount);
+
+		async Task CloseAndSignalAsync()
+		{
+			try
+			{
+				await popup.CloseAsync(closeCancellationTokenSource.Token);
+			}
+			finally
+			{
+				closeCompletedEvent.Set();
+			}
+		}
+	});
+
 	// Release hands the semaphore to the waiting call, which continues only when the test awaits, so the token is always canceled in between
 	[Theory(Timeout = (int)TestDuration.Medium)]
 	[InlineData(RootPageType.Shell)]
