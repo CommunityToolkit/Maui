@@ -1,33 +1,54 @@
 using System.Diagnostics;
 using System.Reflection;
-using System.Runtime.CompilerServices;
+using Android.Speech;
 using CommunityToolkit.Maui.Media;
+using Microsoft.Maui.ApplicationModel;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// The recognizers that RecognizeAsync keeps cannot be asked whether they were destroyed, and Destroy() runs only when one is released,
-// so the tests count the entries of the implementation's replacedSessions list that have no listener (the kept stream recognizers).
+// A recognizer cannot be asked whether it was destroyed, and Destroy() runs only when EndedSpeechRecognizers releases one, so the tests count
+// the recognizers that it keeps for the recognition service of an implementation.
 static class SpeechKeptRecognizerSupport
 {
 	const string fileRecognitionListenerName = "FileRecognitionListener";
 
 	static readonly TimeSpan idleReleaseMargin = TimeSpan.FromSeconds(5);
+	static readonly TimeSpan teardownAllowance = TimeSpan.FromSeconds(1);
 
-	public static TimeSpan IdleReleaseTimeout => ReadIdleReleaseDelay() + idleReleaseMargin;
+	public static TimeSpan IdleReleaseTimeout => EndedSpeechRecognizers.IdleReleaseDelay + idleReleaseMargin;
 
 	// Every observed count and flag goes through this method, so that they are easy to log instead of assert while investigating
 	public static void AssertObservedValue<T>(string checkName, T actual, T expected, TimeSpan? timeSinceLastRecognizeAsync = null)
 	{
 		if (timeSinceLastRecognizeAsync is TimeSpan elapsed)
 		{
-			Assert.True(elapsed < ReadIdleReleaseDelay(), $"{checkName}: {elapsed.TotalSeconds:F1} s passed since RecognizeAsync returned, so the idle release may have run before the count was read.");
+			Assert.True(elapsed < EndedSpeechRecognizers.IdleReleaseDelay, $"{checkName}: {elapsed.TotalSeconds:F1} s passed since RecognizeAsync returned, so the idle release may have run before the count was read.");
 		}
 
 		Assert.Equal(expected, actual);
 	}
 
-	// idleReleaseDelay is private, so the tests reach it by reflection
-	public static TimeSpan ReadIdleReleaseDelay() => (TimeSpan)typeof(AndroidFileSpeechRecognition).GetField("idleReleaseDelay", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+	// The recognizers of earlier tests are kept too, whichever instance used them. The pause lets Android finish the teardown before the test starts a session.
+	public static async Task ReleaseRecognizersOfEarlierTestsAsync()
+	{
+		var didReleaseRecognizers = await MainThread.InvokeOnMainThreadAsync(() =>
+		{
+			var hadRecognizers = EndedSpeechRecognizers.HasRecognizer(isOnDevice: false) || EndedSpeechRecognizers.HasRecognizer(isOnDevice: true);
+			ReleaseRecognizers();
+			return hadRecognizers;
+		});
+
+		if (didReleaseRecognizers)
+		{
+			await Task.Delay(teardownAllowance);
+		}
+	}
+
+	public static void ReleaseRecognizers()
+	{
+		EndedSpeechRecognizers.ReleaseRecognizers(isOnDevice: false);
+		EndedSpeechRecognizers.ReleaseRecognizers(isOnDevice: true);
+	}
 
 	public static async Task<int> WaitForCountAsync(Func<Task<int>> readCount, int expected, TimeSpan timeout)
 	{
@@ -48,17 +69,9 @@ static class SpeechKeptRecognizerSupport
 		return count;
 	}
 
-	public static int CountKeptStreamRecognizers(ISpeechToText speech) => GetKeptStreamRecognizers(speech).Length;
+	public static int CountKeptRecognizers(ISpeechToText speech) => GetKeptRecognizers(speech).Length;
 
-	public static int CountReplacedSessions(ISpeechToText speech) => GetReplacedSessions(speech).Count;
-
-	public static int CountListeningSessions(ISpeechToText speech) => GetReplacedSessions(speech).Count(session => session.Listener is not null);
-
-	public static object[] GetKeptStreamRecognizers(ISpeechToText speech) => [.. GetReplacedSessions(speech).Where(session => session.Listener is null).Select(session => session.Recognizer)];
-
-	public static int GetIdleReleaseGeneration(ISpeechToText speech) => SpeechInternals.GetValueField<int>(speech, "idleReleaseGeneration");
-
-	public static void ReleaseWhenIdle(ISpeechToText speech, int generation) => SpeechInternals.Invoke(speech, "ReleaseReplacedSessionsWhenIdle", generation);
+	public static SpeechRecognizer[] GetKeptRecognizers(ISpeechToText speech) => EndedSpeechRecognizers.GetRecognizers(isOnDevice: speech is OfflineSpeechToTextImplementation);
 
 	public static string? GetListenerPhase(ISpeechToText speech)
 	{
@@ -88,16 +101,4 @@ static class SpeechKeptRecognizerSupport
 
 	static PropertyInfo GetListenerProperty(ISpeechToText speech, string name) =>
 		SpeechInternals.GetNestedType(speech, "SpeechRecognitionListener").GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new MissingMemberException(name);
-
-	static List<(object Recognizer, object? Listener)> GetReplacedSessions(ISpeechToText speech)
-	{
-		List<(object, object?)> sessions = [];
-		foreach (var session in SpeechInternals.GetField<System.Collections.IEnumerable>(speech, "replacedSessions") ?? throw new MissingFieldException("replacedSessions"))
-		{
-			var entry = (ITuple)session;
-			sessions.Add((entry[0]!, entry[1]));
-		}
-
-		return sessions;
-	}
 }
