@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.UnitTests.Mocks;
 using CommunityToolkit.Maui.Views;
@@ -305,6 +306,179 @@ public class CameraViewTests : BaseViewTest
 		var second = await cameraView.CaptureImage(TakePlatformPicture, TestContext.Current.CancellationToken);
 
 		Assert.NotSame(first, second);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsBusy_WhileACaptureRuns_IsTrueUntilTheCaptureReturnsItsImage()
+	{
+		// Arrange
+		var isBusyValues = RecordIsBusyValues(cameraView);
+		using var image = new MemoryStream([1]);
+
+		// Act
+		var captureTask = cameraView.CaptureImage(static _ => ValueTask.CompletedTask, TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.True(cameraView.IsBusy);
+
+		// Act
+		((ICameraView)cameraView).OnMediaCaptured(image);
+		await captureTask;
+
+		// Assert
+		Assert.False(cameraView.IsBusy);
+		Assert.Equal([true, false], isBusyValues);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsBusy_WhenThePlatformReportsAFailure_BecomesFalse()
+	{
+		// Arrange
+		var isBusyValues = RecordIsBusyValues(cameraView);
+
+		// Act
+		var captureTask = cameraView.CaptureImage(_ =>
+		{
+			((ICameraView)cameraView).OnMediaCapturedFailed("The platform failed.");
+			return ValueTask.CompletedTask;
+		}, TestContext.Current.CancellationToken);
+		await Assert.ThrowsAsync<CameraException>(() => captureTask);
+
+		// Assert
+		Assert.False(cameraView.IsBusy);
+		Assert.Equal([true, false], isBusyValues);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsBusy_WhenThePlatformCaptureThrows_BecomesFalse()
+	{
+		// Arrange
+		var isBusyValues = RecordIsBusyValues(cameraView);
+
+		// Act
+		var captureTask = cameraView.CaptureImage(static _ => throw new CameraException("The capture could not start."), TestContext.Current.CancellationToken);
+		await Assert.ThrowsAsync<CameraException>(() => captureTask);
+
+		// Assert
+		Assert.False(cameraView.IsBusy);
+		Assert.Equal([true, false], isBusyValues);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsBusy_WhenTheCaptureIsCanceled_BecomesFalse()
+	{
+		// Arrange
+		using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		var isBusyValues = RecordIsBusyValues(cameraView);
+		var captureTask = cameraView.CaptureImage(static _ => ValueTask.CompletedTask, cancellation.Token);
+
+		// Act
+		cancellation.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => captureTask);
+
+		// Assert
+		Assert.False(cameraView.IsBusy);
+		Assert.Equal([true, false], isBusyValues);
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsBusy_WhenAWaitingCaptureIsCanceled_StaysTrueForTheRunningCapture()
+	{
+		// Arrange
+		using var cancellation = new CancellationTokenSource();
+		using var image = new MemoryStream([1]);
+		var isBusyValues = RecordIsBusyValues(cameraView);
+		var runningCaptureTask = cameraView.CaptureImage(static _ => ValueTask.CompletedTask, TestContext.Current.CancellationToken);
+		var waitingCaptureTask = cameraView.CaptureImage(static _ => ValueTask.CompletedTask, cancellation.Token);
+
+		// Act
+		cancellation.Cancel();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waitingCaptureTask);
+
+		// Assert
+		Assert.True(cameraView.IsBusy);
+		Assert.Equal([true], isBusyValues);
+
+		// Act
+		((ICameraView)cameraView).OnMediaCaptured(image);
+		await runningCaptureTask;
+
+		// Assert
+		Assert.False(cameraView.IsBusy);
+		Assert.Equal([true, false], isBusyValues);
+	}
+
+	[Theory(Timeout = (int)TestDuration.Short)]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task CaptureImage_AfterAnIsBusyChangedHandlerThrew_CapturesAgain(bool isBusyValueThatThrows)
+	{
+		// Arrange
+		using var firstImage = new MemoryStream([1]);
+		using var secondImage = new MemoryStream([2]);
+		cameraView.PropertyChanged += ThrowOnIsBusyChanged;
+		var exception = await Record.ExceptionAsync(() => cameraView.CaptureImage(DeliverPhoto(firstImage), TestContext.Current.CancellationToken));
+		cameraView.PropertyChanged -= ThrowOnIsBusyChanged;
+
+		// Act
+		var captured = await cameraView.CaptureImage(DeliverPhoto(secondImage), TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.Equal("The IsBusy handler failed.", Assert.IsType<InvalidOperationException>(exception).Message);
+		Assert.Same(secondImage, captured);
+
+		void ThrowOnIsBusyChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == nameof(CameraView.IsBusy) && cameraView.IsBusy == isBusyValueThatThrows)
+			{
+				throw new InvalidOperationException("The IsBusy handler failed.");
+			}
+		}
+	}
+
+	[Fact(Timeout = (int)TestDuration.Short)]
+	public async Task IsBusy_WhenTheCaptureRunsOffTheMainThread_ChangesOnTheMainThreadToTheCurrentState()
+	{
+		// Arrange
+		var dispatchedActions = new Queue<Action>();
+		DispatcherProvider.SetCurrent(new QueueingDispatcherProvider(dispatchedActions));
+		var view = new CameraView();
+		var isBusyValues = RecordIsBusyValues(view);
+		using var firstImage = new MemoryStream([1]);
+		using var secondImage = new MemoryStream([2]);
+
+		// Act
+		var firstCaptureTask = view.CaptureImage(static _ => ValueTask.CompletedTask, TestContext.Current.CancellationToken);
+
+		// Assert
+		Assert.False(view.IsBusy);
+
+		// Act
+		dispatchedActions.Dequeue().Invoke();
+
+		// Assert
+		Assert.True(view.IsBusy);
+
+		// Act
+		((ICameraView)view).OnMediaCaptured(firstImage);
+		await firstCaptureTask;
+		var secondCaptureTask = view.CaptureImage(static _ => ValueTask.CompletedTask, TestContext.Current.CancellationToken);
+		dispatchedActions.Dequeue().Invoke();
+
+		// Assert
+		Assert.True(view.IsBusy);
+
+		// Act
+		((ICameraView)view).OnMediaCaptured(secondImage);
+		await secondCaptureTask;
+		while (dispatchedActions.TryDequeue(out var updateIsBusy))
+		{
+			updateIsBusy();
+		}
+
+		// Assert
+		Assert.False(view.IsBusy);
+		Assert.Equal([true, false], isBusyValues);
 	}
 
 	[Theory(Timeout = (int)TestDuration.Short)]
@@ -967,6 +1141,20 @@ public class CameraViewTests : BaseViewTest
 		});
 
 	static void ThrowingSubscriber(object? sender, MediaCapturedEventArgs e) => throw new InvalidOperationException("The subscriber failed.");
+
+	static List<bool> RecordIsBusyValues(CameraView view)
+	{
+		var isBusyValues = new List<bool>();
+		view.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName == nameof(CameraView.IsBusy))
+			{
+				isBusyValues.Add(view.IsBusy);
+			}
+		};
+
+		return isBusyValues;
+	}
 
 	static byte[] ReadAll(Stream stream)
 	{
