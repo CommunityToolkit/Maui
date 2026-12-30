@@ -531,8 +531,18 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	{
 	}
 
+	/// <summary>
+	/// Occurs when ExoPlayer changes the tracks of the media.
+	/// </summary>
+	/// <paramref name="tracks">The tracks of the media that the player has now.</paramref>
+	/// <remarks>
+	/// This is part of the <see cref="IPlayerListener"/> implementation.
+	/// While this method does not seem to have any references, it's invoked at runtime.
+	/// </remarks>
 	public void OnTracksChanged(Tracks? tracks)
 	{
+		// PlayerView hides its subtitle button unless it is told to show it
+		PlayerView?.SetShowSubtitleButton(HasSubtitlesToChoose(tracks));
 	}
 
 	protected virtual partial void PlatformPlay()
@@ -982,6 +992,14 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			client.Dispose();
 		}
 	}
+
+	static bool HasSubtitlesToChoose(Tracks? tracks) =>
+		tracks?.Groups?.OfType<Tracks.Group>().Any(static group => group.Type is C.TrackTypeText && group.IsSupported && !IsUndeclaredClosedCaptions(group.GetTrackFormat(0))) is true;
+
+	// ExoPlayer can report a closed caption track for an MPEG-TS stream that declares none, whether the stream has captions or not. Only a declared
+	// track names its channel.
+	static bool IsUndeclaredClosedCaptions(Format? format) =>
+		format is not null && format.SampleMimeType is MimeTypes.ApplicationCea608 or MimeTypes.ApplicationCea708 && format.AccessibilityChannel is Format.NoValue;
 
 	static void StopAndUnbind(BoundServiceConnection boundServiceConnection)
 	{
