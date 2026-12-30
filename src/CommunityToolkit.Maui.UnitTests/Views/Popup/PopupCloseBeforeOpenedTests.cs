@@ -326,6 +326,38 @@ public class PopupCloseBeforeOpenedTests : BaseViewTest
 		Assert.False(middleTask.IsCompleted);
 	});
 
+	[Theory(Timeout = (int)TestDuration.Medium)]
+	[InlineData(RootPageType.Shell)]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	public void ClosePopupAsync_ShouldCloseThePopupThatIsWaitingToOpen_WhenThePreviousPopupIsStillClosing(RootPageType rootPageType) => AsyncContext.Run(async () =>
+	{
+		// Arrange
+		var navigation = SetRootPage(rootPageType);
+		var window = GetFirstWindow();
+		var loadingTasksSource = new TaskCompletionSource<(Task ShowPopupTask, Task CloseTask)>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var previousShowPopupTask = navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
+		await WaitForModalStackCountAsync(navigation, 1);
+		window.ModalPopping += HandleModalPopping;
+
+		// Act
+		await navigation.ClosePopupAsync(TestContext.Current.CancellationToken).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		var (loadingShowPopupTask, loadingCloseTask) = await loadingTasksSource.Task.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		await loadingCloseTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+
+		// Assert
+		await previousShowPopupTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		await loadingShowPopupTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		Assert.Empty(navigation.ModalStack);
+
+		void HandleModalPopping(object? sender, ModalPoppingEventArgs e)
+		{
+			window.ModalPopping -= HandleModalPopping;
+			var showPopupTask = navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, TestContext.Current.CancellationToken);
+			loadingTasksSource.SetResult((showPopupTask, navigation.ClosePopupAsync(TestContext.Current.CancellationToken)));
+		}
+	});
+
 	// With a Shell as the root page, .NET MAUI pushes both popups onto the navigation stack of the modal NavigationPage
 	[Fact(Timeout = (int)TestDuration.Medium)]
 	public void ClosePopupAsync_ShouldCloseOnlyTheMostRecentPopup_WhenItIsWaitingToOpenOnTopOfAModalNavigationPage() => AsyncContext.Run(async () =>
