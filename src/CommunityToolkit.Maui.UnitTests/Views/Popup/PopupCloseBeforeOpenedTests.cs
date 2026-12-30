@@ -170,6 +170,65 @@ public class PopupCloseBeforeOpenedTests : BaseViewTest
 		Assert.Empty(window.Navigation.ModalStack);
 	});
 
+	// Release hands the semaphore to the waiting call, which continues only when the test awaits, so the token is always canceled in between
+	[Theory(Timeout = (int)TestDuration.Medium)]
+	[InlineData(RootPageType.Shell)]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	public void CloseAsync_ShouldThrowOperationCanceledExceptionAndKeepThePopupOpen_WhenItsTokenIsCanceledAsItsWaitForAnotherPopupEnds(RootPageType rootPageType) => AsyncContext.Run(async () =>
+	{
+		// Arrange
+		var navigation = SetRootPage(rootPageType);
+		var popup = new Popup();
+		var closedCount = 0;
+		popup.Closed += (_, _) => closedCount++;
+		var showPopupTask = navigation.ShowPopupAsync(popup, PopupOptions.Empty, TestContext.Current.CancellationToken);
+		await WaitForModalStackCountAsync(navigation, 1);
+		var navigationSemaphore = GetNavigationSemaphore();
+		await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
+		using var closeCancellationTokenSource = new CancellationTokenSource();
+		var closeTask = popup.CloseAsync(closeCancellationTokenSource.Token);
+
+		// Act
+		navigationSemaphore.Release();
+		closeCancellationTokenSource.Cancel();
+
+		// Assert
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => closeTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken));
+		Assert.IsType<PopupPage>(Assert.Single(navigation.ModalStack));
+		Assert.False(showPopupTask.IsCompleted);
+		Assert.Equal(0, closedCount);
+		Assert.Equal(1, navigationSemaphore.CurrentCount);
+
+		// Act
+		await popup.CloseAsync(TestContext.Current.CancellationToken).WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+
+		// Assert
+		await showPopupTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken);
+		Assert.Equal(1, closedCount);
+		Assert.Empty(navigation.ModalStack);
+	});
+
+	[Fact(Timeout = (int)TestDuration.Medium)]
+	public void ShowPopupAsync_ShouldThrowOperationCanceledExceptionAndShowNothing_WhenItsTokenIsCanceledAsItsWaitForAnotherPopupEnds() => AsyncContext.Run(async () =>
+	{
+		// Arrange
+		var navigation = SetRootPage(RootPageType.ContentPage);
+		var navigationSemaphore = GetNavigationSemaphore();
+		await navigationSemaphore.WaitAsync(TestContext.Current.CancellationToken);
+		using var showCancellationTokenSource = new CancellationTokenSource();
+		var showPopupTask = navigation.ShowPopupAsync(new Popup(), PopupOptions.Empty, showCancellationTokenSource.Token);
+
+		// Act
+		navigationSemaphore.Release();
+		showCancellationTokenSource.Cancel();
+
+		// Assert
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => showPopupTask.WaitAsync(completionTimeout, TestContext.Current.CancellationToken));
+		Assert.Empty(navigation.ModalStack);
+		Assert.Equal(1, navigationSemaphore.CurrentCount);
+	});
+
 	[Theory(Timeout = (int)TestDuration.Medium)]
 	[InlineData(PopupWaitsFor.AnotherPopup, false)]
 	[InlineData(PopupWaitsFor.AnotherPopup, true)]
