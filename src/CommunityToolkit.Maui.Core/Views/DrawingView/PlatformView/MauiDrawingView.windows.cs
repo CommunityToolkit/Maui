@@ -127,15 +127,10 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 	// ShouldClearOnFinish is set.
 	void OnReleased(uint pointerId)
 	{
-		if (!IsDrawingWith(pointerId))
+		if (IsDrawingWith(pointerId))
 		{
-			return;
+			OnFinish();
 		}
-
-		// Cleared before OnFinish raises DrawingLineCompleted: a handler that removes the view from its window makes WinUI raise PointerCaptureLost
-		// during that event, which must not cancel the line that was just completed.
-		isDrawing = false;
-		OnFinish();
 	}
 
 	void OnCanceled(uint pointerId)

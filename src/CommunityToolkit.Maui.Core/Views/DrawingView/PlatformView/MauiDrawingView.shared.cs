@@ -195,10 +195,13 @@ public partial class MauiDrawingView
 
 	void OnFinish()
 	{
+		// Cleared before DrawingLineCompleted is raised: a handler that disables the view, or that removes it from its window (WinUI then raises
+		// PointerCaptureLost), must not cancel the line that was just completed
+		isDrawing = false;
+
 		// The end of a gesture whose line was not started or was cancelled, because drawing is disabled, must not clear the finished lines
 		if (currentLine is null)
 		{
-			isDrawing = false;
 			return;
 		}
 
@@ -212,7 +215,6 @@ public partial class MauiDrawingView
 		}
 
 		currentLine = null;
-		isDrawing = false;
 	}
 
 	void OnCancel()

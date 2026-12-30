@@ -441,6 +441,29 @@ public partial class DrawingViewHandlerTests : CommunityToolkitHandlerTestBase
 	}
 
 	[Fact]
+	public Task DisablingInDrawingLineCompletedDoesNotCancelTheCompletedLine()
+	{
+		// Arrange
+		var drawingView = CreateDrawingView();
+
+		return Run(drawingView, (handler, platformView) =>
+		{
+			var recorder = new DrawingViewRecorder(drawingView);
+			EventHandler<DrawingLineCompletedEventArgs> disableDrawingView = (_, _) => drawingView.IsEnabled = false;
+			drawingView.DrawingLineCompleted += disableDrawingView;
+
+			// Act
+			DrawingViewTestPlatform.Stroke(platformView, (10, 10), (50, 50));
+
+			// Assert
+			Assert.False(drawingView.IsEnabled);
+			Assert.Same(Assert.Single(recorder.Completed), Assert.Single(drawingView.Lines));
+			Assert.Equal(0, recorder.Cancelled);
+			GC.KeepAlive(disableDrawingView);
+		});
+	}
+
+	[Fact]
 	public Task EnablingTheDrawingViewAgainDrawsTheNextLine()
 	{
 		// Arrange
