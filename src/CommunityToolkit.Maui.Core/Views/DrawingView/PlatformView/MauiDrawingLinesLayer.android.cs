@@ -14,7 +14,12 @@ sealed partial class MauiDrawingLinesLayer
 	bool TryPrepareImage(MauiDrawingView drawingView, ICanvas canvas, RectF dirtyRect)
 	{
 		var (width, height) = (drawingView.Width, drawingView.Height);
-		if (GetPlatformCanvas(canvas) is null || dirtyRect.IsEmpty || !IsImageSizeSupported(width, height))
+		if (GetPlatformCanvas(canvas) is not ACanvas platformCanvas
+			|| dirtyRect.IsEmpty
+			|| !IsImageSizeSupported(width, height)
+			// Android 8.1 and older draws nothing for a bitmap that is larger than the largest texture of the GPU
+			|| width > platformCanvas.MaximumBitmapWidth
+			|| height > platformCanvas.MaximumBitmapHeight)
 		{
 			return false;
 		}

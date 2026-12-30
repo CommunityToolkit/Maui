@@ -1,6 +1,7 @@
 using Android.Content;
 using Android.Views;
 using CommunityToolkit.Maui.Core.Views;
+using Microsoft.Maui.Graphics.Platform;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
@@ -172,6 +173,33 @@ public partial class MauiDrawingViewTests
 
 		// Assert
 		DrawingPixelAssert.SegmentHasColor(image, (20, 30), (20, 190), red, because: "the line reaches the bottom of the resized view");
+	});
+
+	// Android 8.1 and older draws nothing for a bitmap that is larger than the largest texture of the GPU. Only the canvas of a window has that limit.
+	[Fact]
+	public Task ViewThatIsHigherThanTheLargestBitmapOfTheCanvasKeepsNoImageOfItsLines() => WithViewAsync(async view =>
+	{
+		// Arrange
+		var maximumBitmapHeight = 0;
+		var drawnHeight = 0;
+		view.Lines.Add(CreateLineWithManyPoints(y: 50));
+		view.DrawAction = (canvas, _) =>
+		{
+			if (canvas is ScalingCanvas { ParentCanvas: PlatformCanvas { Canvas: Android.Graphics.Canvas { IsHardwareAccelerated: true } windowCanvas } })
+			{
+				maximumBitmapHeight = windowCanvas.MaximumBitmapHeight;
+				drawnHeight = view.Height;
+			}
+		};
+		await AssertionExtensions.AssertEventually(() => drawnHeight == view.Height, timeout: 5000, message: "The view was not drawn in its window.");
+		Assert.True(GetLinesLayer(view).HasImage);
+
+		// Act
+		view.LayoutParameters = new Android.Widget.FrameLayout.LayoutParams(20, maximumBitmapHeight + 1);
+		await AssertionExtensions.AssertEventually(() => drawnHeight == maximumBitmapHeight + 1, timeout: 5000, message: "The resized view was not drawn in its window.");
+
+		// Assert
+		Assert.False(GetLinesLayer(view).HasImage);
 	});
 
 	[Fact]
