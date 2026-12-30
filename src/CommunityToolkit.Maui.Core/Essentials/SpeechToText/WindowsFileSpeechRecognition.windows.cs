@@ -133,6 +133,11 @@ static class WindowsFileSpeechRecognition
 		using var samples = OpenSamples(waveFilePath);
 
 		using var engine = OfflineSpeechToTextImplementation.CreateSpeechRecognitionEngine(options.Culture);
+
+		// SAPI reaches the engine only through a weak reference, and this method is reachable only from the engine's own event handlers while it awaits RecognizeCompleted:
+		// without this handle a garbage collection ends the recognition without any event, and the returned task never completes
+		using var engineHandle = new GCHandle<SpeechRecognitionEngine>(engine);
+
 		engine.LoadGrammar(new DictationGrammar());
 		engine.SetInputToAudioStream(samples, new SpeechAudioFormatInfo((int)targetSampleRate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
 
