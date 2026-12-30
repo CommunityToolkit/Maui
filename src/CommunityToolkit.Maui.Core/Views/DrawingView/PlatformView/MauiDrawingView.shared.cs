@@ -219,7 +219,9 @@ public partial class MauiDrawingView
 
 	void OnCancel()
 	{
-		if (!IsDrawingEnabled)
+		// Android sends ACTION_CANCEL when a DrawingLineCompleted handler removes the view, for example by replacing the content of the page
+		var isLineBeingCompleted = currentLine is not null && !isDrawing;
+		if (!IsDrawingEnabled || isLineBeingCompleted)
 		{
 			return;
 		}

@@ -49,13 +49,20 @@ static partial class DrawingViewTestPlatform
 	internal static bool TouchCancel(MauiDrawingView view, double x, double y) => Send(view, MotionEventActions.Cancel, x * TouchDensity, y * TouchDensity);
 
 	/// <summary>Takes raw pixel coordinates, so tests can hit exact boundary values.</summary>
-	internal static bool Send(MauiDrawingView view, MotionEventActions action, double xPixels, double yPixels)
+	internal static bool Send(MauiDrawingView view, MotionEventActions action, double xPixels, double yPixels) =>
+		Send(view.OnTouchEvent, action, xPixels, yPixels);
+
+	/// <summary>Sends the touch through the parent, like the window does, so that the parent tracks which child receives the gesture.</summary>
+	internal static bool Dispatch(ViewGroup parent, MotionEventActions action, double x, double y) =>
+		Send(parent.DispatchTouchEvent, action, x * TouchDensity, y * TouchDensity);
+
+	static bool Send(Func<MotionEvent, bool> handleTouch, MotionEventActions action, double xPixels, double yPixels)
 	{
 		var now = SystemClock.UptimeMillis();
 		var motionEvent = MotionEvent.Obtain(now, now, action, (float)xPixels, (float)yPixels, 0) ?? throw new InvalidOperationException("MotionEvent.Obtain returned null.");
 		try
 		{
-			return view.OnTouchEvent(motionEvent);
+			return handleTouch(motionEvent);
 		}
 		finally
 		{

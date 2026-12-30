@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Views;
+using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -43,6 +44,28 @@ public partial class MauiDrawingViewTests
 
 		// Assert
 		AotSafeAssert.SequenceEqual(new[] { false }, parent.DisallowInterceptRequests);
+	});
+
+	// Android sends ACTION_CANCEL to a view that is removed while its parent still dispatches the gesture to it
+	[Fact]
+	public Task RemovingTheViewInDrawingLineCompletedDoesNotCancelTheCompletedLine() => WithView(view =>
+	{
+		// Arrange
+		var parent = (DrawingViewTestPlatform.RecordingFrameLayout)view.Parent!;
+		var recorder = new GestureRecorder(view);
+		EventHandler<MauiDrawingLineCompletedEventArgs> removeView = (_, _) => parent.RemoveView(view);
+		view.DrawingLineCompleted += removeView;
+
+		// Act
+		DrawingViewTestPlatform.Dispatch(parent, MotionEventActions.Down, 20, 20);
+		DrawingViewTestPlatform.Dispatch(parent, MotionEventActions.Move, 40, 40);
+		DrawingViewTestPlatform.Dispatch(parent, MotionEventActions.Up, 40, 40);
+
+		// Assert
+		Assert.Null(view.Parent);
+		Assert.Same(Assert.Single(recorder.Completed), Assert.Single(view.Lines));
+		Assert.Equal(0, recorder.Cancelled);
+		GC.KeepAlive(removeView);
 	});
 
 	[Fact]
