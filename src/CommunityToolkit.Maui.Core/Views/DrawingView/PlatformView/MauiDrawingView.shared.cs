@@ -124,11 +124,31 @@ public partial class MauiDrawingView
 		Lines.CollectionChanged -= OnLinesCollectionChanged;
 	}
 
+	// The native enabled state doesn't stop the input on every platform: Android delivers touches to a disabled view, and a UIView has no such state.
+	internal bool IsDrawingEnabled
+	{
+		get;
+		set
+		{
+			if (!value && isDrawing)
+			{
+				OnCancel();
+			}
+
+			field = value;
+		}
+	} = true;
+
 	internal void RaiseAttachedToWindow() =>
 		weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(AttachedToWindow));
 
 	void OnStart(PointF point)
 	{
+		if (!IsDrawingEnabled)
+		{
+			return;
+		}
+
 		isDrawing = true;
 
 		Lines.CollectionChanged -= OnLinesCollectionChanged;
@@ -175,11 +195,15 @@ public partial class MauiDrawingView
 
 	void OnFinish()
 	{
-		if (currentLine is not null)
+		// The end of a gesture whose line was not started or was cancelled, because drawing is disabled, must not clear the finished lines
+		if (currentLine is null)
 		{
-			Lines.Add(currentLine);
-			OnDrawingLineCompleted(currentLine);
+			isDrawing = false;
+			return;
 		}
+
+		Lines.Add(currentLine);
+		OnDrawingLineCompleted(currentLine);
 
 		if (ShouldClearOnFinish)
 		{
@@ -193,6 +217,11 @@ public partial class MauiDrawingView
 
 	void OnCancel()
 	{
+		if (!IsDrawingEnabled)
+		{
+			return;
+		}
+
 		currentLine = null;
 		ClearPath();
 		Redraw();

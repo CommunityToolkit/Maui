@@ -110,6 +110,10 @@ public partial class DrawingViewHandler : ViewHandler<IDrawingView, object>, IDr
 	{
 	}
 
+	static void MapIsDrawingEnabled(DrawingViewHandler handler, IDrawingView view)
+	{
+	}
+
 	/// <inheritdoc />
 	protected override object CreatePlatformView() => throw new NotSupportedException();
 }
