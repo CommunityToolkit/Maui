@@ -42,6 +42,15 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 	bool HasUnfinishedListeningSession => false;
 #endif
 
+#if !WINDOWS
+	// Only Windows waits for the result of the stopped session: the other platforms raise RecognitionResultCompleted after the stop
+	Task InternalStopListeningAsync(CancellationToken cancellationToken)
+	{
+		InternalStopListening();
+		return Task.CompletedTask;
+	}
+#endif
+
 	/// <inheritdoc/>
 	public Task StartListenAsync(SpeechToTextOptions options, CancellationToken cancellationToken = default)
 	{
@@ -82,8 +91,7 @@ public sealed partial class OfflineSpeechToTextImplementation : ISpeechToText
 	public Task StopListenAsync(CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		InternalStopListening();
-		return Task.CompletedTask;
+		return InternalStopListeningAsync(cancellationToken);
 	}
 
 	/// <inheritdoc/>

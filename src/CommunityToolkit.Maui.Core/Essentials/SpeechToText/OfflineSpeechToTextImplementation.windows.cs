@@ -11,6 +11,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 	// System.Threading.Timer takes a due time of at most 4294967294 ms (about 49.7 days)
 	static readonly TimeSpan maximumSilenceTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
+	// System.Speech raises RecognizeCompleted within milliseconds once RecognizeAsyncStop has returned: the limit only keeps an engine that never raises it from blocking the stop
+	static readonly TimeSpan maximumCompletionDelay = TimeSpan.FromSeconds(5);
+
 	readonly Lock silenceTimerLock = new();
 
 	string recognitionText = string.Empty;
@@ -23,11 +26,22 @@ public sealed partial class OfflineSpeechToTextImplementation
 	// A session that ends by itself leaves its engine stored until the next start or stop releases it
 	bool didListeningSessionComplete;
 
+	// System.Speech still finishes the audio it has buffered after the stop, but for the app the session has ended
+	bool isStopRequested;
+
+	// Null until the engine starts to recognize: an engine that never started raises no RecognizeCompleted to wait for
+	TaskCompletionSource? sessionCompletedSource;
+
 	/// <inheritdoc/>
 	public SpeechToTextState CurrentState
 	{
 		get
 		{
+			if (Volatile.Read(ref isStopRequested))
+			{
+				return SpeechToTextState.Stopped;
+			}
+
 			return offlineSpeechRecognizer?.AudioState switch
 			{
 				AudioState.Speech => SpeechToTextState.Listening,
@@ -41,10 +55,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 	bool HasUnfinishedListeningSession => offlineSpeechRecognizer is not null && !Volatile.Read(ref didListeningSessionComplete);
 
 	/// <inheritdoc />
-	public ValueTask DisposeAsync()
+	public async ValueTask DisposeAsync()
 	{
-		InternalStopListening();
-		return ValueTask.CompletedTask;
+		await InternalStopListeningAsync(CancellationToken.None).ConfigureAwait(false);
 	}
 
 	// Trimmed apps default BuiltInComInteropSupport to false, and System.Speech needs built-in COM; the runtime's error names neither the property nor this feature
@@ -98,11 +111,11 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
 	{
-		// The engine of a recognition that ended by itself (after AutoStopSilenceTimeout or an error) is still there
-		InternalStopListening();
+		// The engine of a recognition that ended by itself (after AutoStopSilenceTimeout or an error) is still there, and so is one that a stop still waits
+		// for. As on Android, iOS and Mac Catalyst, a recognition that a new one replaces reports nothing more
+		ReleaseSilenceTimer();
+		ReleaseEngine(offlineSpeechRecognizer);
 		Initialize(options);
-
-		offlineSpeechRecognizer.AudioStateChanged += OfflineSpeechRecognizer_StateChanged;
 
 		// System.Speech applies InitialSilenceTimeout and BabbleTimeout only in RecognizeMode.Single: the toolkit ends a RecognizeMode.Multiple recognition after AutoStopSilenceTimeout of silence with its own timer
 		if (options.AutoStopSilenceTimeout < SpeechToTextOptionsDefaults.AutoStopSilenceTimeout)
@@ -117,16 +130,19 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 
 		offlineSpeechRecognizer.SetInputToDefaultAudioDevice();
-
-		offlineSpeechRecognizer.RecognizeCompleted += OnRecognizeCompleted;
-		offlineSpeechRecognizer.SpeechRecognized += OnSpeechRecognized;
-
-		if (offlineSpeechRecognizer.AudioState == AudioState.Stopped)
-		{
-			offlineSpeechRecognizer.RecognizeAsync(RecognizeMode.Multiple);
-		}
+		StartRecognition(offlineSpeechRecognizer);
 
 		return Task.CompletedTask;
+	}
+
+	void StartRecognition(SpeechRecognitionEngine engine)
+	{
+		engine.AudioStateChanged += OfflineSpeechRecognizer_StateChanged;
+		engine.RecognizeCompleted += OnRecognizeCompleted;
+		engine.SpeechRecognized += OnSpeechRecognized;
+
+		sessionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		engine.RecognizeAsync(RecognizeMode.Multiple);
 	}
 
 	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
@@ -134,6 +150,8 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	void OnRecognizeCompleted(object? sender, RecognizeCompletedEventArgs args)
 	{
+		// A handler of RecognitionResultCompleted can start the next session, which stores its own source
+		var completedSource = sessionCompletedSource;
 		Volatile.Write(ref didListeningSessionComplete, true);
 
 		bool isEndedBySilenceTimer;
@@ -142,8 +160,8 @@ public sealed partial class OfflineSpeechToTextImplementation
 			isEndedBySilenceTimer = isSilenceTimeoutReached;
 		}
 
-		// RecognizeAsyncStop also marks a recognition that the silence timer ended as cancelled; it ends like the engine's own silence timeouts end a RecognizeMode.Single recognition
-		if (args.Cancelled && !isEndedBySilenceTimer)
+		// RecognizeAsyncStop marks the recognition that it ends as cancelled, but the user finished speaking (StopListenAsync or the silence timer), so what was recognized is the result
+		if (args.Cancelled && !isEndedBySilenceTimer && !Volatile.Read(ref isStopRequested))
 		{
 			OnRecognitionResultCompleted(new SpeechToTextResult(recognitionText, new TaskCanceledException("Operation cancelled")));
 		}
@@ -155,6 +173,8 @@ public sealed partial class OfflineSpeechToTextImplementation
 		{
 			OnRecognitionResultCompleted(SpeechToTextResult.Success(recognitionText));
 		}
+
+		completedSource?.TrySetResult();
 	}
 
 	void OnSpeechRecognized(object? sender, SpeechRecognizedEventArgs args)
@@ -166,36 +186,66 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 	}
 
-	void InternalStopListening()
+	async Task InternalStopListeningAsync(CancellationToken cancellationToken)
+	{
+		ReleaseSilenceTimer();
+
+		if (offlineSpeechRecognizer is not SpeechRecognitionEngine engine)
+		{
+			return;
+		}
+
+		try
+		{
+			// A handler of RecognitionResultCompleted can stop the session that has just completed: it must not wait for itself
+			if (sessionCompletedSource is TaskCompletionSource completedSource && HasUnfinishedListeningSession)
+			{
+				Volatile.Write(ref isStopRequested, true);
+
+				// RecognizeAsyncStop blocks until the phrase that the engine hears has ended, which takes seconds while someone still speaks: on the main thread it would freeze the app
+				await Task.Run(engine.RecognizeAsyncStop, CancellationToken.None).ConfigureAwait(false);
+
+				// The engine posts RecognizeCompleted, so it comes later: a release before that would lose the event and with it the text
+				await completedSource.Task.WaitAsync(maximumCompletionDelay, cancellationToken).ConfigureAwait(false);
+			}
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			// ignored. Recording may be already stopped
+		}
+		finally
+		{
+			ReleaseEngine(engine);
+		}
+	}
+
+	void ReleaseSilenceTimer()
 	{
 		lock (silenceTimerLock)
 		{
 			silenceTimer?.Dispose();
 			silenceTimer = null;
 		}
+	}
 
-		try
+	// While a stop waits, a second stop or a new start can release its engine first, and a new start stores another one
+	void ReleaseEngine(SpeechRecognitionEngine? engine)
+	{
+		// Read first: once the engine is released, a new start can store its own source while this method still disposes the engine
+		var completedSource = sessionCompletedSource;
+
+		if (engine is null || !ReferenceEquals(Interlocked.CompareExchange(ref offlineSpeechRecognizer, null, engine), engine))
 		{
-			if (offlineSpeechRecognizer is not null && offlineSpeechRecognizer.AudioState != AudioState.Stopped)
-			{
-				offlineSpeechRecognizer.RecognizeAsyncStop();
-			}
+			return;
 		}
-		catch
-		{
-			// ignored. Recording may be already stopped
-		}
-		finally
-		{
-			if (offlineSpeechRecognizer is not null)
-			{
-				offlineSpeechRecognizer.AudioStateChanged -= OfflineSpeechRecognizer_StateChanged;
-				offlineSpeechRecognizer.RecognizeCompleted -= OnRecognizeCompleted;
-				offlineSpeechRecognizer.SpeechRecognized -= OnSpeechRecognized;
-				offlineSpeechRecognizer?.Dispose();
-				offlineSpeechRecognizer = null;
-			}
-		}
+
+		engine.AudioStateChanged -= OfflineSpeechRecognizer_StateChanged;
+		engine.RecognizeCompleted -= OnRecognizeCompleted;
+		engine.SpeechRecognized -= OnSpeechRecognized;
+		engine.Dispose();
+
+		// A stop that still waits for this engine has nothing left to wait for
+		completedSource?.TrySetResult();
 	}
 
 	[MemberNotNull(nameof(recognitionText), nameof(offlineSpeechRecognizer), nameof(speechToTextOptions))]
@@ -205,7 +255,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 		speechToTextOptions = options;
 		recognitionText = string.Empty;
+		sessionCompletedSource = null;
 		isSilenceTimeoutReached = false;
+		Volatile.Write(ref isStopRequested, false);
 		Volatile.Write(ref didListeningSessionComplete, false);
 		offlineSpeechRecognizer = CreateSpeechRecognitionEngine(options.Culture);
 		offlineSpeechRecognizer.LoadGrammarAsync(new DictationGrammar());
@@ -213,6 +265,12 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	void OfflineSpeechRecognizer_StateChanged(object? sender, AudioStateChangedEventArgs e)
 	{
+		// CurrentState is Stopped from the stop on, so the changes while the engine finishes would each report Stopped before the engine has stopped
+		if (Volatile.Read(ref isStopRequested) && e.AudioState is not AudioState.Stopped)
+		{
+			return;
+		}
+
 		var currentState = CurrentState;
 
 		lock (silenceTimerLock)
