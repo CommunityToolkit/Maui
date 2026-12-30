@@ -10,6 +10,7 @@ namespace CommunityToolkit.Maui.Media;
 public sealed partial class SpeechToTextImplementation
 {
 	const uint privacyStatementDeclinedCode = 0x80045509;
+	const uint invalidOperationCode = 0x80131509;
 
 	// Windows raises Completed within milliseconds of a stop: the limit only keeps a session that never raises it from blocking the stop
 	static readonly TimeSpan maximumCompletionDelay = TimeSpan.FromSeconds(5);
@@ -160,9 +161,9 @@ public sealed partial class SpeechToTextImplementation
 				{
 					isStillStored = await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
 				}
-				catch (InvalidOperationException)
+				catch (Exception exception) when ((uint)exception.HResult is invalidOperationCode)
 				{
-					// The session has just ended, so Windows refuses the stop, but Completed is still to come
+					// The session has just ended, so Windows refuses the stop, but Completed is still to come. An app gets a COMException here, not an InvalidOperationException
 					isStillStored = ReferenceEquals(recognizer, speechRecognizer);
 				}
 
