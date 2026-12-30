@@ -676,10 +676,10 @@ public sealed partial class SpeechToTextTests
 			// Act
 			await recognizer.ContinuousRecognitionSession.StopAsync();
 			var restartTask = await restartedSource.Task.WaitAsync(TimeSpan.FromSeconds(10));
-			await Record.ExceptionAsync(() => restartTask);
+			var restartException = await Record.ExceptionAsync(() => restartTask);
 
 			// Assert
-			Assert.True(events.Results.Count > 0, $"Session {session} did not report its result.");
+			Assert.True(events.Results.Count > 0, $"Session {session} did not report its result. Events: {string.Join(", ", events.Entries)}. Restart: {restartException?.Message ?? "listening"}");
 			Assert.Equal("text before the end", events.Results[0].Text);
 
 			speech.StateChanged -= restart;

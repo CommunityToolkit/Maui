@@ -221,15 +221,15 @@ public sealed partial class OfflineSpeechToTextTests
 		var stoppedEngine = Assert.IsType<SpeechRecognitionEngine>(GetRecognizer(speech));
 
 		// Act
-		var (stopTask, startTask, startCallDuration) = await InvokeOnMainThreadAsync(async () =>
+		var (stopTask, didTheStopStillWait, startTask, startCallDuration) = await InvokeOnMainThreadAsync(async () =>
 		{
 			var stop = speech.StopListenAsync();
 			await Task.Delay(100);
+			var isStopWaiting = !stop.IsCompleted;
 			var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 			var start = speech.StartListenAsync(DefaultOptions);
-			return (stop, start, stopwatch.Elapsed);
+			return (stop, isStopWaiting, start, stopwatch.Elapsed);
 		});
-		var didTheStopStillWait = !stopTask.IsCompleted;
 		await startTask;
 		await stopTask.WaitAsync(recordingTimeout);
 
