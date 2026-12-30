@@ -195,12 +195,14 @@ public sealed partial class OfflineSpeechToTextImplementation
 			return;
 		}
 
+		var isFirstStop = false;
+
 		try
 		{
 			// A handler of RecognitionResultCompleted can stop the session that has just completed: it must not wait for itself
 			if (sessionCompletedSource is TaskCompletionSource completedSource && HasUnfinishedListeningSession)
 			{
-				Volatile.Write(ref isStopRequested, true);
+				isFirstStop = !Interlocked.Exchange(ref isStopRequested, true);
 
 				// RecognizeAsyncStop blocks until the phrase that the engine hears has ended, which takes seconds while someone still speaks: on the main thread it would freeze the app
 				await Task.Run(engine.RecognizeAsyncStop, CancellationToken.None).ConfigureAwait(false);
@@ -215,7 +217,16 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 		finally
 		{
-			ReleaseEngine(engine);
+			if (isFirstStop)
+			{
+				// A start or a second stop can have detached the engine meanwhile, but it left the disposal to this stop
+				TryDetachEngine(engine);
+				engine.Dispose();
+			}
+			else
+			{
+				ReleaseEngine(engine);
+			}
 		}
 	}
 
@@ -228,24 +239,35 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 	}
 
-	// While a stop waits, a second stop or a new start can release its engine first, and a new start stores another one
+	// Dispose waits for the RecognizeAsyncStop that a stop still runs, until the phrase ends: on the main thread that would freeze the app, so that stop disposes the engine
 	void ReleaseEngine(SpeechRecognitionEngine? engine)
 	{
-		// Read first: once the engine is released, a new start can store its own source while this method still disposes the engine
+		var isAStopRunning = Volatile.Read(ref isStopRequested);
+
+		if (TryDetachEngine(engine) && !isAStopRunning)
+		{
+			engine?.Dispose();
+		}
+	}
+
+	// While a stop waits, a second stop or a new start can detach its engine first, and a new start stores another one
+	bool TryDetachEngine(SpeechRecognitionEngine? engine)
+	{
+		// Read first: once the engine is detached, a new start can store its own source
 		var completedSource = sessionCompletedSource;
 
 		if (engine is null || !ReferenceEquals(Interlocked.CompareExchange(ref offlineSpeechRecognizer, null, engine), engine))
 		{
-			return;
+			return false;
 		}
 
 		engine.AudioStateChanged -= OfflineSpeechRecognizer_StateChanged;
 		engine.RecognizeCompleted -= OnRecognizeCompleted;
 		engine.SpeechRecognized -= OnSpeechRecognized;
-		engine.Dispose();
 
 		// A stop that still waits for this engine has nothing left to wait for
 		completedSource?.TrySetResult();
+		return true;
 	}
 
 	[MemberNotNull(nameof(recognitionText), nameof(offlineSpeechRecognizer), nameof(speechToTextOptions))]
