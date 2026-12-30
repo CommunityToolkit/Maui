@@ -16,7 +16,7 @@ static partial class DrawingViewTestPlatform
 	internal static Task<T> HostAsync<T>(MauiDrawingView view, IMauiContext mauiContext, Func<Task<T>> body) =>
 		TestDispatcher.Current.DispatchAsync(async () => await view.AttachAndRun(async _ => await body(), mauiContext));
 
-	internal static IDrawable? GetDrawable(MauiDrawingView view) => ((W2DGraphicsView)view.Content).Drawable;
+	internal static IDrawable? GetDrawable(MauiDrawingView view) => view.Content is VirtualGraphicsView virtualGraphicsView ? virtualGraphicsView.Drawable : ((W2DGraphicsView)view.Content).Drawable;
 
 	// WinUI reports the parent only while the view is in a window (the live tree): out of it, Parent is null although a panel still holds the view
 	internal static object? GetParent(MauiDrawingView view) => view.Parent;

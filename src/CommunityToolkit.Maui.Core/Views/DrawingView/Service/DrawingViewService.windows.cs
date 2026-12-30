@@ -3,6 +3,7 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Maui.Platform;
+using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using Windows.UI.Input.Inking;
 using Point = Windows.Foundation.Point;
@@ -16,6 +17,8 @@ namespace CommunityToolkit.Maui.Core.Views;
 /// </summary>
 public static partial class DrawingViewService
 {
+	const int bytesPerPixel = 4;
+
 	static readonly CanvasStrokeStyle roundStartEndCapCanvasStrokeStyle = new()
 	{
 		StartCap = CanvasCapStyle.Round,
@@ -35,9 +38,7 @@ public static partial class DrawingViewService
 
 		token.ThrowIfCancellationRequested();
 
-		var canvas = GetImageInternal(options.Lines, options.Background, options.CanvasSize);
-
-		return GetCanvasRenderTargetStream(canvas, options.DesiredSize, token);
+		return GetImageStream(GetDrawing(options.Lines, options.Background, options.CanvasSize), options.DesiredSize, token);
 	}
 
 	/// <summary>
@@ -53,65 +54,128 @@ public static partial class DrawingViewService
 
 		token.ThrowIfCancellationRequested();
 
-		var canvas = GetImageInternal(options.Points, options.LineWidth, options.StrokeColor, options.Background, options.CanvasSize);
-
-		return GetCanvasRenderTargetStream(canvas, options.DesiredSize, token);
+		return GetImageStream(GetDrawing(options.Points, options.LineWidth, options.StrokeColor, options.Background, options.CanvasSize), options.DesiredSize, token);
 	}
 
-	static async ValueTask<Stream> GetCanvasRenderTargetStream(CanvasRenderTarget? canvas, Size desiredSize, CancellationToken token)
+	static async ValueTask<Stream> GetImageStream(Drawing? drawing, Size desiredSize, CancellationToken token)
 	{
-		if (canvas is null)
+		if (drawing is null)
 		{
 			return Stream.Null;
 		}
 
-		using (canvas)
-		using (var image = GetMaximumCanvasRenderTarget(canvas, desiredSize))
+		var device = CanvasDevice.GetSharedDevice();
+		var imageSize = GetImageSize(drawing.Size, desiredSize);
+
+		// Win2D rejects an image that doesn't fit into an array, or that has no finite size, with an ArgumentException
+		var isImageArrayAllocatable = imageSize.Width * imageSize.Height * bytesPerPixel <= Array.MaxLength;
+		if (isImageArrayAllocatable && (IsLargerThanABitmap(device, drawing.Size) || IsLargerThanABitmap(device, imageSize)))
 		{
-			var fileStream = new InMemoryRandomAccessStream();
-			await image.SaveAsync(fileStream, CanvasBitmapFileFormat.Png).AsTask(token);
-
-			var stream = fileStream.AsStream();
-			stream.Position = 0;
-
-			return stream;
+			return await GetTiledImageStream(device, drawing, imageSize, token);
 		}
+
+		using var canvas = new CanvasRenderTarget(device, (float)drawing.Size.Width, (float)drawing.Size.Height, 96);
+		using (var session = canvas.CreateDrawingSession())
+		{
+			drawing.Draw(session);
+		}
+
+		using var image = GetResizedImage(canvas, imageSize);
+		var fileStream = new InMemoryRandomAccessStream();
+		await image.SaveAsync(fileStream, CanvasBitmapFileFormat.Png).AsTask(token);
+
+		var stream = fileStream.AsStream();
+		stream.Position = 0;
+
+		return stream;
 	}
 
-	static CanvasRenderTarget GetMaximumCanvasRenderTarget(CanvasRenderTarget sourceImage, Size maxSize)
+	// Win2D has no bitmap that is large enough, so the image is drawn tile by tile, already in its final size
+	static async ValueTask<Stream> GetTiledImageStream(CanvasDevice device, Drawing drawing, Size imageSize, CancellationToken token)
 	{
-		var sourceSize = sourceImage.Size;
-		var maxResizeFactor = Math.Min(maxSize.Width / sourceSize.Width, maxSize.Height / sourceSize.Height);
+		const int maximumTileSize = 4096;
 
-		var width = Math.Max(maxResizeFactor * sourceSize.Width, 1);
-		var height = Math.Max(maxResizeFactor * sourceSize.Height, 1);
+		var tileSize = Math.Min(device.MaximumBitmapSizeInPixels, maximumTileSize);
+		var width = (int)Math.Round(imageSize.Width);
+		var height = (int)Math.Round(imageSize.Height);
+		var scale = Matrix3x2.CreateScale((float)(width / drawing.Size.Width), (float)(height / drawing.Size.Height));
+		var pixels = new byte[(long)width * height * bytesPerPixel];
 
-		var resizedImage = new CanvasRenderTarget(sourceImage.Device, (float)width, (float)height, 96);
+		for (var top = 0; top < height; top += tileSize)
+		{
+			for (var left = 0; left < width; left += tileSize)
+			{
+				token.ThrowIfCancellationRequested();
+
+				var tileWidth = Math.Min(tileSize, width - left);
+				var tileHeight = Math.Min(tileSize, height - top);
+				using var tile = new CanvasRenderTarget(device, tileWidth, tileHeight, 96);
+				using (var session = tile.CreateDrawingSession())
+				{
+					session.Transform = scale * Matrix3x2.CreateTranslation(-left, -top);
+					drawing.Draw(session);
+				}
+
+				var tilePixels = tile.GetPixelBytes();
+				var tileStride = tileWidth * bytesPerPixel;
+				for (var row = 0; row < tileHeight; row++)
+				{
+					Array.Copy(tilePixels, row * tileStride, pixels, (((long)top + row) * width + left) * bytesPerPixel, tileStride);
+				}
+			}
+		}
+
+		var fileStream = new InMemoryRandomAccessStream();
+		var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, fileStream).AsTask(token);
+		encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)width, (uint)height, 96, 96, pixels);
+		await encoder.FlushAsync().AsTask(token);
+
+		var stream = fileStream.AsStream();
+		stream.Position = 0;
+
+		return stream;
+	}
+
+	static bool IsLargerThanABitmap(CanvasDevice device, Size size) =>
+		Math.Max(size.Width, size.Height) > device.MaximumBitmapSizeInPixels;
+
+	static Size GetImageSize(Size drawingSize, Size desiredSize)
+	{
+		var resizeFactor = Math.Min(desiredSize.Width / drawingSize.Width, desiredSize.Height / drawingSize.Height);
+		return new Size(Math.Max(resizeFactor * drawingSize.Width, 1), Math.Max(resizeFactor * drawingSize.Height, 1));
+	}
+
+	static CanvasRenderTarget GetResizedImage(CanvasRenderTarget sourceImage, Size size)
+	{
+		var resizedImage = new CanvasRenderTarget(sourceImage.Device, (float)size.Width, (float)size.Height, 96);
 		using var session = resizedImage.CreateDrawingSession();
-		session.DrawImage(sourceImage, new Rect(0, 0, width, height));
+		session.DrawImage(sourceImage, new Rect(0, 0, size.Width, size.Height));
 
 		return resizedImage;
 	}
 
-	static CanvasRenderTarget? GetImageInternal(ICollection<PointF> points,
+	static Drawing? GetDrawing(ICollection<PointF> points,
 		float lineWidth,
 		Color lineColor,
 		Paint? background,
 		Size? canvasSize)
 	{
-		var (offscreen, offset) = GetCanvasRenderTarget(points, lineWidth, canvasSize);
-		if (offscreen is null)
+		if (!TryGetDrawingArea(points, lineWidth, canvasSize, out var size, out var offset))
 		{
 			return null;
 		}
 
-		using var session = offscreen.CreateDrawingSession();
-		var brush = GetCanvasBrush(session, background, offscreen.Size);
-		session.FillRectangle(new Rect(0, 0, offscreen.Size.Width, offscreen.Size.Height), brush);
+		return new Drawing(size, session =>
+		{
+			FillBackground(session, background, size);
+			DrawStrokes(session, points, lineColor, lineWidth, offset);
+		});
+	}
 
-		DrawStrokes(session, points, lineColor, lineWidth, offset);
-
-		return offscreen;
+	static void FillBackground(CanvasDrawingSession session, Paint? background, Size size)
+	{
+		var brush = GetCanvasBrush(session, background, new Windows.Foundation.Size(size.Width, size.Height));
+		session.FillRectangle(new Rect(0, 0, size.Width, size.Height), brush);
 	}
 
 	static void DrawStrokes(CanvasDrawingSession session,
@@ -148,13 +212,16 @@ public static partial class DrawingViewService
 		session.DrawInk(strokes);
 	}
 
-	static (CanvasRenderTarget? offscreen, Size offset) GetCanvasRenderTarget(ICollection<PointF> points, float maxLineWidth, Size? canvasSize)
+	static bool TryGetDrawingArea(ICollection<PointF> points, float maxLineWidth, Size? canvasSize, out Size size, out Size offset)
 	{
 		const int minSize = 1;
 
+		size = Size.Zero;
+		offset = Size.Zero;
+
 		if (points.Count is 0)
 		{
-			return (null, Size.Zero);
+			return false;
 		}
 
 		var minPointX = points.Min(p => p.X) - maxLineWidth;
@@ -163,15 +230,20 @@ public static partial class DrawingViewService
 		var drawingHeight = (float?)canvasSize?.Height ?? points.Max(p => p.Y) - minPointY + maxLineWidth;
 		if (drawingWidth < minSize || drawingHeight < minSize)
 		{
-			return (null, new Size(minPointX, minPointY));
+			return false;
 		}
 
-		var device = CanvasDevice.GetSharedDevice();
-		var offset = canvasSize is null ? new Size(minPointX, minPointY) : Size.Zero;
-		return (new CanvasRenderTarget(device, drawingWidth, drawingHeight, 96), offset);
+		// Whole pixels, as Win2D rounds the size of a bitmap
+		size = new Size(Math.Round(drawingWidth, MidpointRounding.AwayFromZero), Math.Round(drawingHeight, MidpointRounding.AwayFromZero));
+		if (canvasSize is null)
+		{
+			offset = new Size(minPointX, minPointY);
+		}
+
+		return true;
 	}
 
-	static CanvasRenderTarget? GetImageInternal(IList<IDrawingLine> lines, Paint? background, Size? canvasSize)
+	static Drawing? GetDrawing(IList<IDrawingLine> lines, Paint? background, Size? canvasSize)
 	{
 		var points = lines.SelectMany(x => x.Points).ToList();
 		if (points.Count is 0)
@@ -180,24 +252,19 @@ public static partial class DrawingViewService
 		}
 
 		var maxLineWidth = lines.Select(x => x.LineWidth).Max();
-		var (offscreen, offset) = GetCanvasRenderTarget(points, maxLineWidth, canvasSize);
-		if (offscreen is null)
+		if (!TryGetDrawingArea(points, maxLineWidth, canvasSize, out var size, out var offset))
 		{
 			return null;
 		}
 
-		using var session = offscreen.CreateDrawingSession();
-
-		var brush = GetCanvasBrush(session, background, offscreen.Size);
-
-		session.FillRectangle(new Rect(0, 0, offscreen.Size.Width, offscreen.Size.Height), brush);
-
-		foreach (var line in lines)
+		return new Drawing(size, session =>
 		{
-			DrawStrokes(session, line.Points, line.LineColor, line.LineWidth, offset);
-		}
-
-		return offscreen;
+			FillBackground(session, background, size);
+			foreach (var line in lines)
+			{
+				DrawStrokes(session, line.Points, line.LineColor, line.LineWidth, offset);
+			}
+		});
 	}
 
 	static void DrawInk(this CanvasDrawingSession session, IEnumerable<InkStroke> strokes)
@@ -271,4 +338,6 @@ public static partial class DrawingViewService
 				return new CanvasSolidColorBrush(canvasResourceCreator, DrawingViewDefaults.BackgroundColor.ToWindowsColor());
 		}
 	}
+
+	sealed record Drawing(Size Size, Action<CanvasDrawingSession> Draw);
 }

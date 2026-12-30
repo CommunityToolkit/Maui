@@ -1,7 +1,12 @@
-﻿using Microsoft.Maui.Platform;
+﻿using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.Maui.Graphics.Win2D;
+using Microsoft.Maui.Platform;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using WBrush = Microsoft.UI.Xaml.Media.Brush;
 using WColor = Microsoft.UI.Colors;
+using WSize = Windows.Foundation.Size;
 using WSolidColorBrush = Microsoft.UI.Xaml.Media.SolidColorBrush;
 
 namespace CommunityToolkit.Maui.Core.Views;
@@ -17,6 +22,12 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 	// end nor cancel it.
 	uint linePointerId;
 
+	// The view that MAUI puts in each PlatformTouchGraphicsView. It can't draw a view that is larger than the largest bitmap of the device: the
+	// VirtualGraphicsView takes its place while the view has such a size.
+	W2DGraphicsView? graphicsView;
+	VirtualGraphicsView? virtualGraphicsView;
+	XamlRoot? observedXamlRoot;
+
 	/// <inheritdoc />
 	~MauiDrawingView() => Dispose(false);
 
@@ -27,7 +38,11 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 	{
 		if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
 		{
-			((Microsoft.Maui.Graphics.Win2D.W2DGraphicsView)Content).Drawable = new DrawingViewDrawable(this);
+			graphicsView = (W2DGraphicsView)Content;
+			graphicsView.Drawable = new DrawingViewDrawable(this);
+
+			Loaded += OnLoaded;
+			Unloaded += OnUnloaded;
 		}
 		else
 		{
@@ -57,6 +72,15 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 
 			isDisposed = true;
 		}
+	}
+
+	/// <inheritdoc />
+	protected override WSize ArrangeOverride(WSize finalSize)
+	{
+		// Before the content gets the new size: Win2D throws when it renders a W2DGraphicsView that is too large
+		ShowGraphicsViewForSize(finalSize);
+
+		return base.ArrangeOverride(finalSize);
 	}
 
 	/// <inheritdoc />
@@ -155,8 +179,77 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 
 	bool IsDrawingWith(uint pointerId) => isDrawing && pointerId == linePointerId;
 
+	void OnLoaded(object sender, RoutedEventArgs e)
+	{
+		StopObservingXamlRoot();
+
+		observedXamlRoot = XamlRoot;
+		observedXamlRoot?.Changed += OnXamlRootChanged;
+	}
+
+	// WinUI can raise Unloaded after the Loaded event of a new parent
+	void OnUnloaded(object sender, RoutedEventArgs e)
+	{
+		if (!IsLoaded)
+		{
+			StopObservingXamlRoot();
+		}
+	}
+
+	void StopObservingXamlRoot()
+	{
+		observedXamlRoot?.Changed -= OnXamlRootChanged;
+		observedXamlRoot = null;
+	}
+
+	// On a display with a higher scale, a view of the same size has more pixels
+	void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => ShowGraphicsViewForSize(new WSize(ActualWidth, ActualHeight));
+
+	void ShowGraphicsViewForSize(WSize size)
+	{
+		if (graphicsView is null)
+		{
+			return;
+		}
+
+		if (!IsLargerThanABitmap(size))
+		{
+			if (virtualGraphicsView is not null)
+			{
+				virtualGraphicsView = null;
+				Content = graphicsView;
+			}
+		}
+		else if (virtualGraphicsView is null)
+		{
+			// Win2D can render the replaced control once more, and throws if a higher display scale has just made it too large. Nobody sees that
+			// frame, and the W2DGraphicsView makes a new control when it is shown again.
+			if (graphicsView.Content is CanvasControl replacedControl)
+			{
+				const float smallestUsefulScale = 0.01f;
+				replacedControl.DpiScale = smallestUsefulScale;
+			}
+
+			virtualGraphicsView = new VirtualGraphicsView(graphicsView.Drawable);
+			Content = virtualGraphicsView;
+		}
+	}
+
+	bool IsLargerThanABitmap(WSize size)
+	{
+		var pixels = Math.Max(size.Width, size.Height) * (XamlRoot?.RasterizationScale ?? 1);
+		return Math.Ceiling(pixels) > CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels;
+	}
+
 	void Redraw()
 	{
-		Invalidate();
+		if (virtualGraphicsView is not null)
+		{
+			virtualGraphicsView.Invalidate();
+		}
+		else
+		{
+			Invalidate();
+		}
 	}
 }
