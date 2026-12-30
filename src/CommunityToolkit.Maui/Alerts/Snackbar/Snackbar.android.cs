@@ -179,6 +179,10 @@ public partial class Snackbar
 		snackTextView.SetMaxLines(10);
 
 		snackTextView.SetTextColor(VisualOptions.TextColor.ToPlatform());
+
+		// Material's style makes the message translucent, which blends the text color with the background color
+		snackTextView.Alpha = 1;
+
 		if (VisualOptions.Font.Size > 0)
 		{
 			snackTextView.SetTextSize(ComplexUnitType.Dip, (float)VisualOptions.Font.Size);
