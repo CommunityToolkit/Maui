@@ -46,7 +46,9 @@ public interface ISpeechToText : IAsyncDisposable
 	/// Stops the SpeechToText service
 	/// </summary>
 	/// <remarks>
-	/// Speech recognition results will be surfaced via <see cref="RecognitionResultCompleted"/>
+	/// Speech recognition results will be surfaced via <see cref="RecognitionResultCompleted"/>.
+	/// The event can be raised before or after the returned <see cref="Task"/> completes, so keep its handler attached, and start no new session, until it is raised: the result of a session that a new one replaces is not reported.
+	/// On Windows, <see cref="OfflineSpeechToText"/> raises it before the <see cref="Task"/> completes. If someone is still speaking, it listens until the phrase ends, which can take several seconds, and canceling <paramref name="cancellationToken"/> does not shorten this. A session that was started on the main thread raises it there, so do not block the main thread on the <see cref="Task"/>.
 	/// </remarks>
 	/// <param name="cancellationToken"><see cref="CancellationToken"/></param>
 	Task StopListenAsync(CancellationToken cancellationToken = default);

@@ -13,6 +13,12 @@ namespace CommunityToolkit.Maui.Views;
 public partial class MediaElement : View, IMediaElement, IDisposable
 {
 	/// <summary>
+	/// Bindable property for the <see cref="AndroidViewType"/> property.
+	/// </summary>
+	public static readonly BindableProperty AndroidViewTypeProperty =
+		BindableProperty.Create(nameof(AndroidViewType), typeof(AndroidViewType), typeof(MediaElement), defaultValueCreator: static _ => MediaElementOptions.DefaultAndroidViewType);
+
+	/// <summary>
 	/// Bindable property for the <see cref="Aspect"/> property.
 	/// </summary>
 	public static readonly BindableProperty AspectProperty =
@@ -55,6 +61,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// </summary>
 	public static readonly BindableProperty ShouldLoopPlaybackProperty =
 		BindableProperty.Create(nameof(ShouldLoopPlayback), typeof(bool), typeof(MediaElement), MediaElementDefaults.ShouldLoopPlayback);
+
+	/// <summary>
+	/// Bindable property for the <see cref="IsAndroidForegroundServiceEnabled"/> property.
+	/// </summary>
+	public static readonly BindableProperty IsAndroidForegroundServiceEnabledProperty =
+		BindableProperty.Create(nameof(IsAndroidForegroundServiceEnabled), typeof(bool), typeof(MediaElement), defaultValueCreator: static _ => MediaElementOptions.IsAndroidForegroundServiceEnabled);
 
 	/// <summary>
 	/// Bindable property for the <see cref="ShouldKeepScreenOn"/> property.
@@ -264,13 +276,34 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <remarks>
 	/// The default is the type that <see cref="MediaElementOptions.SetDefaultAndroidViewType"/> sets. Without it, the default is <see cref="AndroidViewType.TextureView"/> on
 	/// Android 8.0 through 10 (API 26 through 29) and <see cref="AndroidViewType.SurfaceView"/> on Android 11 (API 30) and later.
+	/// <para>
+	/// Set it in XAML, in a <see cref="Style"/> or in an object initializer. The handler reads it once, when it creates the Android view: a value that
+	/// <see cref="AndroidViewTypeProperty"/> receives later applies to the next handler, for example when the page is shown again after it was popped.
+	/// </para>
 	/// </remarks>
-	public AndroidViewType AndroidViewType { get; init; } = MediaElementOptions.DefaultAndroidViewType;
+	public AndroidViewType AndroidViewType
+	{
+		get => (AndroidViewType)GetValue(AndroidViewTypeProperty);
+		init => SetValue(AndroidViewTypeProperty, value);
+	}
 
 	/// <summary>
 	/// Gets or sets a value indicating whether Android Foreground Service is enabled.
 	/// </summary>
-	public bool IsAndroidForegroundServiceEnabled { get; init; } = MediaElementOptions.IsAndroidForegroundServiceEnabled;
+	/// <remarks>
+	/// Set it in XAML, in a <see cref="Style"/> or in an object initializer. The handler reads it once, when it creates the Android view: a value that
+	/// <see cref="IsAndroidForegroundServiceEnabledProperty"/> receives later applies to the next handler, for example when the page is shown again after it was popped.
+	/// <para>
+	/// Setting it here adds no permissions to the Android manifest. The toolkit adds the permissions that the service needs only when the app passes the constant
+	/// <see langword="true"/> to <see cref="AppBuilderExtensions.UseMauiCommunityToolkitMediaElement"/> or <see cref="MediaElementOptions.SetIsAndroidForegroundServiceEnabled"/>.
+	/// Otherwise, add them to AndroidManifest.xml yourself: without them, Android ends the app when the service starts.
+	/// </para>
+	/// </remarks>
+	public bool IsAndroidForegroundServiceEnabled
+	{
+		get => (bool)GetValue(IsAndroidForegroundServiceEnabledProperty);
+		init => SetValue(IsAndroidForegroundServiceEnabledProperty, value);
+	}
 
 	/// <summary>
 	/// Gets or sets the <see cref="Aspect"/> ratio used to display the video content.

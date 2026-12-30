@@ -298,6 +298,59 @@ static class PopupDismissedByNavigationScenarios
 		}
 	}
 
+	// An app shows a loading popup and its work finishes at once: the popup still waits for another popup to open, or for the modal page that shows it in Disappearing to close
+	public static async Task CloseBeforeThePopupHasOpenedClosesItOnceItHasOpened(Page rootPage, bool showWhileAModalPageCloses, bool closeWithClosePopupAsync)
+	{
+		// Arrange
+		var popup = CreatePopup("Loading");
+		var closedCount = 0;
+		popup.Closed += (_, _) => closedCount++;
+		var wasPopupOnModalStackAtClose = true;
+		Task<IPopupResult>? showPopupTask = null;
+		Task? closeTask = null;
+
+		// Act
+		if (showWhileAModalPageCloses)
+		{
+			var modalPage = new ContentPage { Title = "Modal", Content = new Label { Text = "Modal" } };
+			await rootPage.Navigation.PushModalAsync(modalPage, false);
+			await modalPage.OnLoadedAsync(TimeSpan.FromMilliseconds(timeout));
+			modalPage.Disappearing += (_, _) => ShowAndClose(modalPage);
+			await rootPage.Navigation.PopModalAsync(false);
+		}
+		else
+		{
+			// Another popup holds the semaphore while it opens
+			var navigationSemaphore = GetNavigationSemaphore();
+			Assert.True(await navigationSemaphore.WaitAsync(timeout));
+			try
+			{
+				ShowAndClose(rootPage);
+			}
+			finally
+			{
+				navigationSemaphore.Release();
+			}
+		}
+
+		await (closeTask ?? throw new InvalidOperationException("The modal page never disappeared."));
+
+		// Assert
+		var result = await (showPopupTask ?? throw new InvalidOperationException("The modal page never disappeared.")).WaitAsync(TimeSpan.FromMilliseconds(timeout));
+		Assert.False(wasPopupOnModalStackAtClose);
+		Assert.False(result.WasDismissedByTappingOutsideOfPopup);
+		Assert.Equal(1, closedCount);
+		Assert.Empty(rootPage.Navigation.ModalStack);
+		Assert.Equal(1, GetNavigationSemaphore().CurrentCount);
+
+		void ShowAndClose(Page page)
+		{
+			showPopupTask = page.ShowPopupAsync(popup, CreateOptions(), CancellationToken.None);
+			wasPopupOnModalStackAtClose = rootPage.Navigation.ModalStack.OfType<PopupPage>().Any();
+			closeTask = Close(page, popup, closeWithClosePopupAsync);
+		}
+	}
+
 	// Reflection, because the semaphore is private to PopupPage; it throws so that a trimmed build fails loudly instead of passing for the wrong reason
 	internal static SemaphoreSlim GetNavigationSemaphore() =>
 		(SemaphoreSlim?)typeof(PopupPage).GetField("navigationSemaphoreSlim", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null)

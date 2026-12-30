@@ -889,6 +889,7 @@ public partial class CameraView : View, ICameraView, IDisposable
 				var picture = new PendingPicture(PhotoEffect, returnsImage, captureToken);
 				using var registration = captureToken.Register(picture.Cancel);
 				Volatile.Write(ref pendingPicture, picture);
+				UpdateIsBusy();
 				ValueTask platformCaptureTask;
 				try
 				{
@@ -905,7 +906,15 @@ public partial class CameraView : View, ICameraView, IDisposable
 			finally
 			{
 				Volatile.Write(ref pendingPicture, null);
-				captureImageSemaphoreSlim.Release();
+				try
+				{
+					UpdateIsBusy();
+				}
+				finally
+				{
+					// Also when the app's PropertyChanged handler throws, or every later capture would wait forever
+					captureImageSemaphoreSlim.Release();
+				}
 			}
 		}
 		catch (OperationCanceledException ex) when (token.IsCancellationRequested && ex.CancellationToken != token)
@@ -914,6 +923,22 @@ public partial class CameraView : View, ICameraView, IDisposable
 				? new TaskCanceledException(ex.Message, ex, token)
 				: new OperationCanceledException(ex.Message, ex, token);
 		}
+	}
+
+	// A capture can start and end on any thread, but bindings and PropertyChanged handlers of a view expect the main thread.
+	// A dispatched update can run after the next capture started, so it reads the state when it runs instead of carrying a value
+	void UpdateIsBusy()
+	{
+		if (Dispatcher.IsDispatchRequired)
+		{
+			Dispatcher.Dispatch(SetIsBusy);
+		}
+		else
+		{
+			SetIsBusy();
+		}
+
+		void SetIsBusy() => ((ICameraView)this).IsBusy = IsCapturePending;
 	}
 
 	internal bool IsCapturePending => Volatile.Read(ref pendingPicture) is not null;

@@ -18,9 +18,9 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 	bool isPlacedBelowAnchorView;
 
 	/// <summary>
-	/// Parent UIView
+	/// Parent UIView: the key window, or the window of the anchor once the <see cref="Alert"/> is shown
 	/// </summary>
-	public UIView ParentView { get; } = Microsoft.Maui.Platform.UIApplicationExtensions.GetKeyWindow(UIApplication.SharedApplication) ?? throw new InvalidOperationException("KeyWindow is not found");
+	public UIView ParentView { get; private set; } = Microsoft.Maui.Platform.UIApplicationExtensions.GetKeyWindow(UIApplication.SharedApplication) ?? throw new InvalidOperationException("KeyWindow is not found");
 
 	/// <summary>
 	/// PopupView Children
@@ -75,6 +75,20 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 		SetParentConstraints();
 	}
 
+	/// <summary>
+	/// Shows the view in another window than the key window. Call it before <see cref="Setup"/>, which adds the constraints to <see cref="ParentView"/>.
+	/// </summary>
+	internal void MoveToWindow(UIWindow window)
+	{
+		if (window == ParentView)
+		{
+			return;
+		}
+
+		ParentView = window;
+		window.AddSubview(this);
+	}
+
 	/// <inheritdoc />
 	public override void LayoutSubviews()
 	{
@@ -94,7 +108,7 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 		}
 
 		var anchorView = AnchorView?.IsDescendantOfView(ParentView) is true ? AnchorView : null;
-		var isBelowAnchorView = anchorView is not null && !FitsAbove(anchorView);
+		var isBelowAnchorView = anchorView is not null && ShouldPlaceBelow(anchorView);
 
 		if (verticalConstraints.Length > 0
 			&& anchorView == placedAnchorView
@@ -113,8 +127,16 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 				this.SafeBottomAnchor().ConstraintEqualTo(ParentView.SafeBottomAnchor(), -defaultSpacing),
 				this.SafeTopAnchor().ConstraintGreaterThanOrEqualTo(ParentView.SafeTopAnchor(), defaultSpacing)
 			],
-			UIView anchor when isBelowAnchorView => [this.SafeTopAnchor().ConstraintEqualTo(anchor.SafeBottomAnchor(), defaultSpacing)],
-			UIView anchor => [this.SafeBottomAnchor().ConstraintEqualTo(anchor.SafeTopAnchor())]
+			UIView anchor when isBelowAnchorView =>
+			[
+				this.SafeTopAnchor().ConstraintEqualTo(anchor.SafeBottomAnchor(), defaultSpacing),
+				BottomAnchor.ConstraintLessThanOrEqualTo(ParentView.SafeBottomAnchor())
+			],
+			UIView anchor =>
+			[
+				this.SafeBottomAnchor().ConstraintEqualTo(anchor.SafeTopAnchor()),
+				TopAnchor.ConstraintGreaterThanOrEqualTo(ParentView.SafeTopAnchor())
+			]
 		};
 
 		NSLayoutConstraint.ActivateConstraints(verticalConstraints);
@@ -122,14 +144,18 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 		isPlacedBelowAnchorView = isBelowAnchorView;
 	}
 
-	// The height comes from Container, which base.LayoutSubviews has laid out: unlike the view's own frame, it does not depend on where the
-	// view is placed (the view grows by the safe area insets it overlaps) and it is already known on the first layout pass.
-	bool FitsAbove(UIView anchorView)
+	// The view goes above its anchor unless it only fits below it, or fits on neither side and has more room below it. The height comes from
+	// Container, which base.LayoutSubviews has laid out: unlike the view's own frame, it does not depend on where the view is placed (the view
+	// grows by the safe area insets it overlaps) and it is already known on the first layout pass.
+	bool ShouldPlaceBelow(UIView anchorView)
 	{
 		var height = Container.Frame.Height + (2 * defaultSpacing);
-		var anchorTop = anchorView.ConvertRectToView(anchorView.Bounds, ParentView).Top;
+		var safeArea = ParentView.SafeAreaLayoutGuide.LayoutFrame;
+		var anchorFrame = anchorView.ConvertRectToView(anchorView.Bounds, ParentView);
+		var heightAbove = anchorFrame.Top - safeArea.Top;
+		var heightBelow = safeArea.Bottom - anchorFrame.Bottom - defaultSpacing;
 
-		return anchorTop - height >= ParentView.SafeAreaLayoutGuide.LayoutFrame.Top;
+		return height > heightAbove && heightBelow > heightAbove;
 	}
 
 	void SetParentConstraints()
