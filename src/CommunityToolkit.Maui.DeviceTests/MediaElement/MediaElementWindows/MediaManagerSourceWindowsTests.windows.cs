@@ -4,14 +4,20 @@ using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Media.Playback;
 using Windows.Storage;
+using AppBarButton = Microsoft.UI.Xaml.Controls.AppBarButton;
+using DependencyObject = Microsoft.UI.Xaml.DependencyObject;
+using FrameworkElementAutomationPeer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer;
+using IInvokeProvider = Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider;
+using MenuFlyoutItem = Microsoft.UI.Xaml.Controls.MenuFlyoutItem;
+using PatternInterface = Microsoft.UI.Xaml.Automation.Peers.PatternInterface;
+using TextBlock = Microsoft.UI.Xaml.Controls.TextBlock;
+using VisualTreeHelper = Microsoft.UI.Xaml.Media.VisualTreeHelper;
 using WinMediaSource = Windows.Media.Core.MediaSource;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
 public sealed class WinMediaUnknownMediaSource : MediaSource;
 
-// The Set*Source methods of the player are not required to be reflected by MediaPlayer.Source, so no test relies on that: the arms that use them
-// are read from what the platform did (the MediaOpened / MediaFailed events of the player, the request a loopback server saw).
 [Category(TestCategory.MediaManagerSourceWindows)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerSourceWindowsTests : WinMediaTestBase
@@ -258,6 +264,74 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
+	public async Task CaptionTrackPickedInTheCaptionsMenuShowsItsText()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireVideoRenderingAsync();
+		await RequireHlsAsync();
+		await using var server = WinMediaHls.StartServer(WinMediaHls.VodPlaylist, ServeCaptions);
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.Element!.Width = 640;
+			fixture.Element.Height = 360;
+			fixture.Element.AreTransportControlsEnabled = true;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+
+		await HostAsync(fixture.Element!, async _ =>
+		{
+			await OpenAsync(fixture.View, MediaSource.FromUri(server.UriFor("hls/master.m3u8")), fixture.Manager);
+			fixture.Manager.Play();
+			await WaitUntilOnUiAsync(() => FindCaptionsButton()?.Visibility is Microsoft.UI.Xaml.Visibility.Visible, "The captions button never appeared.");
+
+			// Act
+			Invoke(Assert.IsType<AppBarButton>(FindCaptionsButton()));
+			await WaitUntilOnUiAsync(() => FindMenuItem("French") is not null, "The captions menu never listed the French track.");
+			Invoke(Assert.IsType<MenuFlyoutItem>(FindMenuItem("French")));
+
+			// Assert
+			await WaitUntilOnUiAsync(
+				() => Descendants(fixture.Element!).OfType<TextBlock>().Any(text => text.Text.Contains("Bonjour", StringComparison.Ordinal)),
+				"The text of the chosen caption track never appeared.");
+		});
+
+		AppBarButton? FindCaptionsButton() => Descendants(fixture.Element!).OfType<AppBarButton>().FirstOrDefault(button => button.Name == "CCSelectionButton");
+
+		MenuFlyoutItem? FindMenuItem(string text) => VisualTreeHelper.GetOpenPopupsForXamlRoot(fixture.Element!.XamlRoot)
+			.SelectMany(popup => Descendants(popup.Child))
+			.OfType<MenuFlyoutItem>()
+			.FirstOrDefault(item => item.Text == text);
+	}
+
+	// The transport controls show the text of a caption track only for media that the player got through a Source (see the test above).
+	[Theory]
+	[InlineData("Uri")]
+	[InlineData("File")]
+	[InlineData("Resource")]
+	public async Task SourceReachesThePlayerAsAMediaPlaybackItem(string kind)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var fixture = await CreateManagerAsync();
+		MediaSource source = kind switch
+		{
+			"Uri" => new UriMediaSource { Uri = WinMediaAssets.VideoUri },
+			"File" => new FileMediaSource { Path = WinMediaAssets.VideoPath },
+			"Resource" => new ResourceMediaSource { Path = "mediaplayer/video.mp4" },
+			_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+		};
+
+		// Act
+		await OpenAsync(fixture.View, source, fixture.Manager);
+
+		// Assert
+		Assert.IsType<MediaPlaybackItem>(fixture.Player!.Source);
+	}
+
+	[Fact]
 	public async Task StreamSourceOpensTheStream()
 	{
 		SetupWindowsBuilder();
@@ -464,7 +538,7 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 
 	// A handler of the events that the update raises before it gives the player its source (here PropertyChanged of the Duration it resets) can set
 	// another Source. That source's update replaces this one, which then gives the player nothing: the stream of the replaced source never reaches
-	// MediaPlayerElement.Source, where the media of a stream source shows. The newer source is a Uri, which the player gets through SetUriSource.
+	// MediaPlayerElement.Source, where the media of a stream source shows.
 	[Fact]
 	public async Task SourceSetByAHandlerOfTheResetsReplacesTheSourceOfTheUpdate()
 	{
@@ -493,7 +567,11 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 
 		// The player tries to open the newer source (nothing listens on port 1); that open must end before the test does.
 		await opens.UntilOpensEndedAsync(1, refusedConnectionTimeoutMilliseconds);
-		await InvokeOnMainThreadAsync(() => Assert.Null(fixture.Element!.Source));
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var newerSource = Assert.IsType<MediaPlaybackItem>(fixture.Element!.Source);
+			Assert.Equal(new Uri("http://127.0.0.1:1/never.mp4"), newerSource.Source.Uri);
+		});
 	}
 
 	[Theory]
@@ -565,8 +643,6 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 
 		await SetSourceAsync(fixture.View, null, fixture.Manager);
 
-		// A file source is handed to the player with SetFileSource, never through MediaPlayerElement.Source, which is then still null: assigning null
-		// to it again is no property change and reaches no player. So the release of the media is read from what the player reports.
 		await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.NaturalDuration == TimeSpan.Zero, timeout: 5000, interval: 50);
 
 		Assert.Equal(TimeSpan.Zero, fixture.Player!.PlaybackSession.NaturalDuration);
@@ -596,6 +672,43 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		});
 	}
 
+	static WinMediaResponse? ServeCaptions(WinMediaRequest request) => request.Path switch
+	{
+		"/hls/master.m3u8" => WinMediaResponse.Text(
+			"#EXTM3U\n"
+			+ "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",LANGUAGE=\"en\",AUTOSELECT=YES,DEFAULT=NO,URI=\"en.m3u8\"\n"
+			+ "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"French\",LANGUAGE=\"fr\",AUTOSELECT=YES,DEFAULT=NO,URI=\"fr.m3u8\"\n"
+			+ "#EXT-X-STREAM-INF:BANDWIDTH=800000,SUBTITLES=\"subs\"\nplaylist.m3u8\n",
+			"application/vnd.apple.mpegurl"),
+		"/hls/en.m3u8" => CaptionPlaylist("en.vtt"),
+		"/hls/fr.m3u8" => CaptionPlaylist("fr.vtt"),
+		"/hls/en.vtt" => WinMediaResponse.Text("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n", "text/vtt"),
+		"/hls/fr.vtt" => WinMediaResponse.Text("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nBonjour\n", "text/vtt"),
+		_ => null,
+	};
+
+	static WinMediaResponse CaptionPlaylist(string segment) => WinMediaResponse.Text(
+		$"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.0,\n{segment}\n#EXT-X-ENDLIST\n",
+		"application/vnd.apple.mpegurl");
+
+	static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+	{
+		for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+		{
+			var child = VisualTreeHelper.GetChild(parent, index);
+			yield return child;
+
+			foreach (var descendant in Descendants(child))
+			{
+				yield return descendant;
+			}
+		}
+	}
+
+	// As a click does, without needing the pointer
+	static void Invoke(Microsoft.UI.Xaml.UIElement element) =>
+		((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(element).GetPattern(PatternInterface.Invoke)).Invoke();
+
 	static string? ToPath(string marker) => marker == nullPath ? null : marker;
 
 	static Task UpdateSourceAsync(WinMediaManagerFixture fixture) => InvokeOnMainThreadAsync(async () => await fixture.Manager.UpdateSource());
@@ -609,7 +722,6 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		_ => throw new ArgumentOutOfRangeException(nameof(source), source, null),
 	};
 
-	// A stream source is used because it is set through MediaPlayerElement.Source, where the media of the player can be seen.
 	async Task<WinMediaManagerFixture> OpenAndPlayStreamAsync()
 	{
 		await RequireVideoRenderingAsync();
