@@ -207,6 +207,43 @@ public sealed partial class OfflineSpeechToTextTests
 		await speech.DisposeAsync();
 	}
 
+	// Disposing the replaced engine waits until its phrase ends, which would freeze the app when the start does it on the main thread
+	[Fact]
+	public async Task StartListenAsyncInTheMiddleOfAStoppedPhraseDoesNotBlockTheMainThread()
+	{
+		// Arrange
+		Skip.IfNot(CanListenInEnglish(), "Needs a System.Speech recognizer for English (the toolkit's en-US engine) and a default audio input (a microphone).");
+		SkipWhenListeningWouldAskForMicrophoneAccess();
+		var speech = CreateSpeech();
+		var events = new SpeechEventRecorder(speech);
+		using var microphone = await StartListeningToTheRecordingAsync(speech, isOnMainThread: true);
+		await AssertionExtensions.AssertEventually(() => speech.CurrentState is SpeechToTextState.Listening, (int)recordingTimeout.TotalMilliseconds, 10, "The engine did not hear the recording.");
+		var stoppedEngine = Assert.IsType<SpeechRecognitionEngine>(GetRecognizer(speech));
+
+		// Act
+		var (stopTask, didTheStopStillWait, startTask, startCallDuration) = await InvokeOnMainThreadAsync(async () =>
+		{
+			var stop = speech.StopListenAsync();
+			await Task.Delay(100);
+			var isStopWaiting = !stop.IsCompleted;
+			var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+			var start = speech.StartListenAsync(DefaultOptions);
+			return (stop, isStopWaiting, start, stopwatch.Elapsed);
+		});
+		await startTask;
+		await stopTask.WaitAsync(recordingTimeout);
+
+		// Assert
+		Assert.True(didTheStopStillWait, "The phrase ended before the start, so nothing could have blocked it.");
+		Assert.True(startCallDuration < TimeSpan.FromSeconds(1), $"StartListenAsync blocked the main thread for {startCallDuration}.");
+		Assert.IsType<SpeechRecognitionEngine>(GetRecognizer(speech));
+		Assert.NotSame(stoppedEngine, GetRecognizer(speech));
+		Assert.Empty(events.Results);
+		Assert.Throws<ObjectDisposedException>(() => stoppedEngine.RecognizeAsyncStop());
+
+		await speech.DisposeAsync();
+	}
+
 	[Fact]
 	public async Task StartListenAsyncFromTheCompletedHandlerOfAStopKeepsTheNewSession()
 	{
