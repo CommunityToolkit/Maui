@@ -21,6 +21,11 @@ public sealed partial class SpeechToTextImplementation
 	// A session that ends by itself leaves its recognizer stored until the next start or stop releases it
 	bool didListeningSessionComplete;
 
+	// The recognizer's state does not say whether a session is open: it can still be Idle right after the start, and it is Idle again just before Completed
+	bool didListeningSessionStart;
+
+	TaskCompletionSource sessionCompletedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 	// Initialize stores the lifetime before the recognizer, and a stop reads the recognizer before the lifetime, so a stop that sees a recognizer also
 	// sees its lifetime: releasing it through an older lifetime would close it while it compiles
 	SpeechRecognizerLifetime speechRecognizerLifetime = new();
@@ -91,7 +96,10 @@ public sealed partial class SpeechToTextImplementation
 				{
 					// StartAsync gets no token (see SpeechRecognizerLifetime.Run), so a start cancelled after its compilation must not open the session
 					cancellationToken.ThrowIfCancellationRequested();
-					await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StartAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
+					if (await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StartAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime))
+					{
+						Volatile.Write(ref didListeningSessionStart, true);
+					}
 				}
 			}
 			catch (Exception ex) when ((uint)ex.HResult is privacyStatementDeclinedCode)
@@ -108,8 +116,13 @@ public sealed partial class SpeechToTextImplementation
 
 	void OnCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args)
 	{
+		// Read first: a start waits for this session only until it has completed, and then stores a source and an empty text of its own
+		var completedSource = sessionCompletedSource;
+		var result = CreateSessionResult(args.Status, recognitionText);
+
 		Volatile.Write(ref didListeningSessionComplete, true);
-		OnRecognitionResultCompleted(CreateSessionResult(args.Status, recognitionText));
+		OnRecognitionResultCompleted(result);
+		completedSource.TrySetResult();
 	}
 
 	void ResultGenerated(SpeechContinuousRecognitionSession sender,
@@ -133,21 +146,30 @@ public sealed partial class SpeechToTextImplementation
 			return;
 		}
 
-		var sessionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var completedSource = sessionCompletedSource;
 
 		try
 		{
-			if (recognizer.State != SpeechRecognizerState.Idle)
+			// A handler of RecognitionResultCompleted can stop or replace the session that has just completed: it must not wait for itself
+			if (recognizer.State != SpeechRecognizerState.Idle || (Volatile.Read(ref didListeningSessionStart) && !Volatile.Read(ref didListeningSessionComplete)))
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				// Handlers run in the order they were added, so OnCompleted has reported the result once this one runs
-				recognizer.ContinuousRecognitionSession.Completed += OnStoppedSessionCompleted;
+				bool isStillStored;
+				try
+				{
+					isStillStored = await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
+				}
+				catch (InvalidOperationException)
+				{
+					// The session has just ended, so Windows refuses the stop, but Completed is still to come
+					isStillStored = ReferenceEquals(recognizer, speechRecognizer);
+				}
 
-				if (await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime))
+				if (isStillStored)
 				{
 					// StopAsync can end before the session raises Completed, and the release below would lose the event and with it the result
-					await IsStillStoredAfter(sessionCompletedSource.Task.WaitAsync(maximumCompletionDelay, cancellationToken), recognizer, lifetime);
+					await IsStillStoredAfter(completedSource.Task.WaitAsync(maximumCompletionDelay, cancellationToken), recognizer, lifetime);
 				}
 			}
 		}
@@ -167,12 +189,9 @@ public sealed partial class SpeechToTextImplementation
 				recognizer.StateChanged -= SpeechRecognizer_StateChanged;
 				recognizer.ContinuousRecognitionSession.ResultGenerated -= ResultGenerated;
 				recognizer.ContinuousRecognitionSession.Completed -= OnCompleted;
-				recognizer.ContinuousRecognitionSession.Completed -= OnStoppedSessionCompleted;
 				lifetime.Release(recognizer);
 			}
 		}
-
-		void OnStoppedSessionCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args) => sessionCompletedSource.TrySetResult();
 	}
 
 	// A released recognizer's operations get no token, so they may take long or never end: waiting for one could hang the caller. A recognizer that is
@@ -197,6 +216,8 @@ public sealed partial class SpeechToTextImplementation
 	{
 		speechToTextOptions = options;
 		recognitionText = string.Empty;
+		sessionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		Volatile.Write(ref didListeningSessionStart, false);
 		Volatile.Write(ref didListeningSessionComplete, false);
 		var lifetime = speechRecognizerLifetime = new SpeechRecognizerLifetime();
 		var recognizer = new SpeechRecognizer(new Language(options.Culture.IetfLanguageTag));
