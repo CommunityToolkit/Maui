@@ -46,7 +46,9 @@ public interface ISpeechToText : IAsyncDisposable
 	/// Stops the SpeechToText service
 	/// </summary>
 	/// <remarks>
-	/// Speech recognition results will be surfaced via <see cref="RecognitionResultCompleted"/>
+	/// Speech recognition results will be surfaced via <see cref="RecognitionResultCompleted"/>.
+	/// The event can be raised before or after the returned <see cref="Task"/> completes, so keep its handler attached, and start no new session, until it is raised: the result of a session that a new one replaces is not reported.
+	/// On Windows, <see cref="OfflineSpeechToText"/> raises it before the <see cref="Task"/> completes. If someone is still speaking, it listens until the phrase ends, which can take several seconds, and canceling <paramref name="cancellationToken"/> does not shorten this. A session that was started on the main thread raises it there, so do not block the main thread on the <see cref="Task"/>.
 	/// </remarks>
 	/// <param name="cancellationToken"><see cref="CancellationToken"/></param>
 	Task StopListenAsync(CancellationToken cancellationToken = default);
@@ -73,7 +75,7 @@ public interface ISpeechToText : IAsyncDisposable
 	/// The app must hold the <c>RECORD_AUDIO</c> permission although no microphone is used, and list the <c>android.speech.RecognitionService</c> intent in the <c>&lt;queries&gt;</c> of its manifest.
 	/// Called right after <see cref="StopListenAsync"/>, this method first waits up to 10 seconds for the stopped session's result.
 	/// The default Android recognizer can send the audio to a server; use the offline implementation to keep it on the device.
-	/// On Android the implementation keeps the recognizers of its recent calls (at most two), and with them the system's connection to the recognition service, until its next session is in progress, <see cref="IAsyncDisposable.DisposeAsync"/>, or about 15 seconds after the call when no session or stream of the instance is active then. A <see cref="IAsyncDisposable.DisposeAsync"/> that runs during the call releases the recognizer up to that long after the call ends.
+	/// On Android the recognizer of an ended call, and with it the system's connection to the recognition service, is kept until the next session of any instance is in progress, or for about 15 seconds when no session starts, also after <see cref="IAsyncDisposable.DisposeAsync"/>.
 	/// Offline recognition needs a culture that the device lists as an on-device language, for example en-US, as <see cref="StartListenAsync"/> does; online recognition passes the culture to the recognition service, which can fall back to another language instead of failing for an unsupported culture.
 	/// Online recognition feeds the audio at about four times real time, so it takes at least a quarter as long as the audio. Offline recognition feeds the audio to the on-device service at about real time, so it takes about as long as the audio, because the service drops audio it has already read when it ends a segment at a pause.
 	/// The download of an offline language can wait for the user's consent: only <paramref name="cancellationToken"/> limits it.

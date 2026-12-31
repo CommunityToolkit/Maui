@@ -10,6 +10,10 @@ namespace CommunityToolkit.Maui.Media;
 public sealed partial class SpeechToTextImplementation
 {
 	const uint privacyStatementDeclinedCode = 0x80045509;
+	const uint invalidOperationCode = 0x80131509;
+
+	// Windows raises Completed within milliseconds of a stop: the limit only keeps a session that never raises it from blocking the stop
+	static readonly TimeSpan maximumCompletionDelay = TimeSpan.FromSeconds(5);
 
 	string recognitionText = string.Empty;
 	SpeechRecognizer? speechRecognizer;
@@ -17,6 +21,11 @@ public sealed partial class SpeechToTextImplementation
 
 	// A session that ends by itself leaves its recognizer stored until the next start or stop releases it
 	bool didListeningSessionComplete;
+
+	// The recognizer's state does not say whether a session is open: it can still be Idle right after the start, and it is Idle again just before Completed
+	bool didListeningSessionStart;
+
+	TaskCompletionSource sessionCompletedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	// Initialize stores the lifetime before the recognizer, and a stop reads the recognizer before the lifetime, so a stop that sees a recognizer also
 	// sees its lifetime: releasing it through an older lifetime would close it while it compiles
@@ -46,6 +55,15 @@ public sealed partial class SpeechToTextImplementation
 	{
 		await StopRecording(CancellationToken.None);
 	}
+
+	// A session that AutoStopSilenceTimeout ends has the status TimeoutExceeded: the user finished speaking, so what was recognized is the result
+	// https://learn.microsoft.com/windows/apps/design/input/enable-continuous-dictation
+	static SpeechToTextResult CreateSessionResult(SpeechRecognitionResultStatus status, string recognizedText) => status switch
+	{
+		SpeechRecognitionResultStatus.Success or SpeechRecognitionResultStatus.TimeoutExceeded => SpeechToTextResult.Success(recognizedText),
+		SpeechRecognitionResultStatus.UserCanceled => new SpeechToTextResult(recognizedText, new TaskCanceledException("Operation cancelled")),
+		_ => SpeechToTextResult.Failed(new Exception(status.ToString()))
+	};
 
 	// Windows.Media.SpeechRecognition listens to the capture device only, so a stream is recognized offline with System.Speech
 	Task<SpeechToTextResult> InternalRecognizeAsync(Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken) =>
@@ -79,7 +97,10 @@ public sealed partial class SpeechToTextImplementation
 				{
 					// StartAsync gets no token (see SpeechRecognizerLifetime.Run), so a start cancelled after its compilation must not open the session
 					cancellationToken.ThrowIfCancellationRequested();
-					await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StartAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
+					if (await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StartAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime))
+					{
+						Volatile.Write(ref didListeningSessionStart, true);
+					}
 				}
 			}
 			catch (Exception ex) when ((uint)ex.HResult is privacyStatementDeclinedCode)
@@ -96,21 +117,13 @@ public sealed partial class SpeechToTextImplementation
 
 	void OnCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args)
 	{
-		Volatile.Write(ref didListeningSessionComplete, true);
+		// Read first: a start waits for this session only until it has completed, and then stores a source and an empty text of its own
+		var completedSource = sessionCompletedSource;
+		var result = CreateSessionResult(args.Status, recognitionText);
 
-		switch (args.Status)
-		{
-			case SpeechRecognitionResultStatus.Success:
-				OnRecognitionResultCompleted(SpeechToTextResult.Success(recognitionText));
-				break;
-			case SpeechRecognitionResultStatus.UserCanceled:
-				OnRecognitionResultCompleted(new SpeechToTextResult(recognitionText,
-					new TaskCanceledException("Operation cancelled")));
-				break;
-			default:
-				OnRecognitionResultCompleted(SpeechToTextResult.Failed(new Exception(args.Status.ToString())));
-				break;
-		}
+		Volatile.Write(ref didListeningSessionComplete, true);
+		OnRecognitionResultCompleted(result);
+		completedSource.TrySetResult();
 	}
 
 	void ResultGenerated(SpeechContinuousRecognitionSession sender,
@@ -134,12 +147,31 @@ public sealed partial class SpeechToTextImplementation
 			return;
 		}
 
+		var completedSource = sessionCompletedSource;
+
 		try
 		{
-			if (recognizer.State != SpeechRecognizerState.Idle)
+			// A handler of RecognitionResultCompleted can stop or replace the session that has just completed: it must not wait for itself
+			if (recognizer.State != SpeechRecognizerState.Idle || (Volatile.Read(ref didListeningSessionStart) && !Volatile.Read(ref didListeningSessionComplete)))
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
+
+				bool isStillStored;
+				try
+				{
+					isStillStored = await IsStillStoredAfter(lifetime.Run(() => recognizer.ContinuousRecognitionSession.StopAsync().AsTask()).WaitAsync(cancellationToken), recognizer, lifetime);
+				}
+				catch (Exception exception) when ((uint)exception.HResult is invalidOperationCode)
+				{
+					// The session has just ended, so Windows refuses the stop, but Completed is still to come. An app gets a COMException here, not an InvalidOperationException
+					isStillStored = ReferenceEquals(recognizer, speechRecognizer);
+				}
+
+				if (isStillStored)
+				{
+					// StopAsync can end before the session raises Completed, and the release below would lose the event and with it the result
+					await IsStillStoredAfter(completedSource.Task.WaitAsync(maximumCompletionDelay, cancellationToken), recognizer, lifetime);
+				}
 			}
 		}
 		catch
@@ -148,7 +180,7 @@ public sealed partial class SpeechToTextImplementation
 		}
 		finally
 		{
-			// The session raises RecognitionResultCompleted and StateChanged while StopAsync runs: a start from a handler of either releases this
+			// The session raises RecognitionResultCompleted and StateChanged while this stop waits: a start from a handler of either releases this
 			// recognizer before it stores its own, and so does a second stop that ran meanwhile. A closed recognizer must not be used again
 			if (ReferenceEquals(recognizer, speechRecognizer))
 			{
@@ -185,6 +217,8 @@ public sealed partial class SpeechToTextImplementation
 	{
 		speechToTextOptions = options;
 		recognitionText = string.Empty;
+		sessionCompletedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		Volatile.Write(ref didListeningSessionStart, false);
 		Volatile.Write(ref didListeningSessionComplete, false);
 		var lifetime = speechRecognizerLifetime = new SpeechRecognizerLifetime();
 		var recognizer = new SpeechRecognizer(new Language(options.Culture.IetfLanguageTag));
