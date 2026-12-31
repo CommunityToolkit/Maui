@@ -118,7 +118,7 @@ public partial class Expander : ContentView, IExpander
 	/// <summary>
 	/// Gets or sets a value indicating whether the expander is expanded.
 	/// </summary>
-	[BindableProperty(PropertyChangingMethodName = nameof(OnIsExpandedPropertyChanging), PropertyChangedMethodName = nameof(OnIsExpandedPropertyChanged))]
+	[BindableProperty(DefaultBindingMode = BindingMode.TwoWay, PropertyChangingMethodName = nameof(OnIsExpandedPropertyChanging), PropertyChangedMethodName = nameof(OnIsExpandedPropertyChanged))]
 	public partial bool IsExpanded { get; set; }
 
 	/// <summary>

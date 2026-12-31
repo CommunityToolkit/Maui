@@ -23,7 +23,8 @@ public partial class MauiDrawingView(Context context) : PlatformTouchGraphicsVie
 		switch (e.Action)
 		{
 			case MotionEventActions.Down:
-				Parent?.RequestDisallowInterceptTouchEvent(true);
+				// A disabled view leaves the gesture to its parents, so that a ScrollView still scrolls
+				Parent?.RequestDisallowInterceptTouchEvent(IsDrawingEnabled);
 				OnStart(point);
 				break;
 

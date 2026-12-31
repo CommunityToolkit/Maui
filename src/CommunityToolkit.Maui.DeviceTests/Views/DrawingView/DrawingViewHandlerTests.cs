@@ -372,6 +372,128 @@ public partial class DrawingViewHandlerTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task DisabledDrawingViewDrawsNoLineAndRaisesNoDrawingEvent(bool isDisabledByItsParent)
+	{
+		// Arrange
+		var drawingView = CreateDrawingView();
+		var layout = new VerticalStackLayout { drawingView };
+		VisualElement disabledElement = isDisabledByItsParent ? layout : drawingView;
+		disabledElement.IsEnabled = false;
+		var recorder = new DrawingViewRecorder(drawingView);
+		SetupBuilder();
+
+		await AttachAndRun(new ContentPage { Content = layout }, async _ =>
+		{
+			await drawingView.OnLoadedAsync();
+			var platformView = Assert.IsType<DrawingViewHandler>(drawingView.Handler).PlatformView;
+
+			// Act
+			DrawingViewTestPlatform.Stroke(platformView, (10, 10), (50, 50));
+			DrawingViewTestPlatform.TouchDown(platformView, 10, 10);
+			DrawingViewTestPlatform.TouchCancel(platformView, 10, 10);
+
+			// Assert
+			Assert.Empty(platformView.Lines);
+			Assert.Empty(drawingView.Lines);
+			AotSafeAssert.Empty(recorder.Started);
+			AotSafeAssert.Empty(recorder.Points);
+			Assert.Empty(recorder.Completed);
+			Assert.Equal(0, recorder.Cancelled);
+		});
+	}
+
+	[Fact]
+	public Task DisablingWhileALineIsDrawnCancelsTheLineOnceAndKeepsTheFinishedLines()
+	{
+		// Arrange
+		var drawingView = CreateDrawingView();
+		drawingView.Background = new SolidColorBrush(white);
+		drawingView.LineColor = red;
+		drawingView.LineWidth = 10;
+		drawingView.IsMultiLineModeEnabled = true;
+		drawingView.ShouldClearOnFinish = true;
+		var finishedLine = CreateLine(blue, 10, (20, 20), (180, 20));
+		drawingView.Lines.Add(finishedLine);
+
+		return RunAsync(drawingView, async (handler, platformView) =>
+		{
+			var recorder = new DrawingViewRecorder(drawingView);
+			DrawingViewTestPlatform.TouchDown(platformView, 20, 70);
+			DrawingViewTestPlatform.TouchMove(platformView, 100, 70);
+
+			// Act
+			drawingView.IsEnabled = false;
+			DrawingViewTestPlatform.TouchMove(platformView, 180, 70);
+			DrawingViewTestPlatform.TouchUp(platformView, 180, 70);
+
+			// Assert
+			Assert.Equal(1, recorder.Cancelled);
+			Assert.Single(recorder.Points);
+			Assert.Empty(recorder.Completed);
+			Assert.Same(finishedLine, Assert.Single(drawingView.Lines));
+			var image = await RenderAsync(platformView);
+			DrawingPixelAssert.SegmentHasColor(image, (30, 20), (170, 20), blue, because: "the finished line stays");
+			DrawingPixelAssert.DoesNotContainColor(image, red, because: "the unfinished line was cancelled");
+		});
+	}
+
+	[Fact]
+	public Task DisablingInDrawingLineCompletedDoesNotCancelTheCompletedLine()
+	{
+		// Arrange
+		var drawingView = CreateDrawingView();
+
+		return Run(drawingView, (handler, platformView) =>
+		{
+			var recorder = new DrawingViewRecorder(drawingView);
+			EventHandler<DrawingLineCompletedEventArgs> disableDrawingView = (_, _) => drawingView.IsEnabled = false;
+			drawingView.DrawingLineCompleted += disableDrawingView;
+
+			// Act
+			DrawingViewTestPlatform.Stroke(platformView, (10, 10), (50, 50));
+
+			// Assert
+			Assert.False(drawingView.IsEnabled);
+			Assert.Same(Assert.Single(recorder.Completed), Assert.Single(drawingView.Lines));
+			Assert.Equal(0, recorder.Cancelled);
+			GC.KeepAlive(disableDrawingView);
+		});
+	}
+
+	[Fact]
+	public Task EnablingTheDrawingViewAgainDrawsTheNextLine()
+	{
+		// Arrange
+		var drawingView = CreateDrawingView();
+		drawingView.IsMultiLineModeEnabled = true;
+
+		return Run(drawingView, (handler, platformView) =>
+		{
+			var recorder = new DrawingViewRecorder(drawingView);
+			DrawingViewTestPlatform.TouchDown(platformView, 10, 10);
+			drawingView.IsEnabled = false;
+
+			// Act: the finger that drew the cancelled line is still down
+			drawingView.IsEnabled = true;
+			DrawingViewTestPlatform.TouchMove(platformView, 50, 50);
+			DrawingViewTestPlatform.TouchUp(platformView, 50, 50);
+
+			// Assert
+			AotSafeAssert.Empty(recorder.Points);
+			Assert.Empty(recorder.Completed);
+
+			// Act
+			DrawingViewTestPlatform.Stroke(platformView, (20, 20), (60, 60));
+
+			// Assert
+			Assert.Same(Assert.Single(recorder.Completed), Assert.Single(drawingView.Lines));
+			Assert.Equal(1, recorder.Cancelled);
+		});
+	}
+
 	[Fact]
 	public Task DrawingViewCommandsAreExecutedWithTheEventData()
 	{

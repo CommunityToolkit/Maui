@@ -41,6 +41,35 @@ public partial class MauiDrawingViewTests
 	});
 
 	[Fact]
+	public Task TouchesOnADisabledViewLeaveTheParentScrollViewsEnabled() => WithScrollParents((view, outer, inner) =>
+	{
+		// Arrange
+		view.IsDrawingEnabled = false;
+
+		// Act
+		DrawingViewTestPlatform.TouchDown(view, 20, 20);
+
+		// Assert
+		Assert.True(outer.ScrollEnabled);
+		Assert.True(inner.ScrollEnabled);
+	});
+
+	[Fact]
+	public Task DisablingTheViewWhileALineIsDrawnStillReEnablesTheParentScrollViews() => WithScrollParents((view, outer, inner) =>
+	{
+		// Arrange
+		DrawingViewTestPlatform.TouchDown(view, 20, 20);
+
+		// Act
+		view.IsDrawingEnabled = false;
+		DrawingViewTestPlatform.TouchUp(view, 20, 20);
+
+		// Assert
+		Assert.True(outer.ScrollEnabled);
+		Assert.True(inner.ScrollEnabled);
+	});
+
+	[Fact]
 	public Task TouchesCancelledReEnablesParentScrollViews() => WithScrollParents((view, outer, inner) =>
 	{
 		DrawingViewTestPlatform.TouchDown(view, 20, 20);
