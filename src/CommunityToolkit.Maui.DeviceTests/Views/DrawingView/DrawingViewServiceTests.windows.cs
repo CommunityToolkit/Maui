@@ -8,12 +8,12 @@ namespace CommunityToolkit.Maui.DeviceTests;
 
 public partial class DrawingViewServiceTests
 {
-	// Win2D has no bitmap that is larger than MaximumBitmapSizeInPixels of its device
+	// Win2D has no bitmap that is larger than the MaximumBitmapSizeInPixels of its device
 	[Fact]
 	public async Task DrawingLargerThanABitmapIsScaledToTheDesiredSize()
 	{
 		// Arrange
-		var canvasHeight = 2 * CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels;
+		var canvasHeight = 2 * CanvasDevice.GetSharedDevice().GetLargestUsefulBitmapSize();
 		var bottom = canvasHeight - 100;
 		var lines = new List<IDrawingLine> { CreateLine(red, 200, (200, bottom), (canvasHeight - 200, bottom)) };
 		var options = ImageLineOptions.FullCanvas(lines, new Size(100, 100), new SolidPaint(white), new Size(canvasHeight, canvasHeight));
@@ -34,7 +34,7 @@ public partial class DrawingViewServiceTests
 	public async Task ImageLargerThanABitmapHasTheWholeDrawing(bool useLines)
 	{
 		// Arrange
-		var height = CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels + 1000;
+		var height = CanvasDevice.GetSharedDevice().GetLargestUsefulBitmapSize() + 1000;
 		var canvasSize = new Size(100, height);
 		var background = new SolidPaint(white);
 

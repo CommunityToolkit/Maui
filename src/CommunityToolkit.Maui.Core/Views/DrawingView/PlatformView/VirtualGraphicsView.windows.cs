@@ -60,7 +60,7 @@ sealed partial class VirtualGraphicsView : Microsoft.UI.Xaml.Controls.UserContro
 		var size = new SizeF((float)sender.ActualWidth, (float)sender.ActualHeight);
 
 		// The canvas makes a bitmap of its size for shadows and blurs
-		var maximumBitmapSize = sender.ConvertPixelsToDips(sender.Device.MaximumBitmapSizeInPixels);
+		var maximumBitmapSize = sender.ConvertPixelsToDips(sender.Device.GetLargestUsefulBitmapSize());
 		using var canvas = new W2DCanvas
 		{
 			CanvasSize = new WSize(Math.Min(size.Width, maximumBitmapSize), Math.Min(size.Height, maximumBitmapSize))

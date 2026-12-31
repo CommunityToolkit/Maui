@@ -5,10 +5,10 @@ using Microsoft.Maui.Graphics.Win2D;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// Win2D has no bitmap that is larger than MaximumBitmapSizeInPixels of its device
+// Win2D has no bitmap that is larger than the MaximumBitmapSizeInPixels of its device
 public partial class MauiDrawingViewTests
 {
-	static int MaximumBitmapSize => CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels;
+	static int LargestBitmapSize => CanvasDevice.GetSharedDevice().GetLargestUsefulBitmapSize();
 
 	[Theory]
 	[InlineData(false)]
@@ -17,7 +17,7 @@ public partial class MauiDrawingViewTests
 	{
 		// Arrange
 		var drawnSizes = new List<SizeF>();
-		var (width, height) = isWide ? (MaximumBitmapSize + 1000, 100) : (100, MaximumBitmapSize + 1000);
+		var (width, height) = isWide ? (LargestBitmapSize + 1000, 100) : (100, LargestBitmapSize + 1000);
 
 		// Act
 		return WithViewAsync(async view =>
@@ -34,7 +34,7 @@ public partial class MauiDrawingViewTests
 	{
 		// Arrange
 		var drawnHeight = 0f;
-		var largeHeight = MaximumBitmapSize + 1000;
+		var largeHeight = LargestBitmapSize + 1000;
 
 		return WithViewAsync(async view =>
 		{
@@ -64,7 +64,7 @@ public partial class MauiDrawingViewTests
 	public Task LineDrawnAtTheBottomOfAViewHigherThanABitmapIsKeptAndRendered() => WithoutUnhandledExceptions(() =>
 	{
 		// Arrange
-		var height = MaximumBitmapSize + 1000;
+		var height = LargestBitmapSize + 1000;
 		var lineY = height - 20;
 		var drawCount = 0;
 
@@ -96,7 +96,7 @@ public partial class MauiDrawingViewTests
 	public Task LineWithManyPointsInAViewHigherThanABitmapIsRendered() => WithViewAsync(view =>
 	{
 		// Arrange
-		var height = MaximumBitmapSize + 1000;
+		var height = LargestBitmapSize + 1000;
 		var lineY = height - 20;
 		view.Paint = new SolidPaint(white);
 		view.Lines.Add(new MauiDrawingLine
@@ -113,7 +113,7 @@ public partial class MauiDrawingViewTests
 		// Assert
 		DrawingPixelAssert.SegmentHasColor(image, (30, 80), (170, 80), red, because: "the line is 20 units above the bottom");
 		return Task.CompletedTask;
-	}, height: MaximumBitmapSize + 1000);
+	}, height: LargestBitmapSize + 1000);
 
 	[Fact]
 	public Task ViewLargerThanABitmapIsDrawnAgainAfterItReturnsToTheWindow() => WithoutUnhandledExceptions(() =>
@@ -136,7 +136,7 @@ public partial class MauiDrawingViewTests
 
 			// Assert
 			await AssertionExtensions.AssertEventually(() => drawCount > drawCountBeforeTheReturn, timeout: 5000, message: "The view was not drawn after it returned.");
-		}, view => view.DrawAction = (_, _) => drawCount++, height: MaximumBitmapSize + 1000);
+		}, view => view.DrawAction = (_, _) => drawCount++, height: LargestBitmapSize + 1000);
 	});
 
 	// A higher display scale makes the shown CanvasControl too large at once, and Win2D renders it in the next frame. A test can't change the display
@@ -153,8 +153,8 @@ public partial class MauiDrawingViewTests
 			var canvasControl = Assert.IsType<CanvasControl>(GetCanvasControl(view));
 
 			// Act
-			canvasControl.DpiScale = MaximumBitmapSize / 100f;
-			view.Height = MaximumBitmapSize + 1000;
+			canvasControl.DpiScale = LargestBitmapSize / 100f;
+			view.Height = LargestBitmapSize + 1000;
 			view.UpdateLayout();
 			var drawCountBeforeTheNextFrame = drawCount;
 

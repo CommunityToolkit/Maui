@@ -95,7 +95,7 @@ public static partial class DrawingViewService
 	{
 		const int maximumTileSize = 4096;
 
-		var tileSize = Math.Min(device.MaximumBitmapSizeInPixels, maximumTileSize);
+		var tileSize = Math.Min(device.GetLargestUsefulBitmapSize(), maximumTileSize);
 		var width = (int)Math.Round(imageSize.Width);
 		var height = (int)Math.Round(imageSize.Height);
 		var scale = Matrix3x2.CreateScale((float)(width / drawing.Size.Width), (float)(height / drawing.Size.Height));
@@ -137,7 +137,7 @@ public static partial class DrawingViewService
 	}
 
 	static bool IsLargerThanABitmap(CanvasDevice device, Size size) =>
-		Math.Max(size.Width, size.Height) > device.MaximumBitmapSizeInPixels;
+		Math.Max(size.Width, size.Height) > device.GetLargestUsefulBitmapSize();
 
 	static Size GetImageSize(Size drawingSize, Size desiredSize)
 	{

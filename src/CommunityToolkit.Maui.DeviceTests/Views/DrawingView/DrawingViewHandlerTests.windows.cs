@@ -22,7 +22,7 @@ public partial class DrawingViewHandlerTests
 		{
 			WeakReference[] references = [];
 			var drawingView = CreateDrawingView();
-			drawingView.HeightRequest = CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels + 1000;
+			drawingView.HeightRequest = CanvasDevice.GetSharedDevice().GetLargestUsefulBitmapSize() + 1000;
 			var page = new ContentPage { Content = new ScrollView { Content = new VerticalStackLayout { drawingView } } };
 
 			await AttachAndRun(page, async _ =>

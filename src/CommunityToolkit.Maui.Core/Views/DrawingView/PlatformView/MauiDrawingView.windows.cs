@@ -238,7 +238,7 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 	bool IsLargerThanABitmap(WSize size)
 	{
 		var pixels = Math.Max(size.Width, size.Height) * (XamlRoot?.RasterizationScale ?? 1);
-		return Math.Ceiling(pixels) > CanvasDevice.GetSharedDevice().MaximumBitmapSizeInPixels;
+		return Math.Ceiling(pixels) > CanvasDevice.GetSharedDevice().GetLargestUsefulBitmapSize();
 	}
 
 	void Redraw()
