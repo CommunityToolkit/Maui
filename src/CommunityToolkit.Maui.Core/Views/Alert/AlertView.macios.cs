@@ -10,6 +10,9 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 {
 	const int defaultSpacing = 10;
 
+	// The part of the safe area that a view too tall for both sides of its anchor needs on one of them to stay next to the anchor
+	const double minimumRoomNextToAnchor = 1.0 / 3;
+
 	readonly List<UIView> children = [];
 	readonly bool shouldFillAndExpandHorizontally = shouldFillAndExpandHorizontally;
 
@@ -18,9 +21,9 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 	bool isPlacedBelowAnchorView;
 
 	/// <summary>
-	/// Parent UIView
+	/// Parent UIView: the key window, or the window of the anchor once the <see cref="Alert"/> is shown
 	/// </summary>
-	public UIView ParentView { get; } = Microsoft.Maui.Platform.UIApplicationExtensions.GetKeyWindow(UIApplication.SharedApplication) ?? throw new InvalidOperationException("KeyWindow is not found");
+	public UIView ParentView { get; private set; } = Microsoft.Maui.Platform.UIApplicationExtensions.GetKeyWindow(UIApplication.SharedApplication) ?? throw new InvalidOperationException("KeyWindow is not found");
 
 	/// <summary>
 	/// PopupView Children
@@ -82,6 +85,20 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 		UpdateVerticalConstraints();
 	}
 
+	/// <summary>
+	/// Shows the view in another window than the key window. Call it before <see cref="Setup"/>, which adds the constraints to <see cref="ParentView"/>.
+	/// </summary>
+	internal void MoveToWindow(UIWindow window)
+	{
+		if (window == ParentView)
+		{
+			return;
+		}
+
+		ParentView = window;
+		window.AddSubview(this);
+	}
+
 	// Runs on every layout pass, so the constraints are only replaced when the placement changes (or UIKit removed them together with a view
 	// they referred to): constraints added on every pass pile up and contradict each other.
 	void UpdateVerticalConstraints()
@@ -93,8 +110,8 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 			return;
 		}
 
-		var anchorView = AnchorView?.IsDescendantOfView(ParentView) is true ? AnchorView : null;
-		var isBelowAnchorView = anchorView is not null && !FitsAbove(anchorView);
+		var anchorView = AnchorView?.IsDescendantOfView(ParentView) is true && HasRoomNextTo(AnchorView) ? AnchorView : null;
+		var isBelowAnchorView = anchorView is not null && ShouldPlaceBelow(anchorView);
 
 		if (verticalConstraints.Length > 0
 			&& anchorView == placedAnchorView
@@ -113,8 +130,16 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 				this.SafeBottomAnchor().ConstraintEqualTo(ParentView.SafeBottomAnchor(), -defaultSpacing),
 				this.SafeTopAnchor().ConstraintGreaterThanOrEqualTo(ParentView.SafeTopAnchor(), defaultSpacing)
 			],
-			UIView anchor when isBelowAnchorView => [this.SafeTopAnchor().ConstraintEqualTo(anchor.SafeBottomAnchor(), defaultSpacing)],
-			UIView anchor => [this.SafeBottomAnchor().ConstraintEqualTo(anchor.SafeTopAnchor())]
+			UIView anchor when isBelowAnchorView =>
+			[
+				this.SafeTopAnchor().ConstraintEqualTo(anchor.SafeBottomAnchor(), defaultSpacing),
+				BottomAnchor.ConstraintLessThanOrEqualTo(ParentView.SafeBottomAnchor())
+			],
+			UIView anchor =>
+			[
+				this.SafeBottomAnchor().ConstraintEqualTo(anchor.SafeTopAnchor()),
+				TopAnchor.ConstraintGreaterThanOrEqualTo(ParentView.SafeTopAnchor())
+			]
 		};
 
 		NSLayoutConstraint.ActivateConstraints(verticalConstraints);
@@ -122,14 +147,33 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 		isPlacedBelowAnchorView = isBelowAnchorView;
 	}
 
+	// An anchor that fills the page leaves room for a line at most, or for nothing: the view is then placed as if it had no anchor
+	bool HasRoomNextTo(UIView anchorView)
+	{
+		var (heightAbove, heightBelow) = GetHeightsNextTo(anchorView);
+		var height = Math.Max(heightAbove, heightBelow);
+
+		return height >= GetHeight() || height >= minimumRoomNextToAnchor * ParentView.SafeAreaLayoutGuide.LayoutFrame.Height;
+	}
+
+	// The view goes above its anchor unless it only fits below it, or fits on neither side and has more room below it.
+	bool ShouldPlaceBelow(UIView anchorView)
+	{
+		var (heightAbove, heightBelow) = GetHeightsNextTo(anchorView);
+
+		return GetHeight() > heightAbove && heightBelow > heightAbove;
+	}
+
 	// The height comes from Container, which base.LayoutSubviews has laid out: unlike the view's own frame, it does not depend on where the
 	// view is placed (the view grows by the safe area insets it overlaps) and it is already known on the first layout pass.
-	bool FitsAbove(UIView anchorView)
-	{
-		var height = Container.Frame.Height + (2 * defaultSpacing);
-		var anchorTop = anchorView.ConvertRectToView(anchorView.Bounds, ParentView).Top;
+	double GetHeight() => Container.Frame.Height + (2 * defaultSpacing);
 
-		return anchorTop - height >= ParentView.SafeAreaLayoutGuide.LayoutFrame.Top;
+	(double Above, double Below) GetHeightsNextTo(UIView anchorView)
+	{
+		var safeArea = ParentView.SafeAreaLayoutGuide.LayoutFrame;
+		var anchorFrame = anchorView.ConvertRectToView(anchorView.Bounds, ParentView);
+
+		return (anchorFrame.Top - safeArea.Top, safeArea.Bottom - anchorFrame.Bottom - defaultSpacing);
 	}
 
 	void SetParentConstraints()

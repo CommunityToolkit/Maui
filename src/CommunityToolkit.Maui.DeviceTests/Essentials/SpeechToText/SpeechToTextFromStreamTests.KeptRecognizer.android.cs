@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Android.Speech;
 using CommunityToolkit.Maui.Media;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -24,6 +25,7 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		await using var speech = CreateImplementation(isOffline);
 
 		await RecognizeShortAudioAsync(speech, isOffline);
@@ -46,7 +48,7 @@ public sealed partial class SpeechToTextFromStreamTests
 				// The online start completes synchronously, so no platform callback can have released the recognizer yet: this tells a release at the start from one at its first callback
 				if (!isOffline)
 				{
-					SpeechKeptRecognizerSupport.AssertObservedValue("stream entries right after the online start", SpeechKeptRecognizerSupport.CountKeptStreamRecognizers(speech), 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+					SpeechKeptRecognizerSupport.AssertObservedValue("stream entries right after the online start", SpeechKeptRecognizerSupport.CountKeptRecognizers(speech), 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 					SpeechKeptRecognizerSupport.AssertObservedValue("the online session knows that a recognizer came before it", SpeechKeptRecognizerSupport.GetHadPreviousRecognizer(speech), true);
 				}
 			}).WaitAsync(listeningStartTimeout, CancellationToken.None);
@@ -68,6 +70,7 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		List<ISpeechToText> speechesWithoutStoppedSession = [];
 
 		try
@@ -86,9 +89,8 @@ public sealed partial class SpeechToTextFromStreamTests
 				result.EnsureSuccess();
 				var timestampOfLastRecognizeAsync = Stopwatch.GetTimestamp();
 
-				var (streamEntryCount, listeningEntryCount) = await InvokeOnMainThreadAsync(() => (SpeechKeptRecognizerSupport.CountKeptStreamRecognizers(speech), SpeechKeptRecognizerSupport.CountListeningSessions(speech)));
-				SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after the stream", streamEntryCount, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
-				SpeechKeptRecognizerSupport.AssertObservedValue("listening entries after the stream", listeningEntryCount, 0, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+				var entryCount = (await GetKeptStreamRecognizersAsync(speech)).Length;
+				SpeechKeptRecognizerSupport.AssertObservedValue("entries after the stream released the stopped session", entryCount, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 				await speech.DisposeAsync();
 				return;
 			}
@@ -102,10 +104,11 @@ public sealed partial class SpeechToTextFromStreamTests
 	}
 
 	[Fact]
-	public async Task DisposeAsyncReleasesTheRecognizerOfTheLastStream()
+	public async Task DisposeAsyncKeepsTheRecognizerOfTheLastStreamForTheSessionOfAnotherInstance()
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline: false);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		var speech = new SpeechToTextImplementation();
 
 		await RecognizeShortAudioAsync(speech, isOffline: false);
@@ -113,7 +116,13 @@ public sealed partial class SpeechToTextFromStreamTests
 
 		await speech.DisposeAsync();
 
-		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after DisposeAsync", (await GetKeptStreamRecognizersAsync(speech)).Length, 0);
+		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after DisposeAsync", (await GetKeptStreamRecognizersAsync(speech)).Length, 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+
+		await using var nextSpeech = new SpeechToTextImplementation();
+		await InvokeOnMainThreadAsync(() => nextSpeech.StartListenAsync(options)).WaitAsync(listeningStartTimeout, CancellationToken.None);
+		var keptCountAfterTheSessionProgressed = await WaitForKeptStreamRecognizerCountAsync(nextSpeech, expected: 0, keptRecognizerReleaseTimeout);
+		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after the first callback of the other instance's session", keptCountAfterTheSessionProgressed, 0);
+		await InvokeOnMainThreadAsync(() => nextSpeech.StopListenAsync());
 	}
 
 	[Fact]
@@ -121,6 +130,7 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline: true);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		await using var speech = new OfflineSpeechToTextImplementation();
 
 		await RecognizeShortAudioAsync(speech, isOffline: true);
@@ -131,7 +141,7 @@ public sealed partial class SpeechToTextFromStreamTests
 		var keptRecognizers = await GetKeptStreamRecognizersAsync(speech);
 
 		var timestampOfLastRecognizeAsync = lastRecognizeAsyncReturnedTimestamp;
-		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after a success and two failures", keptRecognizers.Length, 2, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
+		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after a success and two failures", keptRecognizers.Length, 3, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 		SpeechKeptRecognizerSupport.AssertObservedValue("the successful stream's recognizer is kept", keptRecognizers.Any(kept => successfulRecognizers.Any(successful => ReferenceEquals(successful, kept))), true);
 	}
 
@@ -140,6 +150,7 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline: false);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		await using var speech = new SpeechToTextImplementation();
 
 		await RecognizeShortAudioAsync(speech, isOffline: false);
@@ -157,6 +168,7 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline: false);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 		List<ISpeechToText> speechesWithoutStoppedSession = [];
 
 		try
@@ -173,10 +185,10 @@ public sealed partial class SpeechToTextFromStreamTests
 				var result = await recognizeTask;
 				var timestampOfLastRecognizeAsync = Stopwatch.GetTimestamp();
 				Assert.False(result.IsSuccessful);
-				var listeningEntryCount = await InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.CountListeningSessions(speech));
+				var listeningEntryCount = await InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.CountKeptRecognizers(speech));
 				SpeechKeptRecognizerSupport.AssertObservedValue("listening entries after a stream that failed before its recognizer", listeningEntryCount, 1, Stopwatch.GetElapsedTime(timestampOfLastRecognizeAsync));
 
-				var listeningCountAfterTheIdleDelay = await SpeechKeptRecognizerSupport.WaitForCountAsync(() => InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.CountListeningSessions(speech)), expected: 0, SpeechKeptRecognizerSupport.IdleReleaseTimeout);
+				var listeningCountAfterTheIdleDelay = await SpeechKeptRecognizerSupport.WaitForCountAsync(() => InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.CountKeptRecognizers(speech)), expected: 0, SpeechKeptRecognizerSupport.IdleReleaseTimeout);
 				SpeechKeptRecognizerSupport.AssertObservedValue("listening entries after the idle delay", listeningCountAfterTheIdleDelay, 0);
 
 				await AssertNextSessionRunsWithoutExceptionAndKeepsNothingAsync(speech);
@@ -197,10 +209,11 @@ public sealed partial class SpeechToTextFromStreamTests
 	{
 		SetupBuilder();
 		await SkipUnlessRecognitionIsPossibleAsync(isOffline: false);
+		await SpeechKeptRecognizerSupport.ReleaseRecognizersOfEarlierTestsAsync();
 
 		var implementationReference = await RecognizeWhileDisposingAndGetImplementationReferenceAsync();
 
-		var keptCountAfterTheIdleDelay = await SpeechKeptRecognizerSupport.WaitForCountAsync(() => CountKeptStreamRecognizersAsync(implementationReference), expected: 0, SpeechKeptRecognizerSupport.IdleReleaseTimeout);
+		var keptCountAfterTheIdleDelay = await SpeechKeptRecognizerSupport.WaitForCountAsync(() => CountKeptStreamRecognizersAsync(), expected: 0, SpeechKeptRecognizerSupport.IdleReleaseTimeout);
 		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after the idle delay", keptCountAfterTheIdleDelay, 0);
 
 		var collectStartTimestamp = Stopwatch.GetTimestamp();
@@ -305,17 +318,14 @@ public sealed partial class SpeechToTextFromStreamTests
 		result.EnsureSuccess();
 		SpeechKeptRecognizerSupport.AssertObservedValue("DisposeAsync ran during the stream", disposeStartedSource.Task.IsCompleted, true);
 		await disposeTask;
-		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after RecognizeAsync", await CountKeptStreamRecognizersAsync(new WeakReference(speech)), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
+		SpeechKeptRecognizerSupport.AssertObservedValue("stream entries after RecognizeAsync", await CountKeptStreamRecognizersAsync(), 1, Stopwatch.GetElapsedTime(lastRecognizeAsyncReturnedTimestamp));
 		return new WeakReference(speech);
 	}
 
-	// Reads through the weak reference in a method that is not async, so that no strong reference survives between two reads.
-	// A collected implementation was released: until the release, the posted release and the kept recognizer's listener keep it alive.
-	static Task<int> CountKeptStreamRecognizersAsync(WeakReference implementationReference) =>
-		InvokeOnMainThreadAsync(() => implementationReference.Target is ISpeechToText speech ? SpeechKeptRecognizerSupport.CountKeptStreamRecognizers(speech) : 0);
+	static Task<int> CountKeptStreamRecognizersAsync() => InvokeOnMainThreadAsync(() => EndedSpeechRecognizers.GetRecognizers(isOnDevice: false).Length);
 
-	static Task<object[]> GetKeptStreamRecognizersAsync(ISpeechToText speech) =>
-		InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.GetKeptStreamRecognizers(speech));
+	static Task<SpeechRecognizer[]> GetKeptStreamRecognizersAsync(ISpeechToText speech) =>
+		InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.GetKeptRecognizers(speech));
 
 	static Task<int> WaitForKeptStreamRecognizerCountAsync(ISpeechToText speech, int expected, TimeSpan timeout) =>
 		SpeechKeptRecognizerSupport.WaitForCountAsync(async () => (await GetKeptStreamRecognizersAsync(speech)).Length, expected, timeout);
@@ -330,8 +340,9 @@ public sealed partial class SpeechToTextFromStreamTests
 			await Task.Delay(100);
 		}
 
-		var keptCount = await InvokeOnMainThreadAsync(() => SpeechKeptRecognizerSupport.CountKeptStreamRecognizers(speech) + SpeechKeptRecognizerSupport.CountListeningSessions(speech));
-		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the next session's first callback", keptCount, 0);
+		// A session that ended by itself while the row waited keeps its own recognizer
+		var (keptCount, expectedCount) = await InvokeOnMainThreadAsync(() => (SpeechKeptRecognizerSupport.CountKeptRecognizers(speech), SpeechKeptRecognizerSupport.GetListenerPhase(speech) is null ? 1 : 0));
+		SpeechKeptRecognizerSupport.AssertObservedValue("entries after the next session's first callback", keptCount, expectedCount);
 		await InvokeOnMainThreadAsync(() => speech.StopListenAsync());
 	}
 }

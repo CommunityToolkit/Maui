@@ -205,6 +205,7 @@ public sealed partial class OfflineSpeechToTextTests
 	[InlineData(true)]
 	public async Task StartListenAsyncFailsOrListensAccordingToWhatTheMachineOffers(bool withDefaultTimeout)
 	{
+		// Arrange
 		SkipWhenListeningWouldAskForMicrophoneAccess();
 		var canCreateEnglishEngine = CanCreateEnglishEngine();
 		var speech = CreateSpeech();
@@ -213,8 +214,10 @@ public sealed partial class OfflineSpeechToTextTests
 			? new SpeechToTextOptions { Culture = EnglishUnitedStates }
 			: new SpeechToTextOptions { Culture = EnglishUnitedStates, AutoStopSilenceTimeout = TimeSpan.FromSeconds(30) };
 
+		// Act
 		var exception = await Record.ExceptionAsync(() => InvokeOnMainThreadAsync(() => speech.StartListenAsync(options)));
 
+		// Assert
 		if (!canCreateEnglishEngine)
 		{
 			Assert.IsType<ArgumentException>(exception);
@@ -228,7 +231,12 @@ public sealed partial class OfflineSpeechToTextTests
 		else
 		{
 			Assert.IsType<SpeechRecognitionEngine>(GetRecognizer(speech));
+
+			// Act
 			await InvokeOnMainThreadAsync(() => speech.StopListenAsync());
+
+			// Assert
+			Assert.True(Assert.Single(events.Results).IsSuccessful, "The stopped session must report its result before the stop completes.");
 		}
 
 		Assert.Null(GetRecognizer(speech));

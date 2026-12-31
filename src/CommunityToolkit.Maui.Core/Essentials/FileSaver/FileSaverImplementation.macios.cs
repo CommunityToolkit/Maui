@@ -81,7 +81,13 @@ public sealed partial class FileSaverImplementation : IFileSaver
 		try
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+#if MACCATALYST
+			using var savePanelObserver = new SavePanelObserver();
+#endif
 			currentViewController.PresentViewController(picker, true, OnPresented);
+#if MACCATALYST
+			await savePanelObserver.ThrowIfTheFileIsNotWrittenAsync(picker, tcs.Task, cancellationToken);
+#endif
 
 			return await tcs.Task.WaitAsync(cancellationToken);
 		}
@@ -93,18 +99,21 @@ public sealed partial class FileSaverImplementation : IFileSaver
 				// UIKit presents the picker some time after PresentViewController, and a picker can only be dismissed once it is presented
 				dismissWhenPresented = true;
 			}
-			else if (picker.PresentedViewController is null && picker.PresentingViewController is UIViewController presentingViewController)
+			else
 			{
-				// Only a picker that nothing covers: dismissing one would also take what is presented on top of it off the screen, such as
-				// the picker of another call, which would then never complete. A covered picker stays until the person closes it.
-				// The save returns once the picker is off the screen: until then the picker is the view controller on top, which a call made as
-				// soon as this one returns presents its picker from, and UIKit drops a presentation from a view controller that is being
-				// dismissed. The wait is bounded, so that a dismissal that UIKit never reports done cannot hold the cancellation.
-				await Task.WhenAny(presentingViewController.DismissViewControllerAsync(true), Task.Delay(dismissalTimeout, CancellationToken.None));
+				await DismissPickerThatNothingCoversAsync();
 			}
 
 			throw;
 		}
+#if MACCATALYST
+		catch (FileSaveException)
+		{
+			// UIKit leaves the picker of a failed write presented, without anything on the screen that could close it
+			await DismissPickerThatNothingCoversAsync();
+			throw;
+		}
+#endif
 		finally
 		{
 			fileManager.Remove(tempDirectoryPath, out _);
@@ -113,6 +122,19 @@ public sealed partial class FileSaverImplementation : IFileSaver
 			picker.WasCancelled -= OnCancelled;
 
 			DocumentPickerRelease.DisposeOnceTheViewServiceIsDone(picker);
+		}
+
+		async Task DismissPickerThatNothingCoversAsync()
+		{
+			// Only a picker that nothing covers: dismissing one would also take what is presented on top of it off the screen, such as
+			// the picker of another call, which would then never complete. A covered picker stays until the person closes it.
+			// The save returns once the picker is off the screen: until then the picker is the view controller on top, which a call made as
+			// soon as this one returns presents its picker from, and UIKit drops a presentation from a view controller that is being
+			// dismissed. The wait is bounded, so that a dismissal that UIKit never reports done cannot hold the save.
+			if (picker.PresentedViewController is null && picker.PresentingViewController is UIViewController presentingViewController)
+			{
+				await Task.WhenAny(presentingViewController.DismissViewControllerAsync(true), Task.Delay(dismissalTimeout, CancellationToken.None));
+			}
 		}
 
 		void OnPicked(object? sender, UIDocumentPickedAtUrlsEventArgs e)
