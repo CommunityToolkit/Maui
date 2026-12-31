@@ -126,7 +126,6 @@ public partial class SnackbarTests
 
 			// The amount of spacing is pinned by CharacterSpacingIsTheLetterSpacingOfTheMessageInEm.
 			Assert.True(message.LetterSpacing > 0, $"The message is not spaced: LetterSpacing is {message.LetterSpacing}.");
-			Assert.Equal(10, message.MaxLines);
 			Assert.Equal(Color.FromRgb(30, 200, 40).ToPlatform().ToArgb(), action.CurrentTextColor);
 			Assert.Equal(18 * AlertsAndroid.Density, action.TextSize, 0.5);
 			Assert.True(action.Typeface!.IsItalic);
@@ -230,20 +229,162 @@ public partial class SnackbarTests
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/2645
 	[Fact]
-	public async Task MessageIsAllowedToWrapOntoTenLines()
+	public async Task MessageThatFitsTheFreeHeightIsShownInFull()
 	{
+		// Arrange
 		SetupBuilder();
 		await PreparePlatformAsync();
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			await Snackbar.Make(string.Join(' ', Enumerable.Repeat("A very long snackbar message that has to wrap.", 40)), duration: longDuration).Show();
+			// Act
+			await Snackbar.Make(CreateMessage(12), duration: longDuration).Show();
 			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
 
+			// Assert
 			var message = AlertsAndroid.GetMessageView(Assert.Single(AlertsAndroid.GetSnackbarLayouts()));
-			Assert.Equal(10, message.MaxLines);
-			Assert.Equal(10, message.LineCount);
+			Assert.Equal(12, message.LineCount);
+			Assert.False(IsEllipsized(message), "A message that fits was cut off.");
+		});
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task MessageThatIsTooLongUsesTheFreeHeightAndEndsWithAnEllipsis(bool isActionTooWideToStayNextToTheMessage)
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var actionButtonText = isActionTooWideToStayNextToTheMessage ? "Open the settings page" : "OK";
+
+			// Act
+			await Snackbar.Make(CreateMessage(200), () => { }, actionButtonText, longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+			// Assert
+			var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			await AssertFillsTheFreeHeightAsync(snackbarView);
+			var action = AlertsAndroid.GetActionView(snackbarView);
+			Assert.True(action.Height > 0 && action.Layout is Android.Text.Layout actionLayout && actionLayout.Height <= action.Height, $"The action button is cut off: its height is {action.Height} px.");
+			Assert.True(GetBottomOnScreen(action) <= GetBottomOnScreen(snackbarView), "The action button leaves the snackbar.");
+		});
+	}
+
+	// .NET MAUI puts a modal page in a CoordinatorLayout.
+	[Fact]
+	public async Task MessageOnAModalPageThatIsTooLongUsesTheFreeHeightAndEndsWithAnEllipsis()
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var mainPage = (Page)Application.Current!.Windows[0].Page!;
+			var modalPage = new ContentPage { Content = new Label { Text = "Modal" } };
+			modalPage.ToHandler(MauiContext);
+			var modalView = (View)modalPage.Handler!.PlatformView!;
+			var coordinator = new CoordinatorLayout(AlertsAndroid.Activity);
+			AlertsAndroid.Content.AddView(coordinator);
+			coordinator.AddView(modalView);
+			try
+			{
+				await mainPage.Navigation.PushModalAsync(modalPage, false);
+
+				// Act
+				await Snackbar.Make(CreateMessage(200), duration: longDuration).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The modal snackbar was never shown.");
+
+				// Assert
+				await AssertFillsTheFreeHeightAsync(Assert.Single(AlertsAndroid.GetSnackbarLayouts()));
+			}
+			finally
+			{
+				coordinator.RemoveAllViews();
+				AlertsAndroid.Content.RemoveView(coordinator);
+				modalPage.Handler?.DisconnectHandler();
+			}
+		});
+	}
+
+	// The insets of the window can change without a layout pass of the snackbar.
+	[Fact]
+	public async Task MessageThatIsTooLongMakesRoomForTheStatusBarThatAppears()
+	{
+		// Arrange
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), "Before Android 11, a window that is laid out edge to edge keeps the inset of a hidden status bar, so the free height does not change.");
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var window = AlertsAndroid.Activity.Window!;
+			var insetsController = WindowCompat.GetInsetsController(window, window.DecorView)!;
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
+			insetsController.Hide(WindowInsetsCompat.Type.StatusBars());
+			try
+			{
+				await AssertEventually(() => ViewCompat.GetRootWindowInsets(window.DecorView)?.IsVisible(WindowInsetsCompat.Type.StatusBars()) is false, timeout: 10000, message: "The status bar was never hidden.");
+				await Snackbar.Make(CreateMessage(200), duration: longDuration).Show();
+				await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+				var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+				await AssertFillsTheFreeHeightAsync(snackbarView);
+
+				// Act
+				insetsController.Show(WindowInsetsCompat.Type.StatusBars());
+				await AssertEventually(() => ViewCompat.GetRootWindowInsets(window.DecorView)?.IsVisible(WindowInsetsCompat.Type.StatusBars()) is true, timeout: 10000, message: "The status bar never appeared.");
+
+				// Assert
+				await AssertFillsTheFreeHeightAsync(snackbarView);
+			}
+			finally
+			{
+				insetsController.Show(WindowInsetsCompat.Type.StatusBars());
+				WindowCompat.SetDecorFitsSystemWindows(window, true);
+			}
+		});
+	}
+
+	// The room above the anchor changes while the snackbar is shown, as after a rotation.
+	[Theory]
+	[InlineData(250.0, 450.0)]
+	[InlineData(450.0, 250.0)]
+	public async Task MessageThatIsTooLongFollowsTheFreeHeightAboveItsAnchor(double spacerHeightWhenShown, double spacerHeightAfterwards)
+	{
+		// Arrange
+		SetupBuilder();
+		await PreparePlatformAsync();
+		var spacer = new BoxView { WidthRequest = 120, HeightRequest = spacerHeightWhenShown };
+		var anchor = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44 };
+
+		await AttachAndRun(new VerticalStackLayout { Children = { spacer, anchor } }, async _ =>
+		{
+			// Act
+			await Snackbar.Make(CreateMessage(200), anchor: anchor, duration: longDuration).Show();
+			await AssertEventually(() => Snackbar.IsShown, timeout: 10000, message: "The snackbar was never shown.");
+
+			// Assert
+			var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+			var anchorView = (View)anchor.Handler!.PlatformView!;
+			var message = AlertsAndroid.GetMessageView(snackbarView);
+			await AssertFillsTheFreeHeightAsync(snackbarView);
+			Assert.True(GetBottomOnScreen(snackbarView) <= GetTopOnScreen(anchorView), "The snackbar covers its anchor.");
+			var lineCountWhenShown = message.LineCount;
+
+			// Act
+			spacer.HeightRequest = spacerHeightAfterwards;
+			await AssertEventually(() => message.LineCount != lineCountWhenShown, timeout: 10000, message: "The message did not follow the free height.");
+
+			// Assert
+			await AssertFillsTheFreeHeightAsync(snackbarView);
+			Assert.True(GetBottomOnScreen(snackbarView) <= GetTopOnScreen(anchorView), "The snackbar covers its anchor.");
+			Assert.Equal(spacerHeightAfterwards > spacerHeightWhenShown, message.LineCount > lineCountWhenShown);
 		});
 	}
 
@@ -1285,6 +1426,25 @@ public partial class SnackbarTests
 		(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
 		await Wait(() => AlertsAndroid.GetSnackbarLayouts(dialog.Window!.DecorView).Count == 0, timeout: 10000);
 		dialog.Dismiss();
+	}
+
+	static string CreateMessage(int lineCount) => string.Join('\n', Enumerable.Range(1, lineCount).Select(line => $"Line {line}"));
+
+	static bool IsEllipsized(TextView textView) => textView.Layout is Android.Text.Layout layout && layout.GetEllipsisCount(layout.LineCount - 1) > 0;
+
+	// The free height ends below the system bars and the display cutout at the top of the screen, with Material's margin in between. Less than
+	// one line of it stays free, because the message has whole lines only.
+	static async Task AssertFillsTheFreeHeightAsync(View snackbarView)
+	{
+		var message = AlertsAndroid.GetMessageView(snackbarView);
+		var decorView = AlertsAndroid.Activity.Window!.DecorView;
+		var topInset = ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Top ?? 0;
+		var highestTop = GetTopOnScreen(decorView) + topInset + Assert.IsType<ViewGroup.MarginLayoutParams>(snackbarView.LayoutParameters, exactMatch: false).TopMargin;
+
+		var fillsTheFreeHeight = await Wait(() => IsEllipsized(message) && GetTopOnScreen(snackbarView) >= highestTop && GetTopOnScreen(snackbarView) < highestTop + (1.5 * message.LineHeight), timeout: 10000);
+
+		Assert.True(fillsTheFreeHeight, $"The snackbar starts at {GetTopOnScreen(snackbarView)} px, where {highestTop} px is the highest place, its message has {message.LineCount} lines of {message.LineHeight} px and is {(IsEllipsized(message) ? string.Empty : "not ")}ellipsized.");
+		Assert.True(message.Layout is Android.Text.Layout layout && layout.Height <= message.Height - message.CompoundPaddingTop - message.CompoundPaddingBottom, "The last line of the message is cut off.");
 	}
 
 	static int GetNavigationBarHeight()
