@@ -40,34 +40,6 @@ public partial class Snackbar
 		isDisposed = true;
 	}
 
-	bool TryGetPageActiveModalPage([NotNullWhen(true)] out View? modalPage)
-	{
-		var window = (Anchor as VisualElement)?.Window ?? Application.Current?.Windows.FirstOrDefault();
-		if (window?.Page is Page mainPage
-			&& mainPage.Navigation.ModalStack.Count > 0
-			&& mainPage.Navigation.ModalStack.Last().Handler?.PlatformView is View platformModalPage)
-		{
-			modalPage = platformModalPage;
-			return true;
-		}
-
-		modalPage = null;
-		return false;
-	}
-
-	View GetParentView()
-	{
-		if (TryGetPageActiveModalPage(out var modalPage))
-		{
-			return modalPage;
-		}
-
-		// The current activity can be the one of another window than the anchor's
-		var anchorWindowContent = (Anchor?.Handler?.PlatformView as View)?.RootView?.FindViewById(Android.Resource.Id.Content);
-
-		return anchorWindowContent ?? Platform.CurrentActivity?.Window?.DecorView.FindViewById(Android.Resource.Id.Content) ?? throw new NotSupportedException("Unable to retrieve Snackbar parent");
-	}
-
 	// Material adds the window insets that the snackbar receives to its margins, which keeps it above the system bars. Before Android 11, a view
 	// that consumes the insets also hides them from the views after it in the same parent, as the root view of .NET MAUI does, so the snackbar
 	// gets them here: when it is attached, and again after every layout pass, because a rotation changes them.
@@ -113,6 +85,34 @@ public partial class Snackbar
 	// Material reads 0, -1 and -2 as its LENGTH_LONG, LENGTH_SHORT and LENGTH_INDEFINITE constants and only a positive duration as a
 	// number of milliseconds: a Duration below 1 ms is shown for 1 ms, so that the snackbar goes away at once, as on the other platforms
 	static int GetMaterialDuration(TimeSpan duration) => (int)Math.Max(duration.TotalMilliseconds, 1);
+
+	bool TryGetPageActiveModalPage([NotNullWhen(true)] out View? modalPage)
+	{
+		var window = (Anchor as VisualElement)?.Window ?? Application.Current?.Windows.FirstOrDefault();
+		if (window?.Page is Page mainPage
+			&& mainPage.Navigation.ModalStack.Count > 0
+			&& mainPage.Navigation.ModalStack.Last().Handler?.PlatformView is View platformModalPage)
+		{
+			modalPage = platformModalPage;
+			return true;
+		}
+
+		modalPage = null;
+		return false;
+	}
+
+	View GetParentView()
+	{
+		if (TryGetPageActiveModalPage(out var modalPage))
+		{
+			return modalPage;
+		}
+
+		// The current activity can be the one of another window than the anchor's
+		var anchorWindowContent = (Anchor?.Handler?.PlatformView as View)?.RootView?.FindViewById(Android.Resource.Id.Content);
+
+		return anchorWindowContent ?? Platform.CurrentActivity?.Window?.DecorView.FindViewById(Android.Resource.Id.Content) ?? throw new NotSupportedException("Unable to retrieve Snackbar parent");
+	}
 
 	async Task DismissPlatform(CancellationToken token)
 	{

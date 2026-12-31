@@ -56,20 +56,6 @@ static partial class DrawingViewTestPlatform
 	internal static bool Dispatch(ViewGroup parent, MotionEventActions action, double x, double y) =>
 		Send(parent.DispatchTouchEvent, action, x * TouchDensity, y * TouchDensity);
 
-	static bool Send(Func<MotionEvent, bool> handleTouch, MotionEventActions action, double xPixels, double yPixels)
-	{
-		var now = SystemClock.UptimeMillis();
-		var motionEvent = MotionEvent.Obtain(now, now, action, (float)xPixels, (float)yPixels, 0) ?? throw new InvalidOperationException("MotionEvent.Obtain returned null.");
-		try
-		{
-			return handleTouch(motionEvent);
-		}
-		finally
-		{
-			motionEvent.Recycle();
-		}
-	}
-
 	// UI thread only.
 	internal static async Task<DrawingPixelImage> RenderAsync(MauiDrawingView view, IMauiContext mauiContext)
 	{
@@ -105,6 +91,20 @@ static partial class DrawingViewTestPlatform
 		}
 
 		return new DrawingPixelImage(width, height, pixels, scale);
+	}
+
+	static bool Send(Func<MotionEvent, bool> handleTouch, MotionEventActions action, double xPixels, double yPixels)
+	{
+		var now = SystemClock.UptimeMillis();
+		var motionEvent = MotionEvent.Obtain(now, now, action, (float)xPixels, (float)yPixels, 0) ?? throw new InvalidOperationException("MotionEvent.Obtain returned null.");
+		try
+		{
+			return handleTouch(motionEvent);
+		}
+		finally
+		{
+			motionEvent.Recycle();
+		}
 	}
 
 	internal sealed class RecordingFrameLayout(Context context) : FrameLayout(context)

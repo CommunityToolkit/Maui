@@ -115,15 +115,6 @@ public partial class MauiDrawingView
 		}
 	} = new SolidPaint(DrawingViewDefaults.BackgroundColor);
 
-	/// <summary>
-	/// Clean up resources
-	/// </summary>
-	public void CleanUp()
-	{
-		currentPath.Dispose();
-		Lines.CollectionChanged -= OnLinesCollectionChanged;
-	}
-
 	// The native enabled state doesn't stop the input on every platform: Android delivers touches to a disabled view, and a UIView has no such state.
 	internal bool IsDrawingEnabled
 	{
@@ -138,6 +129,15 @@ public partial class MauiDrawingView
 			field = value;
 		}
 	} = true;
+
+	/// <summary>
+	/// Clean up resources
+	/// </summary>
+	public void CleanUp()
+	{
+		currentPath.Dispose();
+		Lines.CollectionChanged -= OnLinesCollectionChanged;
+	}
 
 	internal void RaiseAttachedToWindow() =>
 		weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(AttachedToWindow));
