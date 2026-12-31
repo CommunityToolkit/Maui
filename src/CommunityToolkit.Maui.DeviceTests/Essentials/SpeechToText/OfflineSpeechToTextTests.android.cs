@@ -111,6 +111,7 @@ public sealed partial class OfflineSpeechToTextTests
 		Assert.Equal(2, culture.Reads);
 
 		await speech.DisposeAsync();
+		await InvokeOnMainThreadAsync(SpeechKeptRecognizerSupport.ReleaseRecognizers);
 
 		Assert.Equal(IntPtr.Zero, started.Recognizer.Handle);
 		Assert.NotEqual(IntPtr.Zero, started.Listener.Handle);
