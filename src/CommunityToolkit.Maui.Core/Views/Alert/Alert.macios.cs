@@ -27,7 +27,7 @@ public class Alert
 	public TimeSpan Duration { get; set; }
 
 	/// <summary>
-	/// <see cref="UIView"/> on which Alert will appear. When null, <see cref="Alert"/> will appear at bottom of screen.
+	/// <see cref="UIView"/> on which Alert will appear, in the window of that view. When null, <see cref="Alert"/> will appear at bottom of screen.
 	/// </summary>
 	public UIView? Anchor { get; set; }
 
@@ -40,6 +40,11 @@ public class Alert
 	/// Action to execute on popup shown
 	/// </summary>
 	public Action? OnShown { get; set; }
+
+	/// <summary>
+	/// <see cref="UIWindow"/> in which <see cref="Alert"/> will appear. When null, it is the window of <see cref="Anchor"/>, or the key window without one.
+	/// </summary>
+	internal UIWindow? ParentWindow { get; init; }
 
 	/// <summary>
 	/// <see cref="UIView"/> for <see cref="Alert"/>
@@ -69,6 +74,11 @@ public class Alert
 	public void Show()
 	{
 		AlertView.AnchorView = Anchor;
+
+		if ((ParentWindow ?? Anchor?.Window) is UIWindow parentWindow)
+		{
+			AlertView.MoveToWindow(parentWindow);
+		}
 
 		AlertView.Setup();
 
