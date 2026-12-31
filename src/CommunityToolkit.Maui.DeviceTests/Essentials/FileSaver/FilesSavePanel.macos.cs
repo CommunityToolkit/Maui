@@ -23,6 +23,12 @@ public sealed class FilesSavePanel : IDisposable
 
 	readonly Stack<Action> restoreActions = new();
 
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+	delegate IntPtr GetUrlImplementation(IntPtr self, IntPtr selector);
+
+	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+	delegate byte CopyItemImplementation(IntPtr self, IntPtr selector, IntPtr source, IntPtr destination, IntPtr error);
+
 	public static Exception? SlowWriteFailure => slowWriteFailure;
 
 	public static Task WaitUntilShownAsync() =>
@@ -69,14 +75,6 @@ public sealed class FilesSavePanel : IDisposable
 		SendEndSheet(window.Handle, Selector.GetHandle("endSheet:returnCode:"), savePanel.Handle, response);
 	}
 
-	IntPtr ReplaceMethod(string className, string selector, Delegate implementation)
-	{
-		var method = GetInstanceMethod(Class.GetHandle(className), Selector.GetHandle(selector));
-		var original = SetImplementation(method, Marshal.GetFunctionPointerForDelegate(implementation));
-		restoreActions.Push(() => SetImplementation(method, original));
-		return original;
-	}
-
 	[MonoPInvokeCallback(typeof(GetUrlImplementation))]
 	static IntPtr GetChosenUrl(IntPtr self, IntPtr selector) => chosenUrl?.Handle ?? IntPtr.Zero;
 
@@ -104,12 +102,6 @@ public sealed class FilesSavePanel : IDisposable
 		return Marshal.GetDelegateForFunctionPointer<CopyItemImplementation>(originalCopyItem)(self, selector, source, destination, error);
 	}
 
-	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-	delegate IntPtr GetUrlImplementation(IntPtr self, IntPtr selector);
-
-	[UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-	delegate byte CopyItemImplementation(IntPtr self, IntPtr selector, IntPtr source, IntPtr destination, IntPtr error);
-
 	[DllImport(objectiveCLibrary, EntryPoint = "class_getInstanceMethod")]
 	static extern IntPtr GetInstanceMethod(IntPtr type, IntPtr selector);
 
@@ -121,4 +113,12 @@ public sealed class FilesSavePanel : IDisposable
 
 	[DllImport(objectiveCLibrary, EntryPoint = "objc_msgSend")]
 	static extern void SendEndSheet(IntPtr receiver, IntPtr selector, IntPtr sheet, nint response);
+
+	IntPtr ReplaceMethod(string className, string selector, Delegate implementation)
+	{
+		var method = GetInstanceMethod(Class.GetHandle(className), Selector.GetHandle(selector));
+		var original = SetImplementation(method, Marshal.GetFunctionPointerForDelegate(implementation));
+		restoreActions.Push(() => SetImplementation(method, original));
+		return original;
+	}
 }

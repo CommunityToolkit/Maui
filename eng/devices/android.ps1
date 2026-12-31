@@ -191,6 +191,49 @@ function Disable-AndroidFullScreenMessage {
     }
 }
 
+function Initialize-AndroidSystemUiTheme {
+    # Restart-AndroidDeadlockedSystemUi restarts System UI while the tests run. The first restart of a fresh emulator applies the color overlays of the
+    # theme again, and Android then recreates every activity: the running test loses its window, and the new activity can keep the old theme colors, which
+    # fails theme tests minutes later. Once a System UI logs that its theme was already there, later restarts recreate nothing.
+    param([string]$Adb, [string]$Serial, [int]$MaxRestarts = 4, [int]$TimeoutSeconds = 60)
+
+    $risk = 'If System UI deadlocks during the tests, its restart may recreate their activity.'
+    if (-not (Enable-AndroidRootShell -Adb $Adb -Serial $Serial)) {
+        Write-DeviceTestWarning "System UI of $Serial was not restarted before the tests, because that needs root. $risk"
+        return
+    }
+
+    # A System UI that still handles the boot could change its theme after the check
+    $settleWarning = Wait-AndroidBroadcastsIdle -Adb $Adb -Serial $Serial
+    if ($settleWarning) { Write-DeviceTestWarning $settleWarning }
+
+    $started = Get-Date
+    for ($restart = 1; $restart -le $MaxRestarts; $restart++) {
+        $oldProcessId = Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('pidof', 'com.android.systemui')
+        if ($oldProcessId) { [void](Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('kill', '-9', $oldProcessId)) }
+
+        $themeLog = ''
+        $hadFetchedOverlays = $false
+        $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+        do {
+            # Also gives a System UI that found another theme the time to apply its own before it is restarted again
+            Start-Sleep -Seconds 3
+            $processId = Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('pidof', 'com.android.systemui')
+            if ($processId -and $processId -cne $oldProcessId) {
+                $hadFetchedOverlays = $themeLog.IndexOf('fetched overlays', [System.StringComparison]::Ordinal) -ge 0
+                $themeLog = [string](Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('logcat', '-d', "--pid=$processId", '-s', 'ThemeOverlayController:D'))
+            }
+        } while (-not $hadFetchedOverlays -and (Get-Date) -lt $deadline)
+
+        if ($themeLog.IndexOf('Skipping overlay creation', [System.StringComparison]::Ordinal) -ge 0) {
+            Write-Host ([string]::Format([System.Globalization.CultureInfo]::InvariantCulture, 'System UI of {0} keeps its theme when it restarts (checked with {1} restart(s) in {2:N0} s)', $Serial, $restart, ((Get-Date) - $started).TotalSeconds))
+            return
+        }
+    }
+
+    Write-DeviceTestWarning "System UI of $Serial did not log a settled theme after $MaxRestarts restarts before the tests. $risk"
+}
+
 function Start-AndroidEvidenceWatch {
     # A job and not a timer event: the main runspace is blocked in xharness's pipeline, which prints nothing while the app hangs.
     param([string]$Adb, [string]$Serial, [int]$ApiLevel, [string]$PackageName, [string]$Directory, [datetime]$DeadlineUtc)
@@ -769,6 +812,10 @@ try {
 
             if ($serial -like 'emulator-*') {
                 Disable-AndroidFullScreenMessage -Adb $adbPath -Serial $serial
+            }
+
+            if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 33) {
+                Initialize-AndroidSystemUiTheme -Adb $adbPath -Serial $serial
             }
 
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
