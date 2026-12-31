@@ -75,6 +75,13 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 		SetParentConstraints();
 	}
 
+	/// <inheritdoc />
+	public override void LayoutSubviews()
+	{
+		base.LayoutSubviews();
+		UpdateVerticalConstraints();
+	}
+
 	/// <summary>
 	/// Shows the view in another window than the key window. Call it before <see cref="Setup"/>, which adds the constraints to <see cref="ParentView"/>.
 	/// </summary>
@@ -87,13 +94,6 @@ public class AlertView(bool shouldFillAndExpandHorizontally) : UIView
 
 		ParentView = window;
 		window.AddSubview(this);
-	}
-
-	/// <inheritdoc />
-	public override void LayoutSubviews()
-	{
-		base.LayoutSubviews();
-		UpdateVerticalConstraints();
 	}
 
 	// Runs on every layout pass, so the constraints are only replaced when the placement changes (or UIKit removed them together with a view
