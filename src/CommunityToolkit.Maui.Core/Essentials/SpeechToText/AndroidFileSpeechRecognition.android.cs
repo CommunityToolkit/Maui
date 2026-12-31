@@ -36,10 +36,7 @@ static class AndroidFileSpeechRecognition
 	static readonly TimeSpan supportCheckTimeout = TimeSpan.FromSeconds(30);
 	static readonly TimeSpan firstCallbackTimeout = TimeSpan.FromSeconds(2);
 
-	// Android's own idle disconnect for a bound service (ServiceConnector's DEFAULT_DISCONNECT_TIMEOUT_MS)
-	static readonly TimeSpan idleReleaseDelay = TimeSpan.FromSeconds(15);
-
-	public static async Task<SpeechToTextResult> RecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, Action<SpeechRecognizer> keepRecognizer, Action releaseOlderSessions, CancellationToken cancellationToken)
+	public static async Task<SpeechToTextResult> RecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, CancellationToken cancellationToken)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
@@ -65,17 +62,11 @@ static class AndroidFileSpeechRecognition
 			throw new FeatureNotSupportedException("Speech Recognition is not available on this device");
 		}
 
-		return await RecognizeCoreAsync(stream, options, shouldRecognizeOnDevice, reportPartialResult, keepRecognizer, releaseOlderSessions, cancellationToken).ConfigureAwait(false);
-	}
-
-	internal static void PostAfterIdleReleaseDelay(Action release)
-	{
-		using var mainLooperHandler = new Handler(Looper.MainLooper ?? throw new InvalidOperationException("Android has not prepared the main looper of the app."));
-		mainLooperHandler.PostDelayed(release, (long)idleReleaseDelay.TotalMilliseconds);
+		return await RecognizeCoreAsync(stream, options, shouldRecognizeOnDevice, reportPartialResult, cancellationToken).ConfigureAwait(false);
 	}
 
 	[SupportedOSPlatform("android33.0")]
-	static async Task<SpeechToTextResult> RecognizeCoreAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, Action<SpeechRecognizer> keepRecognizer, Action releaseOlderSessions, CancellationToken cancellationToken)
+	static async Task<SpeechToTextResult> RecognizeCoreAsync(System.IO.Stream stream, SpeechToTextOptions options, bool shouldRecognizeOnDevice, Action<string> reportPartialResult, CancellationToken cancellationToken)
 	{
 		var languageTag = Java.Util.Locale.ForLanguageTag(options.Culture.Name).ToLanguageTag();
 
@@ -85,7 +76,7 @@ static class AndroidFileSpeechRecognition
 		using var sessionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		var outcomeSource = new TaskCompletionSource<SpeechToTextResult>(TaskCreationOptions.RunContinuationsAsynchronously);
 		var audioWriteProgress = new AudioWriteProgress();
-		var listener = new FileRecognitionListener(outcomeSource, languageTag, options.ShouldReportPartialResults ? reportPartialResult : null, releaseOlderSessions);
+		var listener = new FileRecognitionListener(outcomeSource, languageTag, options.ShouldReportPartialResults ? reportPartialResult : null, () => EndedSpeechRecognizers.ReleaseRecognizers(shouldRecognizeOnDevice));
 		ParcelFileDescriptor? readSide = null;
 		ParcelFileDescriptor? writeSide = null;
 		SpeechRecognizer? recognizer = null;
@@ -100,7 +91,7 @@ static class AndroidFileSpeechRecognition
 
 			try
 			{
-				recognizer = await MainThread.InvokeOnMainThreadAsync(() => StartRecognizerAsync(readSide, languageTag, options, shouldRecognizeOnDevice, listener, keepRecognizer, cancellationToken)).ConfigureAwait(false);
+				recognizer = await MainThread.InvokeOnMainThreadAsync(() => StartRecognizerAsync(readSide, languageTag, options, shouldRecognizeOnDevice, listener, cancellationToken)).ConfigureAwait(false);
 			}
 			catch (OnDeviceLanguageException exception)
 			{
@@ -136,7 +127,7 @@ static class AndroidFileSpeechRecognition
 			}
 
 			var hasServiceEndedSession = outcomeSource.Task.IsCompletedSuccessfully;
-			await MainThread.InvokeOnMainThreadAsync(() => ReleaseRecognizer(recognizer, listener, hasServiceEndedSession, keepRecognizer)).ConfigureAwait(false);
+			await MainThread.InvokeOnMainThreadAsync(() => ReleaseRecognizer(recognizer, listener, hasServiceEndedSession, shouldRecognizeOnDevice)).ConfigureAwait(false);
 
 			if (decoderTask is null)
 			{
@@ -152,7 +143,7 @@ static class AndroidFileSpeechRecognition
 	}
 
 	[SupportedOSPlatform("android33.0")]
-	static async Task<SpeechRecognizer> StartRecognizerAsync(ParcelFileDescriptor readSide, string languageTag, SpeechToTextOptions options, bool shouldRecognizeOnDevice, FileRecognitionListener listener, Action<SpeechRecognizer> keepRecognizer, CancellationToken cancellationToken)
+	static async Task<SpeechRecognizer> StartRecognizerAsync(ParcelFileDescriptor readSide, string languageTag, SpeechToTextOptions options, bool shouldRecognizeOnDevice, FileRecognitionListener listener, CancellationToken cancellationToken)
 	{
 		// SpeechRecognizer may only be created and used on the main thread
 		var recognizer = shouldRecognizeOnDevice && OperatingSystem.IsAndroidVersionAtLeast(34)
@@ -181,7 +172,7 @@ static class AndroidFileSpeechRecognition
 		{
 			// No start reached the service, so the recognizer is kept like the one of a finished stream: destroying it could unbind the connection under the caller's next session
 			listener.End();
-			keepRecognizer(recognizer);
+			EndedSpeechRecognizers.Keep(recognizer, shouldRecognizeOnDevice);
 			throw;
 		}
 	}
@@ -414,7 +405,7 @@ static class AndroidFileSpeechRecognition
 		}
 	}
 
-	static void ReleaseRecognizer(SpeechRecognizer? recognizer, FileRecognitionListener listener, bool hasServiceEndedSession, Action<SpeechRecognizer> keepRecognizer)
+	static void ReleaseRecognizer(SpeechRecognizer? recognizer, FileRecognitionListener listener, bool hasServiceEndedSession, bool isOnDevice)
 	{
 		if (recognizer is null)
 		{
@@ -429,7 +420,7 @@ static class AndroidFileSpeechRecognition
 		}
 
 		// Destroying it now would unbind the connection to the recognition service under the session that the caller starts next
-		keepRecognizer(recognizer);
+		EndedSpeechRecognizers.Keep(recognizer, isOnDevice);
 	}
 
 	sealed class OnDeviceLanguageException(Exception failure) : Exception(failure.Message, failure)

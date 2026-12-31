@@ -71,7 +71,8 @@ public partial class Snackbar
 		{
 			Action = Action,
 			Anchor = Anchor is Page ? null : anchorView,
-			ParentWindow = anchorView?.Window,
+			// A full-screen modal page takes the view of the page below it out of the window
+			ParentWindow = anchorView?.Window ?? (Anchor as VisualElement)?.Window?.Handler?.PlatformView as UIWindow,
 			Duration = Duration,
 			OnShown = OnShown
 		};

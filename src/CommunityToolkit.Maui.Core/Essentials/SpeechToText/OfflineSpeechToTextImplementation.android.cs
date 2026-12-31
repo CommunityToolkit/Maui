@@ -16,17 +16,11 @@ namespace CommunityToolkit.Maui.Media;
 /// <inheritdoc />
 public sealed partial class OfflineSpeechToTextImplementation
 {
-	const int maxKeptStreamRecognizers = 2;
+	const bool isOnDevice = true;
 	static readonly TimeSpan stoppedSessionOutcomeTimeout = TimeSpan.FromSeconds(10);
-
-	// The recognizers of replaced sessions are destroyed once a newer session is in progress or ended (see SetPreviousSessionAside).
-	// The recognizers of recognized streams have no listener: they are destroyed the same way, or when the instance has been idle for a while (see ScheduleIdleRelease).
-	readonly List<(SpeechRecognizer Recognizer, SpeechRecognitionListener? Listener)> replacedSessions = [];
 
 	SpeechRecognizer? speechRecognizer;
 	SpeechRecognitionListener? listener;
-
-	int idleReleaseGeneration;
 
 	// The outcome (onResults or onError) of a session also arrives after StopListening, and only the first one is reported
 	enum RecognitionPhase
@@ -61,11 +55,11 @@ public sealed partial class OfflineSpeechToTextImplementation
 		// On the main thread DisposeAsync does not wait for the main looper: a caller that blocks the main thread on it cannot deadlock.
 		if (MainThread.IsMainThread)
 		{
-			ReleaseRecognizer();
+			EndCurrentSession();
 			return ValueTask.CompletedTask;
 		}
 
-		return new ValueTask(MainThread.InvokeOnMainThreadAsync(ReleaseRecognizer));
+		return new ValueTask(MainThread.InvokeOnMainThreadAsync(EndCurrentSession));
 	}
 
 	internal static Intent CreateSpeechIntent(SpeechToTextOptions options)
@@ -94,17 +88,6 @@ public sealed partial class OfflineSpeechToTextImplementation
 	[SupportedOSPlatformGuard("android34.0")]
 	static bool IsSpeechRecognitionAvailable() => OperatingSystem.IsAndroidVersionAtLeast(34) && SpeechRecognizer.IsOnDeviceRecognitionAvailable(Application.Context);
 
-	static void ReleaseSession(SpeechRecognizer? recognizer, SpeechRecognitionListener? recognitionListener)
-	{
-		// A released session reports nothing
-		recognitionListener?.End();
-
-		// The listener's Java peer is not disposed: before Android 15 Destroy() keeps messages already queued on the main looper, which
-		// attach the listener again and answer it with ERROR_CLIENT, and a callback to a disposed peer ends the app. The GC frees the listener.
-		recognizer?.Destroy();
-		recognizer?.Dispose();
-	}
-
 	[MemberNotNull(nameof(speechRecognizer), nameof(listener))]
 	async Task InternalStartListening(SpeechToTextOptions options, CancellationToken token = default)
 	{
@@ -115,9 +98,9 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 		var recognizerIntent = CreateSpeechIntent(options);
 
-		// CreateOnDeviceSpeechRecognizer throws on any thread but the main thread, before the session of a previous start is set aside
+		// CreateOnDeviceSpeechRecognizer throws on any thread but the main thread, before the session of a previous start is ended
 		var recognizer = SpeechRecognizer.CreateOnDeviceSpeechRecognizer(Application.Context);
-		SetPreviousSessionAside();
+		EndCurrentSession();
 		speechRecognizer = recognizer;
 
 		// StopListenAsync and DisposeAsync end the session while the start waits for the recognition service, and with it the wait
@@ -129,6 +112,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 			Results = HandleListenerResults,
 			StartCancellation = startCancellation
 		};
+		EndedSpeechRecognizers.AddStartingSession(recognitionListener);
 
 		try
 		{
@@ -171,14 +155,17 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	async Task<SpeechToTextResult> InternalRecognizeAsync(System.IO.Stream stream, SpeechToTextOptions options, CancellationToken cancellationToken)
 	{
+		var startingStream = new object();
+		await MainThread.InvokeOnMainThreadAsync(() => EndedSpeechRecognizers.AddStartingSession(startingStream)).ConfigureAwait(false);
+
 		try
 		{
 			await WaitForTheStoppedSessionToEndAsync(cancellationToken).ConfigureAwait(false);
-			return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, KeepStreamRecognizer, ReleaseReplacedSessions, cancellationToken).ConfigureAwait(false);
+			return await AndroidFileSpeechRecognition.RecognizeAsync(stream, options, shouldRecognizeOnDevice: true, OnRecognitionResultUpdated, cancellationToken).ConfigureAwait(false);
 		}
 		finally
 		{
-			await MainThread.InvokeOnMainThreadAsync(ScheduleIdleRelease).ConfigureAwait(false);
+			await MainThread.InvokeOnMainThreadAsync(() => EndedSpeechRecognizers.RemoveStartingSession(startingStream)).ConfigureAwait(false);
 		}
 	}
 
@@ -203,7 +190,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 			{
 				if (ReferenceEquals(stoppedListener, listener) && stoppedListener.Phase is RecognitionPhase.Stopping)
 				{
-					SetPreviousSessionAside();
+					EndCurrentSession();
 				}
 			}).ConfigureAwait(false);
 		}
@@ -228,19 +215,15 @@ public sealed partial class OfflineSpeechToTextImplementation
 	{
 		switch (listener?.Phase)
 		{
-			// The stopped session still reports its outcome (onResults or onError); the recognizer is destroyed once it did
+			// The stopped session still reports its outcome (onResults or onError); the recognizer is handed over once it did
 			case RecognitionPhase.Listening:
 				speechRecognizer?.StopListening();
 				listener.Phase = RecognitionPhase.Stopping;
 				break;
 
-			// A start that failed, was canceled or still waits for the recognition service has nothing to report, and no session needs the recognizers
-			// of the sessions that it replaced any longer
+			// A start that failed, was canceled or still waits for the recognition service has nothing to report
 			case RecognitionPhase.Starting:
-				speechRecognizer?.StopListening();
-				speechRecognizer?.Destroy();
-				listener.End();
-				ReleaseReplacedSessions();
+				EndCurrentSession();
 				break;
 		}
 
@@ -249,116 +232,49 @@ public sealed partial class OfflineSpeechToTextImplementation
 
 	void OnRecognitionSessionEnded(SpeechRecognitionListener endedListener)
 	{
-		// When the session that reported its outcome is still the current session (the app did not start a new one from the outcome), no session needs
-		// the connection to the recognition service any longer: its recognizer and those of the sessions that it replaced are released (the peers of
-		// its recognizer are released with the next session or by DisposeAsync). A session started from the outcome has set this one aside instead.
+		// A session that the app started from the outcome has already ended this one
 		if (ReferenceEquals(endedListener, listener))
 		{
-			// A stream's session that starts right after the last recognizer was destroyed is unbound by Android 14 and later (see SetPreviousSessionAside),
-			// so the ended session is released with the stream's recognizers instead
-			if (streamRecognitionTracker.IsRecognizingStream && speechRecognizer is not null)
-			{
-				replacedSessions.Add((speechRecognizer, endedListener));
-				speechRecognizer = null;
-				listener = null;
-				return;
-			}
-
-			speechRecognizer?.Destroy();
-			ReleaseReplacedSessions();
+			EndCurrentSession();
 		}
 	}
 
-	// The recognizer of the previous session is destroyed only once the new session is in progress, or ended while it was the current session
-	// (OnRecognitionSessionInProgress, OnRecognitionSessionEnded). An app's recognizers share one connection to the recognition service, which Android
-	// unbinds when a recognizer is destroyed while no session is in progress on it, also under a recognizer that has just connected to it: a start right
-	// after the previous recognizer was destroyed then failed with ERROR_SERVER_DISCONNECTED, waited forever for the answer to CheckRecognitionSupport, or
-	// its session ended with ERROR_SERVER_DISCONNECTED.
-	void SetPreviousSessionAside()
+	// The recognizer is not destroyed here: that could disconnect the session that this or another instance starts next (see EndedSpeechRecognizers)
+	void EndCurrentSession()
 	{
 		var recognizer = speechRecognizer;
 		var recognitionListener = listener;
 		speechRecognizer = null;
 		listener = null;
 
-		// A replaced session reports nothing
+		var didSessionReportItsOutcome = recognitionListener?.Phase is RecognitionPhase.Ended;
+
+		// A session that is ended before its outcome reports nothing
 		recognitionListener?.End();
 
 		if (recognizer is not null)
 		{
-			recognizer.Cancel();
-			replacedSessions.Add((recognizer, recognitionListener));
+			if (!didSessionReportItsOutcome)
+			{
+				recognizer.Cancel();
+			}
+
+			EndedSpeechRecognizers.Keep(recognizer, isOnDevice);
+		}
+
+		if (recognitionListener is not null)
+		{
+			EndedSpeechRecognizers.RemoveStartingSession(recognitionListener);
 		}
 	}
 
-	// A session that is in progress at the recognition service holds the connection that the sessions share: when it is the current session, the
-	// recognizers of the sessions that it replaced are released without unbinding that connection under it
 	void OnRecognitionSessionInProgress(SpeechRecognitionListener listenerInProgress)
 	{
 		if (ReferenceEquals(listenerInProgress, listener))
 		{
-			ReleaseReplacedSessions();
+			EndedSpeechRecognizers.RemoveStartingSession(listenerInProgress);
+			EndedSpeechRecognizers.ReleaseRecognizers(isOnDevice);
 		}
-	}
-
-	// A stream's recognizer is kept instead of destroyed: Android unbinds the connection to the recognition service when the last recognizer is destroyed,
-	// also under a session that has just connected to it, so the next session releases it once it is in progress (see OnRecognitionSessionInProgress)
-	void KeepStreamRecognizer(SpeechRecognizer recognizer)
-	{
-		// A recognizer that reaches this limit had no callback other than an error, so the service no longer holds it: destroying it is what the end of its stream would have done
-		if (replacedSessions.Count(session => session.Listener is null) >= maxKeptStreamRecognizers)
-		{
-			ReleaseSession(recognizer, null);
-			return;
-		}
-
-		replacedSessions.Add((recognizer, null));
-	}
-
-	void ScheduleIdleRelease()
-	{
-		if (replacedSessions.Count is 0)
-		{
-			return;
-		}
-
-		var generation = ++idleReleaseGeneration;
-		AndroidFileSpeechRecognition.PostAfterIdleReleaseDelay(() => ReleaseReplacedSessionsWhenIdle(generation));
-	}
-
-	// A session or a stream that is starting may not be registered with the recognition service yet: releasing the kept recognizers then could
-	// unbind the connection under it (see SetPreviousSessionAside), so they stay until that session releases them
-	void ReleaseReplacedSessionsWhenIdle(int generation)
-	{
-		if (generation != idleReleaseGeneration
-			|| streamRecognitionTracker.IsRecognizingStream
-			|| listener?.Phase is RecognitionPhase.Starting or RecognitionPhase.Listening or RecognitionPhase.Stopping)
-		{
-			return;
-		}
-
-		ReleaseReplacedSessions();
-	}
-
-	void ReleaseReplacedSessions()
-	{
-		foreach (var (recognizer, recognitionListener) in replacedSessions)
-		{
-			ReleaseSession(recognizer, recognitionListener);
-		}
-
-		replacedSessions.Clear();
-	}
-
-	void ReleaseRecognizer()
-	{
-		var recognizer = speechRecognizer;
-		var recognitionListener = listener;
-		speechRecognizer = null;
-		listener = null;
-
-		ReleaseSession(recognizer, recognitionListener);
-		ReleaseReplacedSessions();
 	}
 
 	class SpeechRecognitionListener(OfflineSpeechToTextImplementation speechToText) : Java.Lang.Object, IRecognitionListener
@@ -397,7 +313,7 @@ public sealed partial class OfflineSpeechToTextImplementation
 		}
 
 		// The progress callbacks come while the session is in progress at the recognition service: the first one of the current session releases the
-		// recognizers of the sessions that it replaced. The outcome (OnError, OnResults) releases them through OnRecognitionSessionEnded.
+		// recognizers of the sessions that ended before it.
 		public void OnBeginningOfSpeech()
 		{
 			speechToText.OnRecognitionSessionInProgress(this);
