@@ -32,6 +32,7 @@ public partial class DrawingViewHandler
 		[nameof(IDrawingView.LineColor)] = MapLineColor,
 		[nameof(IDrawingView.LineWidth)] = MapLineWidth,
 		[nameof(IDrawingView.Background)] = MapDrawingViewBackground,
+		[nameof(IDrawingView.IsEnabled)] = MapIsDrawingEnabled,
 		[nameof(IDrawingView.Lines)] = MapLines,
 	};
 
@@ -241,6 +242,12 @@ public partial class DrawingViewHandler : ViewHandler<IDrawingView, MauiDrawingV
 #else
 	protected override MauiDrawingView CreatePlatformView() => new();
 #endif
+
+	static void MapIsDrawingEnabled(DrawingViewHandler handler, IDrawingView view)
+	{
+		MapIsEnabled(handler, view);
+		handler.PlatformView.IsDrawingEnabled = view.IsEnabled;
+	}
 
 	// DrawingView calls this on Unloaded (#420): while its page is away, the platform view and the DrawingView's Lines, which the app may keep, do not
 	// keep this handler and each other alive. The handler stays connected to the DrawingView, so that MAUI can still remove the DrawingView from its
