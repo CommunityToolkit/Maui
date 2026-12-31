@@ -46,9 +46,21 @@ static class AlertsApple
 		Assert.Equal(alpha, (double)actualAlpha, 2);
 	}
 
+	public static UIWindow ShowWindowThatIsNotKey()
+	{
+		var keyWindow = KeyWindow;
+
+		return new UIWindow(keyWindow.WindowScene ?? throw new InvalidOperationException("The key window has no scene."))
+		{
+			Frame = keyWindow.Frame,
+			RootViewController = new UIViewController(),
+			Hidden = false
+		};
+	}
+
 	public static async Task WaitForLayoutAsync(AlertView alertView)
 	{
-		var window = KeyWindow;
+		var window = alertView.Window ?? KeyWindow;
 		await AssertHelpers.AssertEventually(() =>
 		{
 			window.LayoutIfNeeded();

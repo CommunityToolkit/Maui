@@ -18,10 +18,12 @@ static class AlertsAndroid
 	public static float Density => Activity.Resources!.DisplayMetrics!.Density;
 
 	// Includes a snackbar that is animating in or out.
-	public static List<MaterialSnackbar.SnackbarLayout> GetSnackbarLayouts()
+	public static List<MaterialSnackbar.SnackbarLayout> GetSnackbarLayouts() => GetSnackbarLayouts(Activity.Window!.DecorView);
+
+	public static List<MaterialSnackbar.SnackbarLayout> GetSnackbarLayouts(View decorView)
 	{
 		var layouts = new List<MaterialSnackbar.SnackbarLayout>();
-		Collect(Activity.Window!.DecorView, layouts);
+		Collect(decorView, layouts);
 		return layouts;
 	}
 

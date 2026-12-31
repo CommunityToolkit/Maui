@@ -4,6 +4,7 @@ using CommunityToolkit.Maui.Core.Views;
 using CoreGraphics;
 using CoreText;
 using Foundation;
+using Microsoft.Maui.Platform;
 using UIKit;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using Font = Microsoft.Maui.Font;
@@ -490,6 +491,85 @@ public partial class SnackbarTests
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/2638. The key window is the one that the user touched last, which can be another one.
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task SnackbarIsShownInTheWindowOfItsAnchor(bool isAnchoredToThePage)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var button = new Button { Text = "Anchor", WidthRequest = 120, HeightRequest = 44, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.End };
+			var page = new ContentPage { Content = new Grid { Children = { button } } };
+			page.ToHandler(MauiContext);
+			var pageView = (UIView)page.Handler!.PlatformView!;
+			var otherWindow = AlertsApple.ShowWindowThatIsNotKey();
+			pageView.Frame = otherWindow.Bounds;
+			otherWindow.AddSubview(pageView);
+			otherWindow.LayoutIfNeeded();
+			try
+			{
+				// Act
+				await Snackbar.Make("In the window of the anchor", duration: longDuration, anchor: isAnchoredToThePage ? page : button).Show();
+
+				// Assert
+				Assert.NotSame(AlertsApple.KeyWindow, otherWindow);
+				Assert.Empty(AlertsApple.GetAlertViews());
+				var alertView = Assert.Single(otherWindow.Subviews.OfType<AlertView>());
+				Assert.Same(otherWindow, alertView.ParentView);
+				await AlertsApple.WaitForLayoutAsync(alertView);
+				var expectedBottom = isAnchoredToThePage
+					? (double)otherWindow.SafeAreaLayoutGuide.LayoutFrame.Bottom - 10
+					: ((UIView)button.Handler!.PlatformView!).ConvertRectToView(((UIView)button.Handler.PlatformView!).Bounds, otherWindow).Top;
+				AlertsApple.AssertClose(expectedBottom, alertView.Frame.Bottom);
+			}
+			finally
+			{
+				await Snackbar.Make(string.Empty).Dismiss();
+				page.Handler?.DisconnectHandler();
+				otherWindow.Hidden = true;
+			}
+		});
+	}
+
+	// A full-screen modal page takes the view of the page below it, and the anchor in it, out of the window.
+	[Fact]
+	public async Task SnackbarIsShownInTheMauiWindowOfAnAnchorWhoseViewIsInNoWindow()
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var button = new Button { Text = "Covered anchor" };
+			var page = new ContentPage { Content = new Grid { Children = { button } } };
+			page.ToHandler(MauiContext);
+			var otherWindow = AlertsApple.ShowWindowThatIsNotKey();
+			var mauiWindow = new Window(page) { Handler = new PlatformWindowHandler(otherWindow) };
+			try
+			{
+				Assert.Same(mauiWindow, button.Window);
+				Assert.Null(((UIView)button.Handler!.PlatformView!).Window);
+
+				// Act
+				await Snackbar.Make("In the window of the anchor", duration: longDuration, anchor: button).Show();
+
+				// Assert
+				Assert.Empty(AlertsApple.GetAlertViews());
+				Assert.Single(otherWindow.Subviews.OfType<AlertView>());
+			}
+			finally
+			{
+				await Snackbar.Make(string.Empty).Dismiss();
+				page.Handler?.DisconnectHandler();
+				otherWindow.Hidden = true;
+			}
+		});
+	}
+
 	[Fact]
 	public async Task DisposeStopsTheActionButtonFromInvokingTheAction()
 	{
@@ -610,5 +690,30 @@ public partial class SnackbarTests
 	sealed class DisposableSnackbar : Snackbar
 	{
 		public void CallDispose(bool isDisposing) => Dispose(isDisposing);
+	}
+
+	sealed class PlatformWindowHandler(UIWindow platformWindow) : IElementHandler
+	{
+		public object? PlatformView => platformWindow;
+
+		public IElement? VirtualView { get; private set; }
+
+		public IMauiContext? MauiContext => null;
+
+		public void SetMauiContext(IMauiContext mauiContext)
+		{
+		}
+
+		public void SetVirtualView(IElement view) => VirtualView = view;
+
+		public void UpdateValue(string property)
+		{
+		}
+
+		public void Invoke(string command, object? args = null)
+		{
+		}
+
+		public void DisconnectHandler() => VirtualView = null;
 	}
 }

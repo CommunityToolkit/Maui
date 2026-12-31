@@ -56,6 +56,7 @@ public partial class Snackbar
 
 		var cornerRadius = GetCornerRadius(VisualOptions.CornerRadius);
 
+		var anchorView = Anchor?.Handler?.PlatformView as UIView;
 		var padding = GetMaximum(cornerRadius.X, cornerRadius.Y, cornerRadius.Width, cornerRadius.Height);
 		var platformSnackbar = new PlatformSnackbar(Text,
 											VisualOptions.BackgroundColor.ToPlatform(),
@@ -69,7 +70,9 @@ public partial class Snackbar
 											padding)
 		{
 			Action = Action,
-			Anchor = Anchor is Page ? null : Anchor?.Handler?.PlatformView as UIView,
+			Anchor = Anchor is Page ? null : anchorView,
+			// A full-screen modal page takes the view of the page below it out of the window
+			ParentWindow = anchorView?.Window ?? (Anchor as VisualElement)?.Window?.Handler?.PlatformView as UIWindow,
 			Duration = Duration,
 			OnShown = OnShown
 		};

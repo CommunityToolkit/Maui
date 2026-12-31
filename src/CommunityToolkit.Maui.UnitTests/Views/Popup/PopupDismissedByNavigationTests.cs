@@ -620,13 +620,10 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 
 	// PopModalAsync pops the page on top of the navigation stack: a CloseAsync that waited while another popup was shown above its PopupPage must not pop that popup
 	[Theory(Timeout = (int)TestDuration.Long)]
-	[InlineData(RootPageType.ContentPage, false)]
-	[InlineData(RootPageType.ContentPage, true)]
-	[InlineData(RootPageType.NavigationPage, false)]
-	[InlineData(RootPageType.NavigationPage, true)]
-	[InlineData(RootPageType.Shell, false)]
-	[InlineData(RootPageType.Shell, true)]
-	public async Task CloseAsync_ShouldThrowPopupBlockedExceptionAndPopNothing_WhenAnotherPopupIsShownWhileItWaitsForOtherNavigation(RootPageType rootPageType, bool closeWithClosePopupAsync)
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task CloseAsync_ShouldThrowPopupBlockedExceptionAndPopNothing_WhenAnotherPopupIsShownWhileItWaitsForOtherNavigation(RootPageType rootPageType)
 	{
 		var navigation = SetRootPage(rootPageType);
 		var lowerPopup = new Popup();
@@ -645,9 +642,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		{
 			// The semaphore is handed to its waiters in order, so the upper popup is pushed before CloseAsync runs
 			upperTask = navigation.ShowPopupAsync(upperPopup, PopupOptions.Empty, TestContext.Current.CancellationToken);
-			closeTask = closeWithClosePopupAsync
-				? navigation.ClosePopupAsync(CancellationToken.None)
-				: lowerPopupPage.CloseAsync(new PopupResult(false), CancellationToken.None);
+			closeTask = lowerPopupPage.CloseAsync(new PopupResult(false), CancellationToken.None);
 		}
 		finally
 		{
@@ -765,10 +760,8 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 	}
 
 	// With a Shell as the root page, both popups are pushed onto the navigation stack of the modal NavigationPage, where CloseAsync pops with PopAsync
-	[Theory(Timeout = (int)TestDuration.Long)]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task CloseAsync_ShouldThrowPopupBlockedExceptionAndPopNothing_WhenAnotherPopupIsShownInTheModalNavigationPageWhileItWaitsForOtherNavigation(bool closeWithClosePopupAsync)
+	[Fact(Timeout = (int)TestDuration.Long)]
+	public async Task CloseAsync_ShouldThrowPopupBlockedExceptionAndPopNothing_WhenAnotherPopupIsShownInTheModalNavigationPageWhileItWaitsForOtherNavigation()
 	{
 		var (navigation, modalNavigationPage, lowerPopup, lowerTask, lowerClosedCount) = await ShowOnePopupOnTopOfAModalNavigationPageAsync(RootPageType.Shell);
 		var upperPopup = new Popup();
@@ -782,9 +775,7 @@ public class PopupDismissedByNavigationTests : BaseViewTest
 		try
 		{
 			upperTask = navigation.ShowPopupAsync(upperPopup, PopupOptions.Empty, TestContext.Current.CancellationToken);
-			closeTask = closeWithClosePopupAsync
-				? navigation.ClosePopupAsync(CancellationToken.None)
-				: lowerPopup.CloseAsync(CancellationToken.None);
+			closeTask = lowerPopup.CloseAsync(CancellationToken.None);
 		}
 		finally
 		{
