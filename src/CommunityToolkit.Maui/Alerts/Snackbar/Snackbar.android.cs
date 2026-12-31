@@ -3,6 +3,7 @@ using Android.Content.Res;
 using Android.Graphics;
 using Android.Graphics.Drawables;
 using Android.Util;
+using Android.Views;
 using Android.Widget;
 using AndroidX.Core.View;
 using CommunityToolkit.Maui.Extensions;
@@ -18,6 +19,9 @@ namespace CommunityToolkit.Maui.Alerts;
 
 public partial class Snackbar
 {
+	// The part of the free height of the window that a snackbar too tall for the room above its anchor needs there to stay above the anchor
+	const double minimumRoomAboveAnchor = 1.0 / 3;
+
 	TaskCompletionSource<bool>? dismissedTCS;
 
 	static Google.Android.Material.Snackbar.Snackbar? PlatformSnackbar { get; set; }
@@ -82,6 +86,33 @@ public partial class Snackbar
 		ViewCompat.DispatchApplyWindowInsets(snackbarView, rootInsets.Inset(left, top, right, bottom));
 	}
 
+	// Material places an anchored snackbar above its anchor only. An anchor that fills the page, or is at its top, leaves no room there
+	static bool HasRoomAbove(View anchorView, View snackbarView, View parentView)
+	{
+		if (!anchorView.IsLaidOut
+			|| parentView.RootView is not View rootView
+			|| snackbarView.LayoutParameters is not ViewGroup.MarginLayoutParams margins)
+		{
+			return true;
+		}
+
+		var insets = ViewCompat.GetRootWindowInsets(rootView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout() | WindowInsetsCompat.Type.Ime());
+		var topInset = insets?.Top ?? 0;
+		var freeHeight = rootView.Height - topInset - (insets?.Bottom ?? 0);
+
+		// The location in the window includes its pan for the keyboard, so an anchor that is panned off the screen has no room above it
+		var anchorLocation = new int[2];
+		anchorView.GetLocationInWindow(anchorLocation);
+		var freeHeightAbove = anchorLocation[1] - topInset;
+
+		snackbarView.Measure(
+			View.MeasureSpec.MakeMeasureSpec(Math.Max(parentView.Width - margins.LeftMargin - margins.RightMargin, 0), MeasureSpecMode.Exactly),
+			View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+
+		return freeHeightAbove >= snackbarView.MeasuredHeight + margins.TopMargin + margins.BottomMargin
+			|| freeHeightAbove >= minimumRoomAboveAnchor * freeHeight;
+	}
+
 	// Material reads 0, -1 and -2 as its LENGTH_LONG, LENGTH_SHORT and LENGTH_INDEFINITE constants and only a positive duration as a
 	// number of milliseconds: a Duration below 1 ms is shown for 1 ms, so that the snackbar goes away at once, as on the other platforms
 	static int GetMaterialDuration(TimeSpan duration) => (int)Math.Max(duration.TotalMilliseconds, 1);
@@ -143,7 +174,8 @@ public partial class Snackbar
 		await DismissPlatform(token);
 		token.ThrowIfCancellationRequested();
 
-		PlatformSnackbar = Google.Android.Material.Snackbar.Snackbar.Make(GetParentView(), Text, GetMaterialDuration(Duration));
+		var parentView = GetParentView();
+		PlatformSnackbar = Google.Android.Material.Snackbar.Snackbar.Make(parentView, Text, GetMaterialDuration(Duration));
 		var snackbarView = PlatformSnackbar.View;
 
 		if (Anchor is not Page)
@@ -166,6 +198,16 @@ public partial class Snackbar
 		SetContainerForView(snackbarView);
 		SetMessageForView(snackbarView, fontManager);
 		SetActionForSnackbar(PlatformSnackbar, fontManager);
+
+		if (PlatformSnackbar.AnchorView is View anchorView && !HasRoomAbove(anchorView, snackbarView, parentView))
+		{
+			PlatformSnackbar.SetAnchorView(null);
+		}
+
+		if (PlatformSnackbar.AnchorView is null)
+		{
+			SnackbarKeyboardAvoider.KeepAboveTheKeyboard(snackbarView);
+		}
 
 		PlatformSnackbar.Show();
 	}
