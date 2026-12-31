@@ -13,6 +13,13 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView
 	public override void TouchesBegan(NSSet touches, UIEvent? evt)
 	{
 		base.TouchesBegan(touches, evt);
+
+		// A disabled view leaves the gesture to its parents, so that a UIScrollView still scrolls
+		if (!IsDrawingEnabled)
+		{
+			return;
+		}
+
 		DetectScrollViews();
 		SetParentTouches(false);
 
