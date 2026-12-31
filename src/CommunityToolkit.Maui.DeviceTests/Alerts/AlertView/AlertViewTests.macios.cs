@@ -377,6 +377,46 @@ public class AlertViewTests : AlertsTestBase
 		});
 	}
 
+	// An anchor that fills the page, or almost, leaves too little room for even a short message: the view is about 40 points high.
+	[Theory]
+	[InlineData(0, 0)]
+	[InlineData(30, 30)]
+	public async Task AnchorThatFillsThePageLeavesTheViewWhereItGoesWithoutAnAnchor(double heightAbove, double heightBelow)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var safeArea = AlertsApple.KeyWindow.SafeAreaLayoutGuide.LayoutFrame;
+			var anchor = new UIView { Frame = new CGRect(safeArea.Left, safeArea.Top + heightAbove, safeArea.Width, safeArea.Height - heightAbove - heightBelow) };
+			AlertsApple.KeyWindow.AddSubview(anchor);
+			var alertView = CreateAlertView(false, anchor);
+			try
+			{
+				// Act
+				await AddToKeyWindowAndLayOutAsync(alertView);
+
+				// Assert
+				var label = Assert.IsType<UILabel>(Assert.Single(alertView.Children));
+				AlertsApple.AssertClose(safeArea.Bottom - defaultSpacing, alertView.Frame.Bottom);
+				AlertsApple.AssertClose(label.IntrinsicContentSize.Height, label.Frame.Height);
+
+				// Act
+				alertView.SetNeedsLayout();
+				AlertsApple.KeyWindow.LayoutIfNeeded();
+
+				// Assert
+				AlertsApple.AssertClose(safeArea.Bottom - defaultSpacing, alertView.Frame.Bottom);
+			}
+			finally
+			{
+				alertView.Dismiss();
+				anchor.RemoveFromSuperview();
+			}
+		});
+	}
+
 	// Constraints added on every layout pass would pile up and contradict each other, so they are only replaced when the placement changes.
 	[Fact]
 	public async Task LayoutPassThatKeepsThePlacementKeepsTheVerticalConstraints()
