@@ -208,7 +208,7 @@ public partial class Snackbar
 	void SetMessageForView(in View snackbarView, IFontManager fontManager)
 	{
 		var snackTextView = snackbarView.FindViewById<TextView>(Resource.Id.snackbar_text) ?? throw new InvalidOperationException("Unable to find Snackbar text view");
-		snackTextView.SetMaxLines(10);
+		SnackbarMessageLineLimiter.LimitToFreeHeight(snackbarView, snackTextView);
 
 		snackTextView.SetTextColor(VisualOptions.TextColor.ToPlatform());
 
