@@ -159,6 +159,61 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 		AssertNotPausedByTheManager(fixture);
 	}
 
+	[Theory]
+	[InlineData(1)]
+	[InlineData(2)]
+	public async Task OlderDeviceCheckThatEndsAfterTheMediaIsPlayedAgainDoesNotPauseItAgain(int pendingListing)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await PlayThroughHeadphonesAsync();
+		var pendingDevicesSource = new TaskCompletionSource<IReadOnlyList<MediaManager.AudioOutputDevice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var listCount = 0;
+		var listSpeakers = ListDevices(speakers);
+
+		// Act
+		// The older check doesn't find the new headset in its first list, so it lists the devices a second time
+		var olderCheckTask = ChangeDefaultDeviceAsync(fixture, headset, () => ++listCount == pendingListing ? pendingDevicesSource.Task : listSpeakers());
+		await ChangeDefaultDeviceAsync(fixture, speakers, listSpeakers);
+
+		// Assert
+		await WaitUntilPausedAsync(fixture);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, () => $"MediaElement.CurrentState is {fixture.View.CurrentState}, not Playing.");
+		pendingDevicesSource.SetResult([speakers]);
+		await olderCheckTask;
+
+		// Assert
+		AotSafeAssert.Equal(pendingListing, listCount);
+		AssertNotPausedByTheManager(fixture);
+	}
+
+	[Fact]
+	public async Task RemovalThatOnlyTheOlderDeviceCheckCanSeeStillPausesTheMedia()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await PlayThroughHeadphonesAsync();
+		var pendingDevicesSource = new TaskCompletionSource<IReadOnlyList<MediaManager.AudioOutputDevice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		// Act
+		// The display takes over from the headphones, which are gone, and the user picks the speakers before the devices are listed
+		var olderCheckTask = ChangeDefaultDeviceAsync(fixture, display, () => pendingDevicesSource.Task);
+		await ChangeDefaultDeviceAsync(fixture, speakers, ListDevices(speakers, display));
+
+		// Assert
+		AssertNotPausedByTheManager(fixture);
+
+		// Act
+		pendingDevicesSource.SetResult([speakers, display]);
+		await olderCheckTask;
+
+		// Assert
+		await WaitUntilPausedAsync(fixture);
+	}
+
 	[Fact]
 	public async Task ListedAudioOutputsContainTheDefaultOutputThatWindowsNames()
 	{

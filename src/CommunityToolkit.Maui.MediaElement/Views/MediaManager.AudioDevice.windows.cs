@@ -18,6 +18,7 @@ partial class MediaManager
 	// Kept, because only the delegate that was added can be removed. UI thread only, like defaultAudioDeviceId
 	TypedEventHandler<object, DefaultAudioRenderDeviceChangedEventArgs>? handleDefaultAudioDeviceChange;
 	string defaultAudioDeviceId = string.Empty;
+	int removedDevicePauseCount;
 
 	/// <summary>
 	/// Whether the device that played the media is gone, and the media goes on through something other than headphones.
@@ -81,6 +82,7 @@ partial class MediaManager
 			return;
 		}
 
+		var removedDevicePauseCountBeforeListing = removedDevicePauseCount;
 		var availableDevices = await getAvailableDevices();
 		if (IsListed(previousDeviceId, availableDevices) || !IsListed(defaultAudioDeviceId, availableDevices))
 		{
@@ -90,8 +92,12 @@ partial class MediaManager
 		}
 
 		// While the devices were listed, headphones can have taken over, or the media can have been paused, muted or released
-		if (IsAudioMovingAwayFromARemovedDevice(previousDeviceId, defaultAudioDeviceId, availableDevices) && IsPlayingAudibly())
+		// If another check paused the media since this one began, media that plays again is the user's choice
+		if (removedDevicePauseCount == removedDevicePauseCountBeforeListing
+			&& IsAudioMovingAwayFromARemovedDevice(previousDeviceId, defaultAudioDeviceId, availableDevices)
+			&& IsPlayingAudibly())
 		{
+			removedDevicePauseCount++;
 			Pause();
 		}
 	}
