@@ -27,7 +27,11 @@ namespace CommunityToolkit.Maui.Core;
 /// <see cref="IMediaElement.CurrentState"/> is <see cref="MediaElementState.Paused"/>, then <see cref="MediaElementState.Playing"/> again. The other modes
 /// don't take the focus.
 /// </description></item>
-/// <item><description>Windows: <c>MediaElement</c> doesn't stop other apps' audio in any mode.</description></item>
+/// <item><description>
+/// Windows: <see cref="DoNotMix"/> asks other apps to pause each time its media starts to play, <see cref="InterruptWhenAudible"/> once its media plays and
+/// is audible. This reaches only apps that Windows shows media controls for, such as web browsers. Other apps, such as most games, keep playing. The
+/// paused apps don't resume by themselves. When another app starts to play later, both play.
+/// </description></item>
 /// </list>
 /// <para>
 /// On iOS and Mac Catalyst, all <c>MediaElement</c>s of an app share one audio session. When several play, the strongest mode applies to all of them:
@@ -73,17 +77,18 @@ public enum AudioInterruptionMode
 	MixWithOthers = 0,
 
 	/// <summary>
-	/// Stops other apps' audio on iOS and Android when the media starts to play, even if it is muted. On Windows, other apps' audio keeps playing.
+	/// Stops other apps' audio on iOS and Android when the media starts to play, even if it is muted. On Windows, it pauses the apps that Windows shows media
+	/// controls for.
 	/// </summary>
 	/// <remarks>
-	/// Choose it for music, podcasts and films that need media controls on the iOS lock screen. On Android, the other apps don't resume by themselves when
-	/// the media ends.
+	/// Choose it for music, podcasts and films that need media controls on the iOS lock screen. On Android and Windows, the other apps don't resume by
+	/// themselves when the media ends.
 	/// </remarks>
 	DoNotMix = 1,
 
 	/// <summary>
 	/// Lets other apps' audio play while this media is muted or its volume is 0. On iOS and Android, other apps' audio stops as soon as the media plays
-	/// while it is unmuted and its volume is above 0. On Windows, other apps' audio keeps playing.
+	/// while it is unmuted and its volume is above 0. On Windows, it then pauses the apps that Windows shows media controls for.
 	/// </summary>
 	/// <remarks>
 	/// <para>
