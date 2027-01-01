@@ -880,6 +880,12 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			this.tryExecuteTapOutsideOfPopupCommand = tryExecuteTapOutsideOfPopupCommand;
 			Background = BackgroundColor = null;
 
+#if ANDROID
+			// From Android 15 on, apps are edge to edge and the keyboard covers their windows instead of resizing them, so the layout keeps the space of the keyboard free itself.
+			// On iOS, Popup does this with the safe area of the view controller
+			SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container | SafeAreaRegions.SoftInput);
+#endif
+
 			PopupBorder = new Border
 			{
 				Content = popupContent

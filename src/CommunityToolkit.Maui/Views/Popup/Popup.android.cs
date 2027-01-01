@@ -1,6 +1,8 @@
 using Android.App;
 using Android.Views;
+using AndroidX.Core.View;
 using Microsoft.Maui.Platform;
+using AndroidView = Android.Views.View;
 using AndroidWindow = Android.Views.Window;
 
 namespace CommunityToolkit.Maui.Views;
@@ -8,48 +10,75 @@ namespace CommunityToolkit.Maui.Views;
 public partial class Popup
 {
 	/// <summary>
-	/// Stores the native window and soft input mode that were active before the popup was opened.
+	/// Stores the native windows that resize for the keyboard while the popup is open, with the soft input mode to restore afterward.
 	/// </summary>
-	AndroidWindow? popupWindow;
-
-	/// <summary>
-	/// Stores the previous Android soft input mode before the popup changes it, so it can be restored afterward.
-	/// </summary>
-	SoftInput? previousSoftInputMode;
+	readonly List<(AndroidWindow Window, SoftInput PreviousSoftInputMode)> windowsResizingForKeyboard = [];
 
 	partial void OnPlatformPopupOpened()
 	{
-		if (Handler?.PlatformView is not Android.Views.View platformView || platformView.Context?.GetActivity() is not Activity activity)
+		if (Handler?.PlatformView is not AndroidView platformView || platformView.Context?.GetActivity() is not Activity activity)
 		{
 			return;
 		}
 
-		var window = activity.Window;
+		// .NET MAUI applies no keyboard inset to any view, not even to one in the window of a dialog, while the window of the activity pans
+		ResizeForKeyboard(activity.Window);
 
-		if (window is null)
+		// .NET MAUI shows the popup in the window of a dialog, which takes its soft input mode from the activity before the popup is opened.
+		// Like Android does for SoftInput.AdjustUnspecified, it resizes only for content that can scroll: a popup that cannot get small enough hides its focused
+		// entry behind the keyboard, unless its window pans
+		if (ContainsScrollContainer(platformView))
 		{
-			return;
+			ResizeForKeyboard(GetDialogWindow(activity, platformView));
 		}
-
-		if (window.Attributes?.SoftInputMode is not { } softInputMode)
-		{
-			return;
-		}
-
-		popupWindow = window;
-		previousSoftInputMode ??= softInputMode;
-		window.SetSoftInputMode((softInputMode & ~SoftInput.MaskAdjust) | SoftInput.AdjustResize);
 	}
 
 	partial void OnPlatformPopupClosed()
 	{
-		if (popupWindow is not AndroidWindow window || previousSoftInputMode is not { } softInputMode)
+		foreach (var (window, previousSoftInputMode) in windowsResizingForKeyboard)
+		{
+			window.SetSoftInputMode(previousSoftInputMode);
+		}
+
+		windowsResizingForKeyboard.Clear();
+	}
+
+	static bool ContainsScrollContainer(AndroidView view)
+	{
+		// The AndroidX views behind ScrollView and CollectionView do not all set IsScrollContainer
+		if (view.IsScrollContainer || view is IScrollingView)
+		{
+			return true;
+		}
+
+		if (view is ViewGroup viewGroup)
+		{
+			for (var i = 0; i < viewGroup.ChildCount; i++)
+			{
+				if (viewGroup.GetChildAt(i) is AndroidView child && ContainsScrollContainer(child))
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	static AndroidWindow? GetDialogWindow(Activity activity, AndroidView platformView)
+	{
+		var dialogWindows = activity.GetFragmentManager()?.Fragments.OfType<AndroidX.Fragment.App.DialogFragment>().Select(static dialogFragment => dialogFragment.Dialog?.Window);
+		return dialogWindows?.FirstOrDefault(window => window?.DecorView.Equals(platformView.RootView) is true);
+	}
+
+	void ResizeForKeyboard(AndroidWindow? window)
+	{
+		if (window?.Attributes is not WindowManagerLayoutParams attributes || windowsResizingForKeyboard.Exists(resizingWindow => resizingWindow.Window.Equals(window)))
 		{
 			return;
 		}
 
-		window.SetSoftInputMode(softInputMode);
-		popupWindow = null;
-		previousSoftInputMode = null;
+		windowsResizingForKeyboard.Add((window, attributes.SoftInputMode));
+		window.SetSoftInputMode((attributes.SoftInputMode & ~SoftInput.MaskAdjust) | SoftInput.AdjustResize);
 	}
 }
