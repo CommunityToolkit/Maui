@@ -8,6 +8,7 @@ using AndroidX.CoordinatorLayout.Widget;
 using AndroidX.Core.View;
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Platform;
 using Google.Android.Material.Shape;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Platform;
@@ -695,6 +696,54 @@ public partial class SnackbarTests
 			// Assert
 			await AssertEndsAboveTheKeyboardAsync(Assert.Single(AlertsAndroid.GetSnackbarLayouts()), decorView);
 		}, spaceAboveTheFieldAtTheTop: 160);
+	}
+
+	// https://github.com/CommunityToolkit/Maui/issues/3673: the message that a note is saved. When the user presses Done on the keyboard,
+	// the Completed event of the field shows it right before the keyboard closes. When the user presses Back, it can already be on the screen.
+	// .NET MAUI pans the window for the field at the bottom, and Android moves it back while the keyboard closes.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SnackbarStaysAboveTheNavigationBarWhenTheKeyboardOfAFieldAtTheBottomCloses(bool isOnTheScreenWhenTheKeyboardCloses)
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await PreparePlatformAsync();
+
+		await RunWithFieldsAsync(SoftInput.AdjustPan, async (_, fieldAtTheBottom, decorView) =>
+		{
+			Skip.IfNot(GetSystemBarsBottomInset(decorView) > 0, "The device has no navigation bar at the bottom of the window.");
+
+			// The root view of .NET MAUI consumes the window insets, so before Android 11 the snackbar gets them from the toolkit only
+			var insetsConsumer = new FrameLayout(AlertsAndroid.Activity);
+			ViewCompat.SetOnApplyWindowInsetsListener(insetsConsumer, new ConsumingInsetsListener());
+			AlertsAndroid.Content.AddView(insetsConsumer, 0);
+			try
+			{
+				await ShowKeyboardAsync(fieldAtTheBottom, decorView);
+				await AssertPanEndsAsync(decorView, isPanned: true);
+				await Snackbar.Make("Your note is saved.", duration: longDuration).Show();
+				await AssertEventually(() => AlertsAndroid.GetSnackbarLayouts().Count == 1, timeout: 10000, message: "The snackbar was never added to the window.");
+				var snackbarView = Assert.Single(AlertsAndroid.GetSnackbarLayouts());
+				if (isOnTheScreenWhenTheKeyboardCloses)
+				{
+					await AssertEndsAboveTheKeyboardAsync(snackbarView, decorView);
+				}
+
+				// Act
+				Assert.True(await fieldAtTheBottom.HideKeyboardAsync(), "The keyboard was not asked to close.");
+
+				// Assert
+				await AssertEventually(() => GetKeyboardHeight(decorView) == 0, timeout: 10000, message: "The keyboard did not close.");
+				await AssertPanEndsAsync(decorView, isPanned: false);
+				await AssertIsAboveTheSystemBarsAsync(snackbarView, decorView);
+			}
+			finally
+			{
+				AlertsAndroid.Content.RemoveView(insetsConsumer);
+			}
+		});
 	}
 
 	[Fact]
