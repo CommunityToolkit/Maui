@@ -330,29 +330,18 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
-		if (Dispatcher.IsDispatchRequired)
-		{
-			Dispatcher.Dispatch(() => UpdateVolume(Player, MediaElement.Volume));
-		}
-		else
-		{
-			UpdateVolume(Player, MediaElement.Volume);
-		}
-
-		static void UpdateVolume(in MediaPlayerElement? mediaPlayerElement, in double volume)
+		RunOnUiThread(() =>
 		{
 			// A queued update can run after the platform view was disposed, which detached the player (SetMediaPlayer(null))
-			if (mediaPlayerElement?.MediaPlayer is WindowsMediaElement mediaPlayer)
+			if (Player?.MediaPlayer is WindowsMediaElement mediaPlayer)
 			{
-				mediaPlayer.Volume = volume;
+				mediaPlayer.Volume = MediaElement.Volume;
+				UpdateOtherAppsAudio();
 			}
-		}
+		});
 	}
 
-	// MediaPlayer plays together with other apps' audio and has no setting to stop it, so there is nothing to apply
-	protected virtual partial void PlatformUpdateAudioInterruptionMode()
-	{
-	}
+	protected virtual partial void PlatformUpdateAudioInterruptionMode() => RunOnUiThread(UpdateOtherAppsAudio);
 
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn()
 	{
@@ -393,6 +382,7 @@ partial class MediaManager : IDisposable
 				}
 
 				mediaPlayer.IsMuted = MediaElement.ShouldMute;
+				UpdateOtherAppsAudio();
 			}
 		});
 	}
@@ -1122,6 +1112,9 @@ partial class MediaManager : IDisposable
 
 		// An update that came while the media opened or buffered was dropped, and a player at rest raises no other
 		Dispatcher.Dispatch(PlatformUpdatePosition);
+
+		// Queued on its own, after the state: an app's StateChanged handler that throws must not skip it
+		Dispatcher.Dispatch(UpdateOtherAppsAudio);
 
 		// Not from Play(): the transport controls, for example, start the native player directly
 		if (sender.PlaybackState is MediaPlaybackState.Playing)
