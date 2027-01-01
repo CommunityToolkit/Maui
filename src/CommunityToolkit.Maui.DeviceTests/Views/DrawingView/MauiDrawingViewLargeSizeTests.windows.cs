@@ -269,6 +269,36 @@ public partial class MauiDrawingViewTests
 		}, view => view.DrawAction = (canvas, _) => canvases.Add(canvas), height: LargestBitmapSize + 1000);
 	});
 
+	[Fact]
+	public Task ShadowInAViewLargerThanABitmapUsesABitmapWithinTheLimit() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
+	{
+		// Arrange
+		var shadowBitmapHeights = new List<int>();
+
+		return WithViewAsync(async view =>
+		{
+			var drawCount = await DrawingViewTestPlatform.WaitForDrawsToSettleAsync(() => shadowBitmapHeights.Count);
+
+			// Act
+			view.Invalidate();
+
+			// Assert
+			await AssertionExtensions.AssertEventually(() => shadowBitmapHeights.Count > drawCount, timeout: 5000, message: "The view was not drawn again with its shadow.");
+			AotSafeAssert.All(shadowBitmapHeights, height => Assert.InRange(height, 1, LargestBitmapSize));
+			Assert.IsType<CanvasVirtualControl>(GetCanvasControl(view));
+		}, view => view.DrawAction = (canvas, rect) =>
+		{
+			canvas.ClipRectangle(rect);
+			canvas.SetShadow(new SizeF(4, 4), 4, Colors.Black);
+			canvas.FillColor = red;
+			canvas.FillRectangle(20, 20, 100, 40);
+
+			// .NET MAUI makes the bitmap of a shadow as large as CanvasSize. In software Win2D accepts any size, so only this number shows a wrong one.
+			var platformCanvas = (W2DCanvas)canvas;
+			shadowBitmapHeights.Add(platformCanvas.Session.ConvertDipsToPixels((float)platformCanvas.CanvasSize.Height, CanvasDpiRounding.Round));
+		}, height: LargestBitmapSize + 1000);
+	});
+
 	[Theory]
 	[InlineData(nameof(ICanvas.ClipRectangle))]
 	[InlineData(nameof(ICanvas.ClipPath))]
