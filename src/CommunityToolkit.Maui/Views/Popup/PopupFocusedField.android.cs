@@ -25,7 +25,7 @@ sealed class PopupFocusedField(AndroidView popupView)
 
 	public bool HasScrollingContent() => ContainsScrollingView(popupView);
 
-	public bool IsBelow(int keyboardTop) => TryGetTextField(out var field) && GetBottomInWindow(field) > keyboardTop;
+	public bool IsTextFieldFocused() => TryGetTextField(out _);
 
 	public bool CanOnlyBeShownBySliding(int keyboardTop) => TryGetTextField(out var field)
 		&& !IsWhollyVisible(field, keyboardTop)
@@ -98,7 +98,7 @@ sealed class PopupFocusedField(AndroidView popupView)
 
 		bottomInWindow = field.Height <= heightAboveKeyboard
 			? GetBottomInWindow(field)
-			: GetTopInWindow(field) + Math.Clamp(GetCursorBottom(field) - field.ScrollY, 0, field.Height);
+			: GetTopInWindow(field) + GetCursorBottomToShow(field, heightAboveKeyboard);
 
 		// Android still scrolls to a field that just got the focus, so a field below the end of its scroll view will not stay there
 		for (var parent = field.Parent; parent is AndroidView parentView && parentView != popupView; parent = parentView.Parent)
@@ -174,6 +174,13 @@ sealed class PopupFocusedField(AndroidView popupView)
 	{
 		field.GetFocusedRect(area);
 		return area.Bottom;
+	}
+
+	// A view without a cursor line, such as a WebView, answers with all of itself: showing its bottom would push its top off the screen
+	static int GetCursorBottomToShow(AndroidView field, int heightAboveKeyboard)
+	{
+		field.GetFocusedRect(area);
+		return area.Height() > heightAboveKeyboard ? 0 : Math.Clamp(area.Bottom - field.ScrollY, 0, field.Height);
 	}
 
 	static bool CanScrollVertically(AndroidView view) => view.CanScrollVertically(1) || view.CanScrollVertically(-1);

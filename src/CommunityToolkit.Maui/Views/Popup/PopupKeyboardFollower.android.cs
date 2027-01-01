@@ -8,7 +8,8 @@ using AndroidView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.Views;
 
-// Moves the popup together with the keyboard. Android and .NET MAUI make room for the keyboard in one step, so neither may see it: the DecorView comes before both.
+// Android and .NET MAUI make room for the keyboard in one step, so the DecorView, which comes before both, hides it from them. Below API 30
+// .NET MAUI still sees it in the root's visible insets, so popup content with its own SoftInput safe area can briefly pad itself
 // Heights and positions are in pixels of the dialog window
 sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLayout popupPageLayout, AndroidView popupPageLayoutView, AndroidView popupView)
 	: WindowInsetsAnimationCompat.Callback(DispatchModeStop), IOnApplyWindowInsetsListener, ViewTreeObserver.IOnGlobalLayoutListener, ViewTreeObserver.IOnPreDrawListener, ValueAnimator.IAnimatorUpdateListener
@@ -49,7 +50,15 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 	int KeyboardTop => decorView.Height - keyboardHeight;
 
-	int HeightAboveOpenKeyboard => decorView.Height - settledKeyboardHeight - popupPageLayoutView.PaddingTop;
+	// Up to Android 14 the system pads the dialog window for the status bar, so the layout starts below the window's top and has no padding for it
+	int HeightAboveOpenKeyboard
+	{
+		get
+		{
+			popupPageLayoutView.GetLocationInWindow(layoutLocation);
+			return decorView.Height - settledKeyboardHeight - layoutLocation[1] - popupPageLayoutView.PaddingTop;
+		}
+	}
 
 	public void StartListening()
 	{
@@ -269,8 +278,18 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 	bool CanDecideToSlideBeforeTheKeyboardShows() => !isSliding
 		&& keyboardHeight is 0
 		&& settledKeyboardHeight > 0
-		&& focusedField.IsBelow(decorView.Height - settledKeyboardHeight)
+		&& focusedField.IsTextFieldFocused()
+		&& DoesPopupHaveToShrinkFor(settledKeyboardHeight)
 		&& !focusedField.HasScrollingContent();
+
+	// Not whether the keyboard covers the field: a popup that shrinks also cuts off a field that ends a little above the keyboard
+	bool DoesPopupHaveToShrinkFor(int height)
+	{
+		var availableHeight = popupPageLayoutView.Height - popupPageLayoutView.PaddingTop - popupPageLayoutView.PaddingBottom - GetHeightCoveredBy(height);
+		var popupBorder = popupPageLayout.PopupBorder;
+
+		return popupBorder.Height + popupBorder.Margin.VerticalThickness > popupPageLayoutView.Context.FromPixels(availableHeight);
+	}
 
 	void FinishLayoutForTheOpenKeyboard()
 	{
@@ -347,8 +366,9 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 			return;
 		}
 
-		var didFieldChange = focusedField.DidFocusOrCursorMove(HeightAboveOpenKeyboard) || wasPopupLaidOut || !isFieldMeasuredForSliding;
-		if (!didFieldChange || !focusedField.TryGetBottomToShow(HeightAboveOpenKeyboard, out var currentBottom))
+		var heightAboveKeyboard = HeightAboveOpenKeyboard;
+		var didFieldChange = focusedField.DidFocusOrCursorMove(heightAboveKeyboard) || wasPopupLaidOut || !isFieldMeasuredForSliding;
+		if (!didFieldChange || !focusedField.TryGetBottomToShow(heightAboveKeyboard, out var currentBottom))
 		{
 			return;
 		}
