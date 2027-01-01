@@ -9,6 +9,10 @@ partial class MediaManager
 	// UI thread only
 	bool hasAskedOtherAppsToPause;
 
+	// MediaElement keeps its CurrentState when the handler disconnects: until this manager's player reports one, it can be the Playing of an earlier player.
+	// UI thread only
+	internal bool HasPlayerReportedState { get; set; }
+
 	// Tests count the requests here
 	internal Func<Task> PauseOtherAppsAsync { get; set; } = OtherAppsMedia.PauseAsync;
 
@@ -30,7 +34,7 @@ partial class MediaManager
 		};
 
 		// An update that was queued before Dispose runs after it, and then finds no player
-		var shouldStopOtherApps = mediaPlayer is not null && canStopOtherApps && isPlaying;
+		var shouldStopOtherApps = mediaPlayer is not null && canStopOtherApps && HasPlayerReportedState && isPlaying;
 
 		if (shouldStopOtherApps && !hasAskedOtherAppsToPause)
 		{

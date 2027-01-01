@@ -166,6 +166,34 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
+	public async Task MediaElementThatIsShownAgainAsksOtherAppsToPauseOnlyOnceItPlays()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+
+		// A MediaElement that was left while it played still says so when it gets a new manager
+		var fixture = await CreateManagerAsync(view =>
+		{
+			view.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+		});
+		var getPauseRequestCount = CountPauseRequests(fixture.Manager);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateAudioInterruptionMode());
+
+		// Assert
+		AotSafeAssert.Equal(0, getPauseRequestCount());
+
+		// Act
+		await ReportStateAsync(fixture, MediaElementState.Playing);
+
+		// Assert
+		AotSafeAssert.Equal(1, getPauseRequestCount());
+	}
+
+	[Fact]
 	public async Task UpdateOfOtherAppsAudioThatRunsAfterDisposeAsksNoOtherApp()
 	{
 		// Arrange
@@ -178,6 +206,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 			var (view, manager, platformView) = CreateManagerWithDispatcher(dispatcher);
 			var getPauseRequestCount = CountPauseRequests(manager);
 			view.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
+			manager.HasPlayerReportedState = true;
 			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
 			manager.UpdateAudioInterruptionMode();
 
@@ -448,6 +477,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	static Task ReportStateAsync(WinMediaManagerFixture fixture, MediaElementState state) =>
 		InvokeOnMainThreadAsync(() =>
 		{
+			fixture.Manager.HasPlayerReportedState = true;
 			((IMediaElement)fixture.View).CurrentStateChanged(state);
 			fixture.Manager.UpdateOtherAppsAudio();
 		});

@@ -1106,6 +1106,7 @@ partial class MediaManager : IDisposable
 
 			if (IsNativeStateReported(newState))
 			{
+				HasPlayerReportedState = true;
 				MediaElement.CurrentStateChanged(newState);
 			}
 		});
