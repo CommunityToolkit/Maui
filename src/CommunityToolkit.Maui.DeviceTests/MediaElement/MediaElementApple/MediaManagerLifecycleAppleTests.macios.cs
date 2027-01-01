@@ -399,6 +399,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			{
 				muted.CreatePlatformView();
 				activating.CreatePlatformView();
+				ReportTimeControlStatus(muted, AVPlayerTimeControlStatus.Playing);
 
 				// Act
 				activating.Dispose();
@@ -438,6 +439,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 
 			// Act
 			manager.CreatePlatformView();
+			ReportTimeControlStatus(manager, AVPlayerTimeControlStatus.Playing);
 			manager.Dispose();
 
 			// Assert

@@ -186,6 +186,10 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 		}
 	}
 
+	// Runs the manager's own observer of the player's timeControlStatus, without loading media and waiting for it
+	internal static void ReportTimeControlStatus(AppleMediaManager manager, AVPlayerTimeControlStatus status) =>
+		Poke(manager, manager.NativePlayer!, new AppleFakeAVPlayer { StatusOverride = AVPlayerStatus.ReadyToPlay, TimeControlStatusOverride = status }, "timeControlStatus");
+
 	protected static MediaElement CreateMediaElement() => new() { WidthRequest = 200, HeightRequest = 100 };
 
 	protected static string BundlePath(string name, string extension) =>

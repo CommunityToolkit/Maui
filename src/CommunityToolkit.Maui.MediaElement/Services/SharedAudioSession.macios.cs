@@ -14,8 +14,8 @@ static class SharedAudioSession
 
 	static AudioSessionNeed? lastWrittenNeed;
 
-	// Read back, because the session can hold other options than were written: Ambient adds MixWithOthers
-	static (string Category, AVAudioSessionCategoryOptions Options) sessionAfterLastWrite;
+	// The session as MediaElement last wrote or found it. Read back, because it can hold other options than were written: Ambient adds MixWithOthers
+	static (string Category, AVAudioSessionCategoryOptions Options) lastKnownSession;
 
 	// Ambient doesn't activate the session, so MediaElements that only used Ambient leave a session that the app may have activated itself alone
 	static bool hasActivatedTheSession;
@@ -42,15 +42,20 @@ static class SharedAudioSession
 
 			participant.Need = need;
 			participant.IsPlaying = false;
+			participant.IsWaitingToActivateTheSession = need.IsActivatedByPlayback;
 
-			if (FindDecidingParticipant(participant) == participant)
+			if (FindDecidingParticipant(participant) != participant)
+			{
+				return;
+			}
+
+			if (need.IsWrittenBeforePlayback)
 			{
 				WriteNeed(participant, logger);
 			}
 			else
 			{
-				// It plays through the session too, so closing the stronger MediaElement mustn't deactivate the session under it
-				participant.IsHoldingTheSession = true;
+				AcceptTheSessionAsFound();
 			}
 		}
 	}
@@ -65,9 +70,23 @@ static class SharedAudioSession
 			}
 
 			participant.Need = need;
+			if (!participant.IsPlaying)
+			{
+				participant.IsWaitingToActivateTheSession = need.IsActivatedByPlayback;
+			}
 
 			var decidingParticipant = FindDecidingParticipant(participant);
-			if (decidingParticipant.Need != lastWrittenNeed && (isModeChange || IsLastWriteInPlace()))
+			if (!decidingParticipant.IsPlaying && !decidingParticipant.Need.IsWrittenBeforePlayback)
+			{
+				if (isModeChange)
+				{
+					AcceptTheSessionAsFound();
+				}
+
+				return;
+			}
+
+			if (decidingParticipant.Need != lastWrittenNeed && (isModeChange || IsSessionUnchanged()))
 			{
 				WriteNeed(decidingParticipant, logger);
 			}
@@ -88,7 +107,7 @@ static class SharedAudioSession
 			// A pause writes nothing: a looping media pauses and plays again at each end, which would switch the category twice each time
 			if (isPlaying)
 			{
-				ApplyStrongestPlayingNeed(logger);
+				TakeTheSessionForPlayback(participant, logger);
 			}
 		}
 	}
@@ -129,17 +148,44 @@ static class SharedAudioSession
 			? playing
 			: changedParticipant;
 
+	static void TakeTheSessionForPlayback(AudioSessionParticipant participant, ILogger logger)
+	{
+		var isNeedApplied = !participant.IsWaitingToActivateTheSession && participant.Need.Strength == lastWrittenNeed?.Strength;
+		if (!isNeedApplied && FindDecidingParticipant(participant) == participant && IsSessionUnchanged())
+		{
+			WriteNeed(participant, logger);
+			return;
+		}
+
+		// It plays through the session too, so closing another MediaElement mustn't deactivate the session under it. Default holds the session only
+		// if its own activation succeeded, as before AudioInterruptionMode existed
+		if (!participant.Need.IsActivatedBeforePlayback)
+		{
+			participant.IsHoldingTheSession = true;
+		}
+	}
+
 	static void ApplyStrongestPlayingNeed(ILogger logger)
 	{
 		if (FindStrongestPlayingParticipant() is AudioSessionParticipant playing
 			&& playing.Need.Strength != lastWrittenNeed?.Strength
-			&& IsLastWriteInPlace())
+			&& IsSessionUnchanged())
 		{
 			WriteNeed(playing, logger);
 		}
 	}
 
-	static bool IsLastWriteInPlace() => ReadSession(AVAudioSession.SharedInstance()) == sessionAfterLastWrite;
+	static bool IsSessionUnchanged() => ReadSession(AVAudioSession.SharedInstance()) == lastKnownSession;
+
+	// Playback replaces a category that was there before, such as the one a finished recording left, but not one that something else sets until then
+	static void AcceptTheSessionAsFound()
+	{
+		if (!IsSessionUnchanged())
+		{
+			lastWrittenNeed = null;
+			lastKnownSession = ReadSession(AVAudioSession.SharedInstance());
+		}
+	}
 
 	static (string Category, AVAudioSessionCategoryOptions Options) ReadSession(AVAudioSession session) =>
 		(session.Category.ToString(), session.CategoryOptions);
@@ -151,7 +197,7 @@ static class SharedAudioSession
 
 		// SetCategory without options keeps the previous ones on Mac Catalyst, so Default clears those that MediaElement itself has set
 		var options = need.Options;
-		if (options is null && lastWrittenNeed?.Options is not (null or 0) && IsLastWriteInPlace())
+		if (options is null && lastWrittenNeed?.Options is not (null or 0) && IsSessionUnchanged())
 		{
 			options = 0;
 		}
@@ -166,7 +212,12 @@ static class SharedAudioSession
 		}
 
 		lastWrittenNeed = need;
-		sessionAfterLastWrite = ReadSession(session);
+		lastKnownSession = ReadSession(session);
+
+		if (!decidingParticipant.IsPlaying && !need.IsActivatedBeforePlayback)
+		{
+			return;
+		}
 
 		if (need.Category is AVAudioSessionCategory.Playback)
 		{
@@ -179,6 +230,7 @@ static class SharedAudioSession
 			}
 
 			hasActivatedTheSession = true;
+			decidingParticipant.IsWaitingToActivateTheSession = false;
 		}
 
 		decidingParticipant.IsHoldingTheSession = true;
@@ -192,21 +244,34 @@ sealed class AudioSessionParticipant(AudioSessionNeed need)
 
 	internal bool IsPlaying { get; set; }
 
+	internal bool IsWaitingToActivateTheSession { get; set; }
+
 	internal bool IsHoldingTheSession { get; set; }
 }
 
-sealed class AudioSessionNeed(int strength, AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options)
+sealed class AudioSessionNeed(int strength, AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options, bool isActivatedBeforePlayback = false)
 {
+	const int exclusiveStrength = 2;
+
 	internal static readonly AudioSessionNeed Ambient = new(0, AVAudioSessionCategory.Ambient, 0);
 	internal static readonly AudioSessionNeed MixingPlayback = new(1, AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
-	internal static readonly AudioSessionNeed ExclusivePlayback = new(2, AVAudioSessionCategory.Playback, 0);
+	internal static readonly AudioSessionNeed ExclusivePlayback = new(exclusiveStrength, AVAudioSessionCategory.Playback, 0);
 
-	// The call from before AudioInterruptionMode existed: without options, those the app set itself stay on Mac Catalyst, such as MixWithOthers
-	internal static readonly AudioSessionNeed DefaultPlayback = new(2, AVAudioSessionCategory.Playback, null);
+	// The calls from before AudioInterruptionMode existed: without options, those the app set itself stay on Mac Catalyst, such as MixWithOthers, and
+	// the session is activated when the MediaElement is created
+	internal static readonly AudioSessionNeed DefaultPlayback = new(exclusiveStrength, AVAudioSessionCategory.Playback, null, isActivatedBeforePlayback: true);
 
 	internal int Strength { get; } = strength;
 
 	internal AVAudioSessionCategory Category { get; } = category;
 
 	internal AVAudioSessionCategoryOptions? Options { get; } = options;
+
+	internal bool IsActivatedBeforePlayback { get; } = isActivatedBeforePlayback;
+
+	// AVPlayer activates the session itself when playback starts, with the category that is there: one that lets other apps play must be in place by
+	// then. One that stops them must wait, because the session can be active already
+	internal bool IsWrittenBeforePlayback => IsActivatedBeforePlayback || Strength < exclusiveStrength;
+
+	internal bool IsActivatedByPlayback => Category is AVAudioSessionCategory.Playback && !IsActivatedBeforePlayback;
 }
