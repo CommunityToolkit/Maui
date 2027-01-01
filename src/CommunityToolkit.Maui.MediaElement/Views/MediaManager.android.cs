@@ -967,7 +967,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		var shouldHandleAudioFocus = MediaElement.AudioInterruptionMode switch
 		{
 			Core.AudioInterruptionMode.InterruptWhenAudible => IsAudible,
-			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
+			Core.AudioInterruptionMode.MixWithOthers => false,
 			_ => true,
 		};
 

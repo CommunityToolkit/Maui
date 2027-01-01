@@ -76,11 +76,9 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// ExoPlayer requests AUDIOFOCUS_GAIN for every media playback that handles focus, so DuckOthers pauses other audio (a full Loss) rather
-	// than ducking it.
+	// ExoPlayer requests AUDIOFOCUS_GAIN for every media playback that handles focus, so other audio gets a full Loss, never a request to duck
 	[Theory]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
-	[InlineData(AudioInterruptionMode.DuckOthers)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
 	public async Task PlaybackTakesAudioFocus(AudioInterruptionMode mode)
 	{
@@ -106,7 +104,6 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	[InlineData(false, AudioInterruptionMode.Default)]
 	[InlineData(true, AudioInterruptionMode.Default)]
 	[InlineData(true, AudioInterruptionMode.MixWithOthers)]
-	[InlineData(true, AudioInterruptionMode.NonInterrupting)]
 	public async Task PlaybackLeavesAudioFocusAloneUntilDoNotMixIsSet(bool isModeSet, AudioInterruptionMode mode)
 	{
 		// Arrange

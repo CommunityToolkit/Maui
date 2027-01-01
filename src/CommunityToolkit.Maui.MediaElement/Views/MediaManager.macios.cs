@@ -630,8 +630,6 @@ public partial class MediaManager : IDisposable
 	{
 		Core.AudioInterruptionMode.Default => AudioSessionNeed.DefaultPlayback,
 		Core.AudioInterruptionMode.MixWithOthers => AudioSessionNeed.MixingPlayback,
-		Core.AudioInterruptionMode.DuckOthers => AudioSessionNeed.DuckingPlayback,
-		Core.AudioInterruptionMode.NonInterrupting => AudioSessionNeed.Ambient,
 		Core.AudioInterruptionMode.InterruptWhenAudible when !IsAudible => AudioSessionNeed.Ambient,
 		_ => AudioSessionNeed.ExclusivePlayback,
 	};

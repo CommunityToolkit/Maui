@@ -378,10 +378,10 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// A NonInterrupting MediaElement never activates the session, but it plays through it: disposing the MediaElement that did activate the
-	// session mustn't stop it
+	// A muted InterruptWhenAudible MediaElement never activates the session, but it plays through it: disposing the MediaElement that did
+	// activate the session mustn't stop it
 	[Fact]
-	public async Task DisposingTheManagerThatActivatedTheAudioSessionKeepsItActiveForANonInterruptingOne()
+	public async Task DisposingTheManagerThatActivatedTheAudioSessionKeepsItActiveForAMutedInterruptWhenAudibleOne()
 	{
 		SetupApple();
 
@@ -391,12 +391,13 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			AssertNoManagerHoldsTheAudioSession();
 			using var session = AppleAudioSessionRecorder.Install();
 			var activating = CreateManager(CreateMediaElement());
-			var nonInterruptingElement = CreateMediaElement();
-			nonInterruptingElement.AudioInterruptionMode = AudioInterruptionMode.NonInterrupting;
-			var nonInterrupting = CreateManager(nonInterruptingElement);
+			var mutedElement = CreateMediaElement();
+			mutedElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			mutedElement.ShouldMute = true;
+			var muted = CreateManager(mutedElement);
 			try
 			{
-				nonInterrupting.CreatePlatformView();
+				muted.CreatePlatformView();
 				activating.CreatePlatformView();
 
 				// Act
@@ -406,7 +407,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 				AotSafeAssert.SequenceEqual([activation], session.Calls);
 
 				// Act
-				nonInterrupting.Dispose();
+				muted.Dispose();
 
 				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
@@ -414,14 +415,14 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			finally
 			{
 				activating.Dispose();
-				nonInterrupting.Dispose();
+				muted.Dispose();
 			}
 		});
 	}
 
 	// The app may have activated the session itself, for a player of its own
 	[Fact]
-	public async Task NonInterruptingManagersNeitherActivateNorDeactivateTheAudioSession()
+	public async Task MutedInterruptWhenAudibleManagersNeitherActivateNorDeactivateTheAudioSession()
 	{
 		SetupApple();
 
@@ -431,7 +432,8 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			AssertNoManagerHoldsTheAudioSession();
 			using var session = AppleAudioSessionRecorder.Install();
 			var mediaElement = CreateMediaElement();
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.NonInterrupting;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			mediaElement.ShouldMute = true;
 			using var manager = CreateManager(mediaElement);
 
 			// Act

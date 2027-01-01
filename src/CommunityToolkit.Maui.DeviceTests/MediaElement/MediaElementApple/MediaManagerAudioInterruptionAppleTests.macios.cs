@@ -59,15 +59,12 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		}
 	}
 
-	// iOS adds MixWithOthers to a session that ducks others: ducking implies mixing.
 	[Theory]
-	[InlineData(AudioInterruptionMode.Default, false, (AVAudioSessionCategoryOptions)0)]
-	[InlineData(AudioInterruptionMode.DoNotMix, false, (AVAudioSessionCategoryOptions)0)]
-	[InlineData(AudioInterruptionMode.MixWithOthers, false, AVAudioSessionCategoryOptions.MixWithOthers)]
-	[InlineData(AudioInterruptionMode.DuckOthers, false, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers)]
-	[InlineData(AudioInterruptionMode.NonInterrupting, true, (AVAudioSessionCategoryOptions)0)]
-	[InlineData(AudioInterruptionMode.InterruptWhenAudible, false, (AVAudioSessionCategoryOptions)0)]
-	public async Task CreatePlatformViewAppliesTheModeToTheAudioSession(AudioInterruptionMode mode, bool isAmbient, AVAudioSessionCategoryOptions expectedOptions)
+	[InlineData(AudioInterruptionMode.Default, (AVAudioSessionCategoryOptions)0)]
+	[InlineData(AudioInterruptionMode.DoNotMix, (AVAudioSessionCategoryOptions)0)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, AVAudioSessionCategoryOptions.MixWithOthers)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, (AVAudioSessionCategoryOptions)0)]
+	public async Task CreatePlatformViewAppliesTheModeToTheAudioSession(AudioInterruptionMode mode, AVAudioSessionCategoryOptions expectedOptions)
 	{
 		// Arrange
 		SetupApple();
@@ -83,11 +80,8 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			manager.CreatePlatformView();
 
 			// Assert
-			Assert.Equal(isAmbient ? ambient : playback, session.Category.ToString());
-
-			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set
-			var comparedOptions = isAmbient ? AVAudioSessionCategoryOptions.DuckOthers : mixingOptions;
-			Assert.Equal(expectedOptions, session.CategoryOptions & comparedOptions);
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal(expectedOptions, session.CategoryOptions & mixingOptions);
 		});
 	}
 
@@ -113,6 +107,9 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 
 			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
+
+			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set, so only ducking can be ruled out
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & AVAudioSessionCategoryOptions.DuckOthers);
 		});
 	}
 
@@ -380,8 +377,6 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[InlineData(AudioInterruptionMode.Default)]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
-	[InlineData(AudioInterruptionMode.DuckOthers)]
-	[InlineData(AudioInterruptionMode.NonInterrupting)]
 	public async Task MuteVolumeAndPlayLeaveTheAudioSessionOfOtherModesAlone(AudioInterruptionMode mode)
 	{
 		// Arrange
@@ -414,6 +409,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
+		mediaElement.ShouldMute = true;
 
 		await HostAsync(mediaElement, async handler =>
 		{
@@ -423,7 +419,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
 
 			// Act
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.NonInterrupting;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
 			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
 
@@ -871,10 +867,8 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Theory]
-	[InlineData(AudioInterruptionMode.MixWithOthers)]
-	[InlineData(AudioInterruptionMode.DuckOthers)]
-	public async Task ReturningToDefaultClearsTheOptionsThatMediaElementSetOnce(AudioInterruptionMode mode)
+	[Fact]
+	public async Task ReturningToDefaultClearsTheOptionsThatMediaElementSetOnce()
 	{
 		// Arrange
 		SetupApple();
@@ -884,7 +878,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			AssertNoManagerHoldsTheAudioSession();
 			var session = ResetAudioSession();
 			using var recorder = AppleAudioSessionRecorder.Install();
-			var mediaElement = CreateMediaElement(mode);
+			var mediaElement = CreateMediaElement(AudioInterruptionMode.MixWithOthers);
 			using var manager = CreateManager(mediaElement);
 			manager.CreatePlatformView();
 

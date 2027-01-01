@@ -14,7 +14,7 @@ static class SharedAudioSession
 
 	static AudioSessionNeed? lastWrittenNeed;
 
-	// Read back, because the session can hold other options than were written: Ambient and DuckOthers add MixWithOthers
+	// Read back, because the session can hold other options than were written: Ambient adds MixWithOthers
 	static (string Category, AVAudioSessionCategoryOptions Options) sessionAfterLastWrite;
 
 	// Ambient doesn't activate the session, so MediaElements that only used Ambient leave a session that the app may have activated itself alone
@@ -199,11 +199,10 @@ sealed class AudioSessionNeed(int strength, AVAudioSessionCategory category, AVA
 {
 	internal static readonly AudioSessionNeed Ambient = new(0, AVAudioSessionCategory.Ambient, 0);
 	internal static readonly AudioSessionNeed MixingPlayback = new(1, AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
-	internal static readonly AudioSessionNeed DuckingPlayback = new(2, AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.DuckOthers | AVAudioSessionCategoryOptions.MixWithOthers);
-	internal static readonly AudioSessionNeed ExclusivePlayback = new(3, AVAudioSessionCategory.Playback, 0);
+	internal static readonly AudioSessionNeed ExclusivePlayback = new(2, AVAudioSessionCategory.Playback, 0);
 
 	// The call from before AudioInterruptionMode existed: without options, those the app set itself stay on Mac Catalyst, such as MixWithOthers
-	internal static readonly AudioSessionNeed DefaultPlayback = new(3, AVAudioSessionCategory.Playback, null);
+	internal static readonly AudioSessionNeed DefaultPlayback = new(2, AVAudioSessionCategory.Playback, null);
 
 	internal int Strength { get; } = strength;
 
