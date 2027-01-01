@@ -272,6 +272,8 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			var softInputModeOfThePage = GetSoftInputMode(activity);
 			await ShowPopupAsync(page, firstPopup);
 			var buttonBottomWithoutKeyboard = GetBottomOnScreen(firstButton);
+
+			// Act
 			await ShowKeyboardAndGetTopOnScreenAsync(entries[0]);
 
 			// Assert

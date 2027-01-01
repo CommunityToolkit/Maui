@@ -358,9 +358,9 @@ public partial class PopupKeyboardTests
 
 	static async Task AssertComesToRestAtAsync(Func<int> getPosition, int expectedPosition, string description)
 	{
-		var isThere = await WaitUntilItStaysTrueAsync(() => Math.Abs(getPosition() - expectedPosition) <= positionTolerance);
+		var isAtPosition = await WaitUntilItStaysTrueAsync(() => Math.Abs(getPosition() - expectedPosition) <= positionTolerance);
 
-		Assert.True(isThere, $"{description} should be at {expectedPosition} px (within {positionTolerance} px), it is at {getPosition()} px.");
+		Assert.True(isAtPosition, $"{description} should be at {expectedPosition} px (within {positionTolerance} px), it is at {getPosition()} px.");
 	}
 
 	static async Task WaitForFramesAsync(AView view, int frameCount)
