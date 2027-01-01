@@ -44,11 +44,11 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	Aspect Aspect { get; }
 
 	/// <summary>
-	/// Gets whether this media element stops the audio of other apps, such as the user's music, or plays together with it on iOS and Android.
+	/// Gets whether, on iOS and Android, this media element stops the audio of other apps, such as the user's music, or plays together with it.
 	/// </summary>
 	/// <remarks>
 	/// The default is <see cref="Core.AudioInterruptionMode.MixWithOthers"/>: other apps' audio keeps playing on every platform. On Windows and Mac Catalyst,
-	/// it keeps playing in every mode. On iOS, the lock screen and Control Center then don't show the media's title, artwork and controls (Now Playing),
+	/// it keeps playing in every mode. In this default mode, the iOS lock screen and Control Center don't show the media's title, artwork and controls (Now Playing),
 	/// because Apple leaves out apps whose audio mixes. Set <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the media needs them. The mode can be
 	/// changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
 	/// See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.

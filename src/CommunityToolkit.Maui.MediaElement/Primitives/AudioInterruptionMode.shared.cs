@@ -1,7 +1,7 @@
 namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
-/// Defines whether a <see cref="IMediaElement"/> stops the audio of other apps, such as the user's music, or plays together with it on iOS and Android.
+/// Defines whether, on iOS and Android, a <see cref="IMediaElement"/> stops the audio of other apps, such as the user's music, or plays together with it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,8 +25,8 @@ namespace CommunityToolkit.Maui.Core;
 /// Android: <see cref="DoNotMix"/> takes Android's audio focus when its media starts to play, <see cref="InterruptWhenAudible"/> once its media plays and is
 /// audible. Android then tells the app that had the focus to stop. That app doesn't resume by itself when the media ends. The media pauses when
 /// another app or another <c>MediaElement</c> takes the focus for good. During a short interruption, such as a phone call,
-/// <see cref="IMediaElement.CurrentState"/> is <see cref="MediaElementState.Paused"/>, then <see cref="MediaElementState.Playing"/> again. The other modes
-/// don't take the focus.
+/// <see cref="IMediaElement.CurrentState"/> is <see cref="MediaElementState.Paused"/>, then <see cref="MediaElementState.Playing"/> again.
+/// <see cref="MixWithOthers"/> doesn't take the focus.
 /// </description></item>
 /// </list>
 /// <para>
