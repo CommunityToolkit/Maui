@@ -1,6 +1,5 @@
 using Android.App;
 using Android.Views;
-using AndroidX.Core.View;
 using Microsoft.Maui.Platform;
 using AndroidView = Android.Views.View;
 using AndroidWindow = Android.Views.Window;
@@ -9,76 +8,97 @@ namespace CommunityToolkit.Maui.Views;
 
 public partial class Popup
 {
-	/// <summary>
-	/// Stores the native windows that resize for the keyboard while the popup is open, with the soft input mode to restore afterward.
-	/// </summary>
-	readonly List<(AndroidWindow Window, SoftInput PreviousSoftInputMode)> windowsResizingForKeyboard = [];
+	readonly List<(AndroidWindow Window, SoftInput PreviousSoftInputMode)> windowsWithChangedSoftInputMode = [];
+
+	Action? stopWatchingFocusedField;
 
 	partial void OnPlatformPopupOpened()
 	{
-		if (Handler?.PlatformView is not AndroidView platformView || platformView.Context?.GetActivity() is not Activity activity)
+		if (Handler?.PlatformView is not AndroidView popupView)
+		{
+			// .NET MAUI raises NavigatedTo before it creates the native views when the popup is shown early, for example in OnAppearing of the first page
+			Loaded -= OnLoaded;
+			Loaded += OnLoaded;
+			return;
+		}
+
+		if (stopWatchingFocusedField is not null
+			|| popupView.Context?.GetActivity() is not Activity activity
+			|| GetDialogWindow(activity, popupView) is not AndroidWindow dialogWindow
+			|| Parent?.Parent is not PopupPage.PopupPageLayout popupPageLayout
+			|| popupPageLayout.Handler?.PlatformView is not AndroidView popupPageLayoutView)
 		{
 			return;
 		}
 
-		// .NET MAUI applies no keyboard inset to any view, not even to one in the window of a dialog, while the window of the activity pans
-		ResizeForKeyboard(activity.Window);
-
-		// .NET MAUI shows the popup in the window of a dialog, which takes its soft input mode from the activity before the popup is opened.
-		// Like Android does for SoftInput.AdjustUnspecified, it resizes only for content that can scroll: a popup that cannot get small enough hides its focused
-		// entry behind the keyboard, unless its window pans
-		if (ContainsScrollContainer(platformView))
+		// .NET MAUI 11.0.10 pads no view for the keyboard while the activity pans, not even in a dialog: https://github.com/dotnet/maui/pull/40272
+		// Remove this when MauiPackageVersion is 11.0.20 or later (https://github.com/CommunityToolkit/Maui/issues/3514)
+		if (activity.Window is AndroidWindow activityWindow && (activityWindow.Attributes?.SoftInputMode & SoftInput.MaskAdjust) is SoftInput.AdjustPan)
 		{
-			ResizeForKeyboard(GetDialogWindow(activity, platformView));
+			ChangeAdjustMode(activityWindow, SoftInput.AdjustResize);
 		}
+
+		ChangeAdjustMode(dialogWindow, SoftInput.AdjustResize);
+
+		var focusedFieldListener = new PopupFocusedFieldListener(dialogWindow.DecorView, popupPageLayoutView, popupView, () => PanInsteadOfResizing(dialogWindow, popupPageLayout));
+		focusedFieldListener.StartListening();
+		stopWatchingFocusedField = focusedFieldListener.StopListening;
 	}
 
 	partial void OnPlatformPopupClosed()
 	{
-		foreach (var (window, previousSoftInputMode) in windowsResizingForKeyboard)
+		Loaded -= OnLoaded;
+
+		stopWatchingFocusedField?.Invoke();
+		stopWatchingFocusedField = null;
+
+		foreach (var (window, previousSoftInputMode) in windowsWithChangedSoftInputMode)
 		{
 			window.SetSoftInputMode(previousSoftInputMode);
 		}
 
-		windowsResizingForKeyboard.Clear();
+		windowsWithChangedSoftInputMode.Clear();
+
+		(Parent?.Parent as PopupPage.PopupPageLayout)?.KeepClearOfKeyboard();
 	}
 
-	static bool ContainsScrollContainer(AndroidView view)
-	{
-		// The AndroidX views behind ScrollView and CollectionView do not all set IsScrollContainer
-		if (view.IsScrollContainer || view is IScrollingView)
-		{
-			return true;
-		}
-
-		if (view is ViewGroup viewGroup)
-		{
-			for (var i = 0; i < viewGroup.ChildCount; i++)
-			{
-				if (viewGroup.GetChildAt(i) is AndroidView child && ContainsScrollContainer(child))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
-	static AndroidWindow? GetDialogWindow(Activity activity, AndroidView platformView)
+	// Not GetCurrentWindow: it returns the topmost dialog, which may not host this popup, and changes its status bar flags
+	static AndroidWindow? GetDialogWindow(Activity activity, AndroidView popupView)
 	{
 		var dialogWindows = activity.GetFragmentManager()?.Fragments.OfType<AndroidX.Fragment.App.DialogFragment>().Select(static dialogFragment => dialogFragment.Dialog?.Window);
-		return dialogWindows?.FirstOrDefault(window => window?.DecorView.Equals(platformView.RootView) is true);
+		return dialogWindows?.FirstOrDefault(window => window?.DecorView.Equals(popupView.RootView) is true);
 	}
 
-	void ResizeForKeyboard(AndroidWindow? window)
+	void OnLoaded(object? sender, EventArgs e)
 	{
-		if (window?.Attributes is not WindowManagerLayoutParams attributes || windowsResizingForKeyboard.Exists(resizingWindow => resizingWindow.Window.Equals(window)))
+		Loaded -= OnLoaded;
+		OnPlatformPopupOpened();
+	}
+
+	void PanInsteadOfResizing(AndroidWindow dialogWindow, PopupPage.PopupPageLayout popupPageLayout)
+	{
+		// Together, because a popup that is padded for the keyboard while its window pans cuts the field off
+		ChangeAdjustMode(dialogWindow, SoftInput.AdjustPan);
+		popupPageLayout.IgnoreKeyboard();
+
+		stopWatchingFocusedField?.Invoke();
+	}
+
+	void ChangeAdjustMode(AndroidWindow window, SoftInput adjustMode)
+	{
+		if (window.Attributes is not WindowManagerLayoutParams attributes)
 		{
 			return;
 		}
 
-		windowsResizingForKeyboard.Add((window, attributes.SoftInputMode));
-		window.SetSoftInputMode((attributes.SoftInputMode & ~SoftInput.MaskAdjust) | SoftInput.AdjustResize);
+		if (!windowsWithChangedSoftInputMode.Exists(changedWindow => changedWindow.Window.Equals(window)))
+		{
+			windowsWithChangedSoftInputMode.Add((window, attributes.SoftInputMode));
+		}
+
+		window.SetSoftInputMode((attributes.SoftInputMode & ~SoftInput.MaskAdjust) | adjustMode);
+
+		// While the keyboard is open, Android 11 keeps the insets of the previous mode until they are requested
+		window.DecorView.RequestApplyInsets();
 	}
 }

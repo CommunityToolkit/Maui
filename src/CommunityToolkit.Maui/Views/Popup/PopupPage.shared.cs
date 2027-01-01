@@ -881,9 +881,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			Background = BackgroundColor = null;
 
 #if ANDROID
-			// From Android 15 on, apps are edge to edge and the keyboard covers their windows instead of resizing them, so the layout keeps the space of the keyboard free itself.
-			// On iOS, Popup does this with the safe area of the view controller
-			SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container | SafeAreaRegions.SoftInput);
+			KeepClearOfKeyboard();
 #endif
 
 			PopupBorder = new Border
@@ -933,6 +931,13 @@ partial class PopupPage : ContentPage, IQueryAttributable
 
 		public Border PopupBorder { get; }
 		public PopupGestureOverlay TapGestureGestureOverlay { get; }
+
+#if ANDROID
+		// The keyboard covers an edge-to-edge window instead of resizing it: on Android 15 and later, or with SetShouldUseStatusBarBehaviorOnAndroidModalPage
+		public void KeepClearOfKeyboard() => SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container | SafeAreaRegions.SoftInput);
+
+		public void IgnoreKeyboard() => SafeAreaEdges = SafeAreaEdges.Container;
+#endif
 
 		protected override ILayoutManager CreateLayoutManager() => new PopupPageLayoutManager(this);
 
