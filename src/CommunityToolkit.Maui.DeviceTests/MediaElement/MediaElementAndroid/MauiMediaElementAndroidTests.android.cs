@@ -317,19 +317,19 @@ public class MauiMediaElementAndroidTests : MediaElementAndroidTestBase
 			button.PerformClick();
 
 			// Assert
-			Assert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
 
 			// Act
 			mediaElement.BackgroundColor = Colors.Blue;
 
 			// Assert
-			Assert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
 
 			// Act
 			button.PerformClick();
 
 			// Assert
-			Assert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
 		});
 	}
 

@@ -789,8 +789,6 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		await AssertionExtensions.WaitForGC(references);
 	}
 
-	// A separate method, so that no local of the test keeps the task alive.
-	[MethodImpl(MethodImplOptions.NoInlining)]
 	static async Task WaitUntilCornerIsAsync(UIView view, (byte Red, byte Green, byte Blue) expected, string situation) =>
 		await WaitUntilAsync(() => GetCornerColor(view) == expected, () => $"The corner is {GetCornerColor(view)} {situation}, not {expected}.");
 
@@ -806,6 +804,8 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 		return (pixel[0], pixel[1], pixel[2]);
 	}
 
+	// A separate method, so that no local of the test keeps the task alive.
+	[MethodImpl(MethodImplOptions.NoInlining)]
 	static WeakReference GetSeekRequestTask(MediaElement mediaElement) => new(((IAsynchronousMediaElementHandler)mediaElement).SeekCompletedTCS.Task);
 
 	// Its own method, so that no local of the test keeps the popped page or its MediaElement alive while the garbage collector runs.

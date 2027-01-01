@@ -179,14 +179,14 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			platformView.ConnectMediaElement(CreateMediaElementWithVideo(), NullLogger.Instance);
 			var relativeLayout = GetLayout(platformView);
 			platformView.UpdatePlayerBackground(hasBackground: true);
-			Assert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
 
 			// Act
 			GetPictureInPictureButton(playerView).PerformClick();
 
 			// Assert
 			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode, "Picture-in-picture never started.", videoWaitTimeout);
-			Assert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
 
 			// Arrange
 			await WaitUntilAndroidRecordedPictureInPictureAsync();
@@ -196,7 +196,7 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 
 			// Assert
 			await WaitUntilAsync(() => ParentHandle(relativeLayout) == platformView.Handle, "The video never went back on the page.", videoWaitTimeout);
-			Assert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
 		});
 	}
 

@@ -62,26 +62,26 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 			var playerView = GetPlayerView(mediaElement);
 
 			// Assert
-			Assert.Equal(AColor.Transparent, GetBackgroundColor(playerView));
-			Assert.Equal(AColor.Red, GetBackgroundColor(platformView));
+			AotSafeAssert.Equal(AColor.Transparent, GetBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Red, GetBackgroundColor(platformView));
 
 			// Act
 			mediaElement.BackgroundColor = null;
 
 			// Assert
-			Assert.Equal(AColor.Black, GetBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Black, GetBackgroundColor(playerView));
 
 			// Act
 			mediaElement.Background = new LinearGradientBrush([new GradientStop(Colors.Red, 0), new GradientStop(Colors.Blue, 1)]);
 
 			// Assert
-			Assert.Equal(AColor.Transparent, GetBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Transparent, GetBackgroundColor(playerView));
 
 			// Act
 			mediaElement.Background = null;
 
 			// Assert
-			Assert.Equal(AColor.Black, GetBackgroundColor(playerView));
+			AotSafeAssert.Equal(AColor.Black, GetBackgroundColor(playerView));
 		});
 	}
 
