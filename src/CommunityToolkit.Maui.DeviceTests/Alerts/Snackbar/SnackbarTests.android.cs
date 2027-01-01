@@ -1653,40 +1653,6 @@ public partial class SnackbarTests
 
 	static int GetTopInset(View decorView) => ViewCompat.GetRootWindowInsets(decorView)?.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())?.Top ?? 0;
 
-	// A page at the size of the window, laid out edge to edge as .NET MAUI does, with a field near its top and one at its bottom.
-	async Task RunWithFieldsAsync(SoftInput softInputMode, Func<Entry, Entry, View, Task> runTest, double spaceAboveTheFieldAtTheTop = 60)
-	{
-		await InvokeOnMainThreadAsync(async () =>
-		{
-			var window = AlertsAndroid.Activity.Window!;
-			var previousSoftInputMode = window.Attributes!.SoftInputMode;
-			var fieldAtTheTop = new Entry { Text = "Top", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Start };
-			var fieldAtTheBottom = new Entry { Text = "Bottom", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.End };
-			var page = new ContentPage { Content = new Grid { Padding = new Thickness(0, spaceAboveTheFieldAtTheTop, 0, 60), Children = { fieldAtTheTop, fieldAtTheBottom } } };
-			page.ToHandler(MauiContext);
-			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(fieldAtTheTop);
-			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(fieldAtTheBottom);
-			var pageView = (View)page.Handler!.PlatformView!;
-			WindowCompat.SetDecorFitsSystemWindows(window, false);
-			window.SetSoftInputMode(softInputMode);
-			AlertsAndroid.Content.AddView(pageView, 0);
-			try
-			{
-				await AssertEventually(() => pageView.Height > 0, timeout: 10000, message: "The page was never laid out.");
-				await runTest(fieldAtTheTop, fieldAtTheBottom, window.DecorView);
-			}
-			finally
-			{
-				(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
-				await SoftKeyboardHelpers.HideAsync();
-				AlertsAndroid.Content.RemoveView(pageView);
-				page.Handler?.DisconnectHandler();
-				window.SetSoftInputMode(previousSoftInputMode);
-				WindowCompat.SetDecorFitsSystemWindows(window, true);
-			}
-		});
-	}
-
 	// Android 11 and 12 can lose the request for a keyboard that comes right after another test hid it, although they answer that they show it.
 	static async Task ShowKeyboardAsync(Entry field, View decorView)
 	{
@@ -1786,6 +1752,40 @@ public partial class SnackbarTests
 		var resources = AlertsAndroid.Activity.Resources!;
 		var identifier = resources.GetIdentifier("navigation_bar_height", "dimen", "android");
 		return identifier > 0 ? resources.GetDimensionPixelSize(identifier) : 0;
+	}
+
+	// A page at the size of the window, laid out edge to edge as .NET MAUI does, with a field near its top and one at its bottom.
+	async Task RunWithFieldsAsync(SoftInput softInputMode, Func<Entry, Entry, View, Task> runTest, double spaceAboveTheFieldAtTheTop = 60)
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var window = AlertsAndroid.Activity.Window!;
+			var previousSoftInputMode = window.Attributes!.SoftInputMode;
+			var fieldAtTheTop = new Entry { Text = "Top", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Start };
+			var fieldAtTheBottom = new Entry { Text = "Bottom", HeightRequest = 44, HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.End };
+			var page = new ContentPage { Content = new Grid { Padding = new Thickness(0, spaceAboveTheFieldAtTheTop, 0, 60), Children = { fieldAtTheTop, fieldAtTheBottom } } };
+			page.ToHandler(MauiContext);
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(fieldAtTheTop);
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(fieldAtTheBottom);
+			var pageView = (View)page.Handler!.PlatformView!;
+			WindowCompat.SetDecorFitsSystemWindows(window, false);
+			window.SetSoftInputMode(softInputMode);
+			AlertsAndroid.Content.AddView(pageView, 0);
+			try
+			{
+				await AssertEventually(() => pageView.Height > 0, timeout: 10000, message: "The page was never laid out.");
+				await runTest(fieldAtTheTop, fieldAtTheBottom, window.DecorView);
+			}
+			finally
+			{
+				(GetPlatformSnackbar() as MaterialSnackbar)?.Dismiss();
+				await SoftKeyboardHelpers.HideAsync();
+				AlertsAndroid.Content.RemoveView(pageView);
+				page.Handler?.DisconnectHandler();
+				window.SetSoftInputMode(previousSoftInputMode);
+				WindowCompat.SetDecorFitsSystemWindows(window, true);
+			}
+		});
 	}
 
 	sealed class MultiWindowApplication(params IReadOnlyList<Page> pages) : Application
