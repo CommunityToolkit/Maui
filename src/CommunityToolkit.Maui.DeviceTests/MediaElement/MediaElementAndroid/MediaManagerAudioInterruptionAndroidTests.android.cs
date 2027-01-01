@@ -23,7 +23,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	const long playedLongEnoughMs = 300;
 
 	[Fact]
-	public async Task DefaultModeKeepsExoPlayersDefaultAudioAttributes()
+	public async Task MediaElementWithoutAModeKeepsExoPlayersDefaultAudioAttributesAndGetsThemBackAfterDoNotMix()
 	{
 		// Arrange
 		SetupProbeBuilder();
@@ -34,17 +34,17 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			// Act
 			var player = GetPlayer(mediaElement);
 			// Assert
-			Assert.Equal(AudioInterruptionMode.Default, mediaElement.AudioInterruptionMode);
+			Assert.Equal(AudioInterruptionMode.MixWithOthers, mediaElement.AudioInterruptionMode);
 			Assert.Equal(Media3AudioAttributes.Default, player.AudioAttributes);
 
 			// Act
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
 			// Assert
 			Assert.Equal(C.AudioContentTypeMovie, player.AudioAttributes!.ContentType);
 			Assert.Equal(C.UsageMedia, player.AudioAttributes.Usage);
 
 			// Act
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.Default;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
 			// Assert
 			Assert.Equal(Media3AudioAttributes.Default, player.AudioAttributes);
 		});
@@ -98,11 +98,10 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// Default is Android's behavior from before AudioInterruptionMode existed. The rows also cover switching to DoNotMix at run time,
+	// MixWithOthers, the default, is Android's behavior from before AudioInterruptionMode existed. The rows also cover switching to DoNotMix at run time,
 	// including from an element whose mode was never set.
 	[Theory]
-	[InlineData(false, AudioInterruptionMode.Default)]
-	[InlineData(true, AudioInterruptionMode.Default)]
+	[InlineData(false, AudioInterruptionMode.MixWithOthers)]
 	[InlineData(true, AudioInterruptionMode.MixWithOthers)]
 	public async Task PlaybackLeavesAudioFocusAloneUntilDoNotMixIsSet(bool isModeSet, AudioInterruptionMode mode)
 	{
@@ -326,7 +325,6 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	}
 
 	[Theory]
-	[InlineData(AudioInterruptionMode.Default)]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
@@ -351,11 +349,10 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	}
 
 	[Theory]
-	[InlineData(AudioInterruptionMode.Default, true)]
 	[InlineData(AudioInterruptionMode.DoNotMix, true)]
 	[InlineData(AudioInterruptionMode.MixWithOthers, true)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible, true)]
-	[InlineData(AudioInterruptionMode.Default, false)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, false)]
 	public async Task UnpluggingHeadphonesPausesSilentPlaybackOnlyOnceAudible(AudioInterruptionMode mode, bool isSilencedByMuting)
 	{
 		// Arrange
@@ -408,7 +405,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	{
 		// Arrange
 		SetupProbeBuilder();
-		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.Default);
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers);
 
 		await WithHandlerAsync(mediaElement, async _ =>
 		{
@@ -426,7 +423,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	}
 
 	[Fact]
-	public async Task SettingTheModeBackToDefaultGivesUpAudioFocusButNotHeadphoneHandling()
+	public async Task SettingTheModeBackToMixWithOthersGivesUpAudioFocusButNotHeadphoneHandling()
 	{
 		// Arrange
 		SetupProbeBuilder();
@@ -438,7 +435,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			var player = GetPlayer(mediaElement);
 
 			// Act
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.Default;
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
 			using var otherPlayer = new AudioFocusHolder();
 
 			// Assert

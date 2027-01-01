@@ -414,8 +414,22 @@ public class MediaElementTests : BaseViewTest
 		});
 	}
 
+	[Fact]
+	public void UnsetAudioInterruptionModeIsMixWithOthers()
+	{
+		// Arrange
+		MediaElement mediaElement = new();
+
+		// Act
+		var mode = mediaElement.AudioInterruptionMode;
+		var unsetEnumValue = default(AudioInterruptionMode);
+
+		// Assert
+		Assert.Equal(AudioInterruptionMode.MixWithOthers, mode);
+		Assert.Equal(AudioInterruptionMode.MixWithOthers, unsetEnumValue);
+	}
+
 	[Theory]
-	[InlineData(AudioInterruptionMode.Default)]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]

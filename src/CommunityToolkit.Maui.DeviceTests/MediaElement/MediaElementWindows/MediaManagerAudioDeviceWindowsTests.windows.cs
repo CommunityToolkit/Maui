@@ -44,7 +44,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	}
 
 	[Theory]
-	[InlineData(AudioInterruptionMode.Default)]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]

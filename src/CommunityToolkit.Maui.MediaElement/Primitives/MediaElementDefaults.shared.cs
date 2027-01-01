@@ -34,7 +34,7 @@ static class MediaElementDefaults
 
 	public const MediaSource? MetadataArtworkSource = null;
 
-	public const AudioInterruptionMode AudioInterruptionMode = Core.AudioInterruptionMode.Default;
+	public const AudioInterruptionMode AudioInterruptionMode = Core.AudioInterruptionMode.MixWithOthers;
 
 	public const MediaElementState CurrentState = MediaElementState.None;
 

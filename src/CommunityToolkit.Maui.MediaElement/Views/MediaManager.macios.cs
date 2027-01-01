@@ -633,7 +633,6 @@ public partial class MediaManager : IDisposable
 
 	AudioSessionNeed GetAudioSessionNeed() => MediaElement.AudioInterruptionMode switch
 	{
-		Core.AudioInterruptionMode.Default => AudioSessionNeed.DefaultPlayback,
 		Core.AudioInterruptionMode.MixWithOthers => AudioSessionNeed.MixingPlayback,
 		Core.AudioInterruptionMode.InterruptWhenAudible when !IsAudible => AudioSessionNeed.Ambient,
 		_ => AudioSessionNeed.ExclusivePlayback,

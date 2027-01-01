@@ -324,6 +324,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task CreatePlatformViewSwitchesTheAudioSessionToPlayback()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -333,9 +334,12 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			Assert.Equal(AVAudioSessionCategory.Ambient.GetConstant()!.ToString(), session.Category.ToString());
 			using var manager = CreateManager(CreateMediaElement());
 
+			// Act
 			manager.CreatePlatformView();
 
+			// Assert
 			Assert.Equal(AVAudioSessionCategory.Playback.GetConstant()!.ToString(), session.Category.ToString());
+			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & AVAudioSessionCategoryOptions.MixWithOthers);
 		});
 	}
 
@@ -348,6 +352,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task OnlyTheLastManagerHoldingTheAudioSessionDeactivatesIt()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -359,15 +364,24 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			try
 			{
 				first.CreatePlatformView();
+				ReportTimeControlStatus(first, AVPlayerTimeControlStatus.Playing);
 				first.CreatePlatformView();
+				ReportTimeControlStatus(first, AVPlayerTimeControlStatus.Playing);
 				second.CreatePlatformView();
-				AotSafeAssert.SequenceEqual([activation, activation, activation], session.Calls);
+				ReportTimeControlStatus(second, AVPlayerTimeControlStatus.Playing);
+				AotSafeAssert.SequenceEqual([activation], session.Calls);
 
+				// Act
 				first.Dispose();
 				first.Dispose();
+
+				// Assert
 				AotSafeAssert.Empty(session.Deactivations);
 
+				// Act
 				second.Dispose();
+
+				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
 			}
 			finally
@@ -399,6 +413,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			{
 				muted.CreatePlatformView();
 				activating.CreatePlatformView();
+				ReportTimeControlStatus(activating, AVPlayerTimeControlStatus.Playing);
 				ReportTimeControlStatus(muted, AVPlayerTimeControlStatus.Playing);
 
 				// Act
@@ -452,6 +467,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ManagerWhoseActivationFailedDoesNotHoldTheAudioSession()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -459,21 +475,33 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			AssertNoManagerHoldsTheAudioSession();
 			var activationError = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
 			using var session = AppleAudioSessionRecorder.Install();
-			session.NextActivationError = activationError;
 			var failed = CreateManager(CreateMediaElement());
 			var holding = CreateManager(CreateMediaElement());
 			try
 			{
 				failed.CreatePlatformView();
 				holding.CreatePlatformView();
+				session.NextActivationError = activationError;
+
+				// Act
+				ReportTimeControlStatus(failed, AVPlayerTimeControlStatus.Playing);
+				ReportTimeControlStatus(holding, AVPlayerTimeControlStatus.Playing);
+
+				// Assert
 				AotSafeAssert.SequenceEqual([activation, activation], session.Calls);
 				var warning = Assert.Single(Logs.Entries, entry => entry.Level is LogLevel.Warning);
 				Assert.Equal($"Failed to activate the audio session: {activationError.LocalizedDescription}", warning.Message);
 
+				// Act
 				holding.Dispose();
+
+				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
 
+				// Act
 				failed.Dispose();
+
+				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
 			}
 			finally

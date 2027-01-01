@@ -158,12 +158,8 @@ static class SharedAudioSession
 			return;
 		}
 
-		// It plays through the session too, so closing another MediaElement mustn't deactivate the session under it. Default holds the session only
-		// if its own activation succeeded, as before AudioInterruptionMode existed
-		if (!participant.Need.IsActivatedBeforePlayback)
-		{
-			participant.IsHoldingTheSession = true;
-		}
+		// It plays through the session too, so closing another MediaElement mustn't deactivate the session under it
+		participant.IsHoldingTheSession = true;
 	}
 
 	static void ApplyStrongestPlayingNeed(ILogger logger)
@@ -196,16 +192,7 @@ static class SharedAudioSession
 		var session = AVAudioSession.SharedInstance();
 		var need = decidingParticipant.Need;
 
-		// SetCategory without options keeps the previous ones on Mac Catalyst, so Default clears those that MediaElement itself has set
-		var options = need.Options;
-		if (options is null && lastWrittenNeed?.Options is not null && IsSessionUnchanged())
-		{
-			options = 0;
-		}
-
-		var categoryError = options is AVAudioSessionCategoryOptions categoryOptions
-			? session.SetCategory(need.Category, categoryOptions)
-			: session.SetCategory(need.Category);
+		var categoryError = session.SetCategory(need.Category, need.Options);
 		if (categoryError is not null)
 		{
 			logger.LogWarning("Failed to set the audio session category {Category}: {Error}", need.Category, categoryError.LocalizedDescription);
@@ -215,7 +202,7 @@ static class SharedAudioSession
 		lastWrittenNeed = need;
 		lastKnownSession = ReadSession(session);
 
-		if (!decidingParticipant.IsPlaying && !need.IsActivatedBeforePlayback)
+		if (!decidingParticipant.IsPlaying)
 		{
 			return;
 		}
@@ -248,7 +235,7 @@ sealed class AudioSessionParticipant(AudioSessionNeed need)
 	internal bool IsHoldingTheSession { get; set; }
 }
 
-sealed class AudioSessionNeed(int strength, AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options, bool isActivatedBeforePlayback = false)
+sealed class AudioSessionNeed(int strength, AVAudioSessionCategory category, AVAudioSessionCategoryOptions options)
 {
 	const int exclusiveStrength = 2;
 
@@ -256,21 +243,15 @@ sealed class AudioSessionNeed(int strength, AVAudioSessionCategory category, AVA
 	internal static readonly AudioSessionNeed MixingPlayback = new(1, AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
 	internal static readonly AudioSessionNeed ExclusivePlayback = new(exclusiveStrength, AVAudioSessionCategory.Playback, 0);
 
-	// The calls from before AudioInterruptionMode existed: without options, those the app set itself stay on Mac Catalyst, such as MixWithOthers, and
-	// the session is activated when the MediaElement is created
-	internal static readonly AudioSessionNeed DefaultPlayback = new(exclusiveStrength, AVAudioSessionCategory.Playback, null, isActivatedBeforePlayback: true);
-
 	internal int Strength { get; } = strength;
 
 	internal AVAudioSessionCategory Category { get; } = category;
 
-	internal AVAudioSessionCategoryOptions? Options { get; } = options;
-
-	internal bool IsActivatedBeforePlayback { get; } = isActivatedBeforePlayback;
+	internal AVAudioSessionCategoryOptions Options { get; } = options;
 
 	// AVPlayer activates the session itself when playback starts, with the category that is there: one that lets other apps play must be in place by
 	// then. One that stops them must wait, because the session can be active already
-	internal bool IsWrittenBeforePlayback => IsActivatedBeforePlayback || Strength < exclusiveStrength;
+	internal bool IsWrittenBeforePlayback => Strength < exclusiveStrength;
 
-	internal bool IsActivatedByPlayback => Category is AVAudioSessionCategory.Playback && !IsActivatedBeforePlayback;
+	internal bool IsActivatedByPlayback => Category is AVAudioSessionCategory.Playback;
 }

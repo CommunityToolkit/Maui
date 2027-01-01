@@ -47,9 +47,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// Gets whether this media element stops the audio of other apps, such as the user's music, or plays together with it.
 	/// </summary>
 	/// <remarks>
-	/// The default is <see cref="Core.AudioInterruptionMode.Default"/>: on iOS, other apps' audio stops when the media element is created; on Android and
-	/// Windows, it keeps playing. The mode can be changed while media plays. In every mode, audible media pauses when the headphones that play it are
-	/// disconnected. See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
+	/// The default is <see cref="Core.AudioInterruptionMode.MixWithOthers"/>: other apps' audio keeps playing on every platform. On iOS, the lock screen and
+	/// Control Center may then not show the media's title, artwork and controls (Now Playing): set <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the
+	/// media needs them. The mode can be changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
+	/// See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
 	/// </remarks>
 	AudioInterruptionMode AudioInterruptionMode { get; }
 
@@ -244,14 +245,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <remarks>A value of 1 indicates full volume, 0 is silence.</remarks>
 	double Volume { get; set; }
 
-	/// <summary>
-	/// Gets or sets the title of the media.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataTitle"/>
 	string MetadataTitle { get; set; }
 
-	/// <summary>
-	/// Gets or sets the artist of the media.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtist"/>
 	string MetadataArtist { get; set; }
 
 	/// <inheritdoc cref="MediaElement.MetadataArtworkSource"/>
