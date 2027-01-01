@@ -36,6 +36,8 @@ namespace CommunityToolkit.Maui.Core;
 /// A category that the app itself sets on that session after the <c>MediaElement</c> was created, for example to record audio, stays in place when the media
 /// plays. On iOS, it then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again. Only a change between
 /// <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> leaves it in place, because both use the same category.
+/// Creating another <c>MediaElement</c> can replace it too: at once if its mode lets other apps' audio play, otherwise when media that stops
+/// other apps' audio plays.
 /// </para>
 /// <para>
 /// On iOS, the apps that were stopped are told that they can resume once the handler of every <c>MediaElement</c> that has played is
