@@ -28,8 +28,9 @@ static partial class OtherAppsMedia
 		IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions;
 		try
 		{
-			sessionManager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().WaitAsync(sessionManagerTimeLimit);
-			sessions = sessionManager.GetSessions();
+			// Read once: a request that fails at the same moment clears the field
+			var manager = sessionManager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().WaitAsync(sessionManagerTimeLimit);
+			sessions = manager.GetSessions();
 		}
 		catch
 		{

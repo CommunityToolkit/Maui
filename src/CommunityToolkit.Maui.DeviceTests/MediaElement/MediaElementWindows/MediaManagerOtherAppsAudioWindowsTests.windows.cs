@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Media.Services;
@@ -318,10 +319,10 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		var (fixture, _) = await PublishPlayingSystemMediaSessionAsync();
+		var (fixture, session) = await PublishPlayingSystemMediaSessionAsync();
 
 		// Act & Assert
-		await WaitUntilAskedToPauseAsync(fixture.View);
+		await WaitUntilAskedToPauseAsync(fixture, session);
 	}
 
 	[Fact]
@@ -330,16 +331,24 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 		// Arrange
 		SetupWindowsBuilder();
 		var (fixture, session) = await PublishPlayingSystemMediaSessionAsync();
-		await WaitUntilAskedToPauseAsync(fixture.View);
+		await WaitUntilAskedToPauseAsync(fixture, session);
+		var appId = session.SourceAppUserModelId;
 		fixture.Player!.SystemMediaTransportControls.PlaybackStatus = MediaPlaybackStatus.Paused;
+
+		// Read from the session manager that the toolkit keeps: it can get the change later than the one of this test
+		var toolkitSessionManager = GetKeptSessionManager();
 		await AssertionExtensions.AssertEventually(
-			() => session.GetPlaybackInfo().PlaybackStatus is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused,
+			() =>
+			{
+				var statuses = toolkitSessionManager.GetSessions()
+					.Where(toolkitSession => toolkitSession.SourceAppUserModelId == appId)
+					.Select(static toolkitSession => toolkitSession.GetPlaybackInfo().PlaybackStatus)
+					.ToArray();
+				return statuses.Length > 0 && statuses.All(static status => status is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused);
+			},
 			15000,
 			250,
 			"Windows did not show the media as paused.");
-
-		// The session object that the toolkit holds can get the change a moment later
-		await Task.Delay(500);
 		var pauseRequestCount = 0;
 		var playRequestedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		fixture.View.PauseRequested += (_, _) => Interlocked.Increment(ref pauseRequestCount);
@@ -364,7 +373,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 		var (fixture, session) = await PublishPlayingSystemMediaSessionAsync();
 
 		// Shows that Windows finds the session, so that a session that nobody finds can't pass this test
-		await WaitUntilAskedToPauseAsync(fixture.View);
+		await WaitUntilAskedToPauseAsync(fixture, session);
 		var pauseRequestCount = 0;
 		var playRequestedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		fixture.View.PauseRequested += (_, _) => Interlocked.Increment(ref pauseRequestCount);
@@ -567,8 +576,9 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	}
 
 	// Asks this app's session to pause, as that of another app. Again and again, because a lookup can miss a new session (CommunityToolkit/Maui#3519)
-	static async Task WaitUntilAskedToPauseAsync(MediaElement view)
+	static async Task WaitUntilAskedToPauseAsync(WinMediaManagerFixture fixture, GlobalSystemMediaTransportControlsSession session)
 	{
+		var view = fixture.View;
 		var pauseRequestedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		void OnPauseRequested(object? sender, EventArgs e) => pauseRequestedSource.TrySetResult();
 
@@ -576,9 +586,11 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 		try
 		{
 			Exception? lastFailure = null;
+			var tryCount = 0;
 			var stopwatch = Stopwatch.StartNew();
 			do
 			{
+				tryCount++;
 				try
 				{
 					await OtherAppsMedia.PauseAsync(OtherAppsMedia.IsThisApp).WaitAsync(windowsAnswerTimeLimit);
@@ -597,12 +609,53 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 				Assert.Fail($"Windows did not ask this app to pause. Last failure: {lastFailure?.ToString() ?? "none"}. Sessions: {await WinMediaMediaSessions.DescribeSessionsAsync()}.");
 			}
 
+			if (tryCount > 1)
+			{
+				// The toolkit asks only once per start, so CI has to show how often one try is not enough
+				Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[OtherAppsMedia] Windows asked this app to pause after {tryCount} tries. Last failure: {lastFailure?.ToString() ?? "none"}."));
+			}
+
 			// A request that is still on its way must arrive before a test starts to count
-			await Task.Delay(500);
+			await WaitForEarlierButtonPressesAsync(fixture.Player!, session);
 		}
 		finally
 		{
 			view.PauseRequested -= OnPauseRequested;
 		}
+	}
+
+	// Windows raises the button events in order, so earlier presses have arrived once a Next press has. Not Play: this session still shows Playing
+	static async Task WaitForEarlierButtonPressesAsync(MediaPlayer player, GlobalSystemMediaTransportControlsSession session)
+	{
+		var nextPressedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		void OnButtonPressed(SystemMediaTransportControls sender, SystemMediaTransportControlsButtonPressedEventArgs args)
+		{
+			if (args.Button is SystemMediaTransportControlsButton.Next)
+			{
+				nextPressedSource.TrySetResult();
+			}
+		}
+
+		var controls = player.SystemMediaTransportControls;
+		controls.ButtonPressed += OnButtonPressed;
+		try
+		{
+			Assert.True(await WinMediaMediaSessions.Bounded(session.TrySkipNextAsync()), "The system refused the next-track command.");
+			await nextPressedSource.Task.WaitAsync(windowsAnswerTimeLimit);
+			await FlushDispatcherAsync();
+		}
+		finally
+		{
+			controls.ButtonPressed -= OnButtonPressed;
+		}
+	}
+
+	// The manager that OtherAppsMedia asks for its sessions, once it has asked for one
+	static GlobalSystemMediaTransportControlsSessionManager GetKeptSessionManager()
+	{
+		var field = typeof(OtherAppsMedia).GetField("sessionManager", BindingFlags.Static | BindingFlags.NonPublic)
+			?? throw new MissingFieldException(nameof(OtherAppsMedia), "sessionManager");
+		return field.GetValue(null) as GlobalSystemMediaTransportControlsSessionManager
+			?? throw new InvalidOperationException("OtherAppsMedia keeps no session manager.");
 	}
 }
