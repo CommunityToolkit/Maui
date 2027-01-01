@@ -11,10 +11,25 @@ public class MediaManagerSubtitleAndroidTests : MediaElementAndroidTestBase
 {
 	const string playlistType = "application/vnd.apple.mpegurl";
 
+	// ExoPlayer takes the tracks from the manifest, so the test needs no segments
+	const string dashManifest = """
+		<?xml version="1.0" encoding="UTF-8"?>
+		<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT2S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+			<Period>
+				<AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+					<Accessibility schemeIdUri="urn:scte:dash:cc:cea-608:2015" />
+					<SegmentTemplate initialization="init.mp4" media="$Number$.m4s" duration="2" startNumber="1" />
+					<Representation id="1" bandwidth="800000" codecs="avc1.42c01e" width="320" height="180" />
+				</AdaptationSet>
+			</Period>
+		</MPD>
+		""";
+
 	[Theory]
 	[InlineData("/subtitles.m3u8", false)]
 	[InlineData("/subtitles.m3u8", true)]
 	[InlineData("/closed-captions.m3u8", false)]
+	[InlineData("/closed-captions-without-channel.mpd", false)]
 	public async Task SubtitleButtonIsShownForAStreamThatDeclaresSubtitles(string playlist, bool hasHttpHeaders)
 	{
 		// Arrange
@@ -90,6 +105,7 @@ public class MediaManagerSubtitleAndroidTests : MediaElementAndroidTestBase
 	{
 		["/subtitles.m3u8"] = Playlist("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,SUBTITLES=\"subs\"\nvideo.m3u8\n"),
 		["/closed-captions.m3u8"] = Playlist("#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"English\",LANGUAGE=\"en\",INSTREAM-ID=\"CC1\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,CLOSED-CAPTIONS=\"cc\"\nvideo.m3u8\n"),
+		["/closed-captions-without-channel.mpd"] = (Encoding.UTF8.GetBytes(dashManifest), "application/dash+xml"),
 		["/video.m3u8"] = SegmentPlaylist("segment.ts"),
 		["/en.m3u8"] = SegmentPlaylist("en.vtt"),
 		["/en.vtt"] = (Encoding.UTF8.GetBytes("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHello\n"), "text/vtt"),

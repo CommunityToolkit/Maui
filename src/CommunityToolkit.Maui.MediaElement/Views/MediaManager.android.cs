@@ -10,6 +10,7 @@ using AndroidX.Media3.Common.Text;
 using AndroidX.Media3.Common.Util;
 using AndroidX.Media3.DataSource;
 using AndroidX.Media3.ExoPlayer;
+using AndroidX.Media3.ExoPlayer.Dash.Manifest;
 using AndroidX.Media3.ExoPlayer.Source;
 using AndroidX.Media3.Session;
 using AndroidX.Media3.UI;
@@ -542,7 +543,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	public void OnTracksChanged(Tracks? tracks)
 	{
 		// PlayerView hides its subtitle button unless it is told to show it
-		PlayerView?.SetShowSubtitleButton(HasSubtitlesToChoose(tracks));
+		PlayerView?.SetShowSubtitleButton(HasSubtitlesToChoose(tracks, isEveryTrackDeclared: Player?.CurrentManifest is DashManifest));
 	}
 
 	protected virtual partial void PlatformPlay()
@@ -993,11 +994,11 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 	}
 
-	static bool HasSubtitlesToChoose(Tracks? tracks) =>
-		tracks?.Groups?.OfType<Tracks.Group>().Any(static group => group.Type is C.TrackTypeText && group.IsSupported && !IsUndeclaredClosedCaptions(group.GetTrackFormat(0))) is true;
+	static bool HasSubtitlesToChoose(Tracks? tracks, bool isEveryTrackDeclared) =>
+		tracks?.Groups?.OfType<Tracks.Group>().Any(group => group.Type is C.TrackTypeText && group.IsSupported && (isEveryTrackDeclared || !IsUndeclaredClosedCaptions(group.GetTrackFormat(0)))) is true;
 
 	// ExoPlayer can report a closed caption track for an MPEG-TS stream that declares none, whether the stream has captions or not. Only a declared
-	// track names its channel.
+	// track names its channel, except in DASH: its manifest can declare captions without naming their channel, and ExoPlayer adds no other caption track.
 	static bool IsUndeclaredClosedCaptions(Format? format) =>
 		format is not null && format.SampleMimeType is MimeTypes.ApplicationCea608 or MimeTypes.ApplicationCea708 && format.AccessibilityChannel is Format.NoValue;
 
