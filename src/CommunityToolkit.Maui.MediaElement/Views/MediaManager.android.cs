@@ -30,6 +30,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 	const int bufferState = 2;
 	const int readyState = 3;
 	const int endedState = 4;
+	const int noPlaybackSuppression = 0;
 
 	const string mediaOpenedHandlerFailure = $"A {nameof(MediaElement.MediaOpened)} handler threw an exception";
 
@@ -135,9 +136,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 			bufferState => MediaElementState.Buffering,
 
-			readyState => playWhenReady
-				? MediaElementState.Playing
-				: MediaElementState.Paused,
+			readyState => GetReadyState(playWhenReady, Player.PlaybackSuppressionReason),
 
 			endedState => MediaElementState.Stopped,
 
@@ -486,6 +485,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 	public void OnPlaybackSuppressionReasonChanged(int playbackSuppressionReason)
 	{
+		if (Player is null || MediaElement.Source is null || Player.PlaybackState is not readyState)
+		{
+			return;
+		}
+
+		MediaElement.CurrentStateChanged(GetReadyState(Player.PlayWhenReady, playbackSuppressionReason));
 	}
 
 	public void OnPlayerErrorChanged(PlaybackException? error)
@@ -1066,6 +1071,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		boundServiceConnection.Dispose();
 	}
 
+	// A short loss of the audio focus (a phone call) silences a ready player, which keeps PlayWhenReady on until the focus comes back
+	static MediaElementState GetReadyState(bool playWhenReady, int playbackSuppressionReason) =>
+		playWhenReady && playbackSuppressionReason is noPlaybackSuppression
+			? MediaElementState.Playing
+			: MediaElementState.Paused;
+
 	// The state, the duration and the position are first taken from the player, so that an app can rely on them in its MediaOpened handler: a
 	// SeekCompleted handler that paused or played the player changed PlayWhenReady, which ExoPlayer reports only after this callback, and in the
 	// order ExoPlayer uses the other two are set already.
@@ -1085,7 +1096,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		}
 
 		var playWhenReady = Player.PlayWhenReady;
-		MediaElement.CurrentStateChanged(playWhenReady ? MediaElementState.Playing : MediaElementState.Paused);
+		MediaElement.CurrentStateChanged(GetReadyState(playWhenReady, Player.PlaybackSuppressionReason));
 		if (!IsMediaStillOpening(sourceTokenSource))
 		{
 			return;
