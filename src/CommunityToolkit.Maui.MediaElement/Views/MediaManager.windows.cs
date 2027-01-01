@@ -364,7 +364,7 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	// Windows plays every app's audio together and has no API for media to stop other apps' audio, so there is nothing to apply
+	// MediaPlayer plays together with other apps' audio and has no setting to stop it, so there is nothing to apply
 	protected virtual partial void PlatformUpdateAudioInterruptionMode()
 	{
 	}

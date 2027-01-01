@@ -9,7 +9,7 @@ namespace CommunityToolkit.Maui.Core;
 /// controls on the lock screen and in Control Center.
 /// On Android, this controls ExoPlayer's audio focus handling. A mode that requests the audio focus also pauses the media when another app or
 /// another <see cref="IMediaElement"/> takes the focus, or the user unplugs their headphones.
-/// Windows and Mac Catalyst have no exclusive audio: other apps' audio keeps playing in every mode.
+/// On Windows and Mac Catalyst, <c>MediaElement</c> doesn't stop other apps' audio: it keeps playing in every mode.
 /// </remarks>
 public enum AudioInterruptionMode
 {
@@ -20,7 +20,7 @@ public enum AudioInterruptionMode
 	Default = 0,
 
 	/// <summary>
-	/// Exclusive audio: pauses audio from other applications. On Windows and Mac Catalyst, which have no exclusive audio, their audio keeps playing.
+	/// Exclusive audio: pauses audio from other applications. On Windows and Mac Catalyst, <c>MediaElement</c> doesn't stop their audio, so it keeps playing.
 	/// </summary>
 	DoNotMix = 1,
 
