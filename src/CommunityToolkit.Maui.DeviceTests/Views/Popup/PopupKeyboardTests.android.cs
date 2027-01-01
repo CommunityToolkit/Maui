@@ -129,7 +129,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 
 	// The keyboard is already open when the low entry gets the focus, so its animation cannot decide the result
 	[Fact]
-	public async Task LowEntryOfATallPopupThatCannotScrollShowsAboveTheKeyboardWhenTheFocusMovesToIt()
+	public async Task LowEntryOfATallPopupThatCannotScrollSlidesAboveTheKeyboardWhenTheFocusMovesToIt()
 	{
 		// Arrange
 		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
@@ -156,12 +156,32 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			Assert.True(lowEntryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the low entry, which ends at {lowEntryBottomWithoutKeyboard}, so the test cannot fail.");
 			await AssertShowsWhollyAboveTheKeyboardAsync(topEntry, keyboardTop);
 
-			// Act
-			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(lowEntry);
-			lowEntry.Focus();
+			// Arrange
+			var lowEditText = EditTextHelpers.GetEditText(lowEntry);
+			var lowEntryBottomBeforeTheFocusMoved = GetBottomOnScreen(lowEditText);
+			// The popup's own animation, which CI's emulators have off
+			using var slowedAnimations = new SlowedAnimations(10);
+			using var recorder = new DrawnFrameRecorder(lowEditText, () => GetBottomOnScreen(lowEditText));
+			recorder.StartRecording();
 
-			// Assert
-			await AssertShowsWhollyAboveTheKeyboardAsync(lowEntry, keyboardTop);
+			try
+			{
+				// Act
+				SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(lowEntry);
+				lowEntry.Focus();
+
+				// Assert
+				await AssertShowsWhollyAboveTheKeyboardAsync(lowEntry, keyboardTop);
+			}
+			finally
+			{
+				recorder.StopRecording();
+			}
+
+			var lowEntryBottom = GetBottomOnScreen(lowEditText);
+			Assert.True(
+				recorder.Frames.Any(frame => frame.Position > lowEntryBottom + positionTolerance && frame.Position < lowEntryBottomBeforeTheFocusMoved - positionTolerance),
+				$"The entry jumped from {lowEntryBottomBeforeTheFocusMoved} px to {lowEntryBottom} px, the drawn positions were {Describe(recorder.Frames)}.");
 		});
 	}
 
@@ -294,10 +314,10 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		return openedSource.Task;
 	}
 
-	static async Task ShowPopupAsync(Page page, Popup popup)
+	static async Task ShowPopupAsync(Page page, Popup popup, PopupOptions? options = null)
 	{
 		var openedTask = GetOpenedTask(popup);
-		page.ShowPopup(popup);
+		page.ShowPopup(popup, options);
 		await WaitUntilShownAsync(popup, openedTask);
 	}
 
