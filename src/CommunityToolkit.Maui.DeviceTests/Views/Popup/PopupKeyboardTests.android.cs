@@ -115,7 +115,8 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			await entry.HideKeyboardAsync();
 
 			// Assert
-			await AssertEventually(() => GetBottomOnScreen(entry) == entryBottomWithoutKeyboard, timeout, message: $"The popup did not go back to its place, where its entry ends at {entryBottomWithoutKeyboard}.");
+			var isEntryBackInItsPlace = await Wait(() => GetBottomOnScreen(entry) == entryBottomWithoutKeyboard, timeout);
+			Assert.True(isEntryBackInItsPlace, $"The popup did not go back to its place, where its entry ends at {entryBottomWithoutKeyboard}: the bounds of the entry on the screen are {DescribeBoundsOnScreen(GetPlatformView(entry))}.");
 
 			// Act
 			// The popup keeps panning until it closes, so the keyboard that opens again must show the entry too
