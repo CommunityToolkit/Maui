@@ -228,6 +228,14 @@ The four NuGet packages must stay fully trim-safe and NativeAOT-safe. Every `IL2
 
 ## Contributing Code - Best Practices
 
+### Supported .NET and C# versions
+
+The libraries target one .NET version. We don't guarantee backwards compatibility beyond that version, and that includes its C# version.
+
+* Code, tests, docs and release notes cover the targeted .NET version and the C# version that ships with it. They don't cover an older .NET version or an older `LangVersion` setting.
+* When a change needs a newer C# feature, it isn't a breaking change for that reason, and it needs no note for older language versions.
+* When you review a PR, don't ask for support, tests or notes for older versions.
+
 ### Mark OS-version limits with [SupportedOSPlatform]
 
 When a feature needs a newer OS version than the library's minimum for that platform, mark its public API with `[SupportedOSPlatform("<platform><version>")]`. The platform compatibility analyzer (CA1416) then warns developers whose apps target older versions at build time, instead of failing at run time. For example, `RecognizeAsync` reads audio from a file on Android only from Android 13, so every public way to call it carries `[SupportedOSPlatform("android33.0")]`.
