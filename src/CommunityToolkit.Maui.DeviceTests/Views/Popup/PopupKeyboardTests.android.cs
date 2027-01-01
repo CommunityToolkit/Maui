@@ -84,7 +84,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		});
 	}
 
-	// Only a pan of the window shows this entry: the popup cannot get small enough, and has nothing to scroll
+	// The popup cannot get small enough and has nothing to scroll, so only moving it up shows this entry
 	[Fact]
 	public async Task FocusedEntryOfATallPopupThatCannotScrollStaysAboveTheKeyboard()
 	{
@@ -97,7 +97,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		var popup = new Popup { Content = layout };
 		var page = CreatePage();
 
-		await RunInMauiWindowAsync(page, page, async _ =>
+		await RunInMauiWindowAsync(page, page, async activity =>
 		{
 			layout.Add(new BoxView { HeightRequest = page.Height * 0.7, WidthRequest = 200 });
 			layout.Add(entry);
@@ -110,6 +110,8 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			// Assert
 			Assert.True(entryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the entry, which ends at {entryBottomWithoutKeyboard}, so the test cannot fail.");
 			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+			// A window that pans moves the dimmed page with the popup, and not in step with the keyboard
+			AotSafeAssert.Equal(SoftInput.AdjustResize, GetAdjustMode(GetDialogWindow(activity, GetPlatformView(popup))));
 
 			// Act
 			await entry.HideKeyboardAsync();
@@ -119,7 +121,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			Assert.True(isEntryBackInItsPlace, $"The popup did not go back to its place, where its entry ends at {entryBottomWithoutKeyboard}: the bounds of the entry on the screen are {DescribeBoundsOnScreen(GetPlatformView(entry))}.");
 
 			// Act
-			// The popup keeps panning until it closes, so the keyboard that opens again must show the entry too
+			// The popup keeps sliding until it closes, so the keyboard that opens again must show the entry too
 			var reopenedKeyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
 
 			// Assert
@@ -272,6 +274,9 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			var buttonBottomWithoutKeyboard = GetBottomOnScreen(firstButton);
 			await ShowKeyboardAndGetTopOnScreenAsync(entries[0]);
 
+			// Assert
+			AotSafeAssert.Equal(softInputModeOfThePage, GetSoftInputMode(activity));
+
 			// Act
 			await firstPopup.CloseAsync().WaitAsync(activityTimeout);
 
@@ -368,7 +373,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		Assert.True(isWhollyShown, $"The {description} does not show wholly above the keyboard, which starts at {keyboardTop}: {GetVisibleHeight(view)} of its {view.Height} px are visible, and its bounds on the screen are {DescribeBoundsOnScreen(view)}.");
 	}
 
-	// The keyboard padding and a pan of the window arrive at different moments, so a state only counts once it has lasted
+	// The room for the keyboard and a move of the popup can arrive in different frames, so a state only counts once it has lasted
 	static Task<bool> WaitUntilItStaysTrueAsync(Func<bool> isStateReached)
 	{
 		var pollsInTheState = 0;

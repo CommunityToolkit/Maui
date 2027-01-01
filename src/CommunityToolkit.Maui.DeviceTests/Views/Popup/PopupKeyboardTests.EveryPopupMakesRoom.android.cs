@@ -60,7 +60,7 @@ public partial class PopupKeyboardTests
 		});
 	}
 
-	// A pan of the window would stop at the focused entry and leave the button behind the keyboard
+	// Moving the popup up only as far as its focused entry needs would leave the button behind the keyboard
 	[Fact]
 	public async Task ShortPopupWithoutScrollViewShowsTheButtonBelowItsEntryAboveTheKeyboard()
 	{
@@ -122,7 +122,7 @@ public partial class PopupKeyboardTests
 		});
 	}
 
-	// Growing changes neither the height of the popup nor the focus, and Android never pans a window that resizes by itself
+	// Growing changes neither the height of the popup nor the focus, so only a layout pass tells that the Editor reached the keyboard
 	[Fact]
 	public async Task EditorOfAPopupWithoutScrollViewStaysAboveTheKeyboardWhenItGrows()
 	{
@@ -164,7 +164,7 @@ public partial class PopupKeyboardTests
 		});
 	}
 
-	// The entry stays in its place, so the keyboard hides nothing of it that a pan of the window could show
+	// The entry stays in its place, so the keyboard hides nothing of it that moving the popup could show
 	[Fact]
 	public async Task PopupKeepsResizingWhenTheAppClipsTheAreaAroundTheFocusedEntry()
 	{
@@ -179,10 +179,12 @@ public partial class PopupKeyboardTests
 		var popup = new Popup { Content = grid };
 		var page = CreatePage();
 
-		await RunInMauiWindowAsync(page, page, async activity =>
+		await RunInMauiWindowAsync(page, page, async _ =>
 		{
 			await ShowPopupAsync(page, popup);
-			var popupWindow = GetDialogWindow(activity, GetPlatformView(popup));
+			var popupPageLayout = GetPopupPageLayout(popup);
+			var popupPageLayoutView = GetPlatformView(popupPageLayout);
+			var topWithoutKeyboard = GetLocationOnScreen(popupPageLayoutView)[1];
 			var entryView = GetPlatformView(entry);
 
 			// Act
@@ -196,7 +198,14 @@ public partial class PopupKeyboardTests
 
 			// Assert
 			await AssertEventually(() => GetVisibleHeight(entryView) < entryView.Height, timeout, message: "The Grid never clipped the entry, so the test cannot fail.");
-			Assert.True(await WaitUntilItStaysTrueAsync(() => GetAdjustMode(popupWindow) == SoftInput.AdjustResize), $"The window of the popup no longer resizes for the keyboard, its adjust mode is {GetAdjustMode(popupWindow)}.");
+			var isInPlaceWithRoomForTheKeyboard = await WaitUntilItStaysTrueAsync(() => popupPageLayout.PopupBorder.TranslationY is 0
+				&& GetLocationOnScreen(popupPageLayoutView)[1] == topWithoutKeyboard
+				&& Math.Abs(GetBottomPadding() - GetHeightBehindTheKeyboard()) <= positionTolerance);
+			Assert.True(isInPlaceWithRoomForTheKeyboard, $"The popup moved, or does not keep clear of the keyboard: it is translated by {popupPageLayout.PopupBorder.TranslationY}, its layout starts at {GetLocationOnScreen(popupPageLayoutView)[1]} px ({topWithoutKeyboard} px without keyboard) and has {GetBottomPadding()} px of bottom padding for the {GetHeightBehindTheKeyboard()} px behind the keyboard.");
+
+			// .NET MAUI pads the native view for the system bars, and the popup's room for the keyboard can be in either padding
+			int GetBottomPadding() => popupPageLayoutView.PaddingBottom + ToPixels(popupPageLayoutView, popupPageLayout.Padding.Bottom);
+			int GetHeightBehindTheKeyboard() => Math.Max(0, GetBottomOnScreen(popupPageLayoutView) - keyboardTop);
 		});
 	}
 
@@ -224,6 +233,7 @@ public partial class PopupKeyboardTests
 			// Assert
 			await AssertEventually(() => GetAdjustMode(GetDialogWindow(activity, GetPlatformView(popup))) == SoftInput.AdjustResize, timeout, message: "The window of the popup does not resize for the keyboard.");
 			AotSafeAssert.Equal(adjustModeOfTheModalPage, GetAdjustMode(modalWindow));
+			AotSafeAssert.Equal(activitySoftInputModeBeforeThePopup, GetSoftInputMode(activity));
 
 			// Act
 			await popup.CloseAsync().WaitAsync(activityTimeout);
