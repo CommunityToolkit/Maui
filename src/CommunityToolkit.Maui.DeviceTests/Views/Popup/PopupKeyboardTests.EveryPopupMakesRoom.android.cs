@@ -1,0 +1,199 @@
+using Android.App;
+using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Platform;
+using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
+using AView = Android.Views.View;
+using AWindow = Android.Views.Window;
+using Button = Microsoft.Maui.Controls.Button;
+using NavigationPage = Microsoft.Maui.Controls.NavigationPage;
+using ScrollView = Microsoft.Maui.Controls.ScrollView;
+using SoftInput = Android.Views.SoftInput;
+
+namespace CommunityToolkit.Maui.DeviceTests;
+
+// Every popup makes room for the keyboard, also one that has nothing to scroll or that cannot get smaller
+public partial class PopupKeyboardTests
+{
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task FocusedEntryBelowAScrollContainerThatCannotShrinkShowsAboveTheKeyboard(bool isContainerHorizontal)
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var layout = new VerticalStackLayout { WidthRequest = 200 };
+		var entry = new Entry { Text = "Below the scroll container" };
+		var popup = new Popup { Content = layout };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			var items = Enumerable.Range(1, 50).Select(static number => $"Item {number}").ToArray();
+			if (isContainerHorizontal)
+			{
+				var row = new HorizontalStackLayout();
+				foreach (var item in items)
+				{
+					row.Add(new Label { Text = item });
+				}
+
+				layout.Add(new ScrollView { Orientation = ScrollOrientation.Horizontal, Content = row });
+				layout.Add(new BoxView { HeightRequest = page.Height * 0.7 });
+			}
+			else
+			{
+				layout.Add(new CollectionView { HeightRequest = page.Height * 0.7, ItemsSource = items });
+			}
+
+			layout.Add(entry);
+			await ShowPopupAsync(page, popup);
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entry));
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+			// Assert
+			Assert.True(entryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the entry, which ends at {entryBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+		});
+	}
+
+	// A pan of the window would stop at the focused entry and leave the button behind the keyboard
+	[Fact]
+	public async Task ShortPopupWithoutScrollViewShowsTheButtonBelowItsEntryAboveTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var entry = new Entry { Text = "Entry" };
+		var button = new Button { Text = "Button below the entry" };
+		var popup = new Popup
+		{
+			VerticalOptions = LayoutOptions.End,
+			Content = new VerticalStackLayout { WidthRequest = 200, Children = { entry, button } }
+		};
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			await ShowPopupAsync(page, popup);
+			var buttonBottomWithoutKeyboard = GetBottomOnScreen(button);
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+			// Assert
+			Assert.True(buttonBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the popup's button, which ends at {buttonBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(button, keyboardTop);
+		});
+	}
+
+	[Fact]
+	public async Task FocusedLowEntryOfAPopupShownAboveAnotherPopupShowsAboveTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var lowerPopup = new Popup { Content = new Label { Text = "Lower popup" } };
+		var layout = new VerticalStackLayout { WidthRequest = 200 };
+		var entry = new Entry { Text = "Low" };
+		var upperPopup = new Popup { Content = layout };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			layout.Add(new BoxView { HeightRequest = page.Height * 0.7 });
+			layout.Add(entry);
+			await ShowPopupAsync(page, lowerPopup);
+			await ShowPopupAsync(page, upperPopup);
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entry));
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+			// Assert
+			Assert.True(entryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the entry, which ends at {entryBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+		});
+	}
+
+	[Fact]
+	public async Task PopupOverAModalPageResizesOnlyItsOwnWindow()
+	{
+		// Arrange
+		SetupBuilder();
+		var popup = new Popup { Content = new Label { Text = "Popup" } };
+		var page = CreatePage();
+		var modalPage = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async activity =>
+		{
+			await page.Navigation.PushModalAsync(modalPage, false);
+			await modalPage.OnLoadedAsync(activityTimeout);
+			var modalWindow = GetDialogWindow(activity, GetPlatformView(modalPage));
+			var adjustModeOfTheModalPage = GetAdjustMode(modalWindow);
+			Assert.True(adjustModeOfTheModalPage != SoftInput.AdjustResize, "The window of the modal page already resizes, so this test cannot fail.");
+
+			// Act
+			await ShowPopupAsync(modalPage, popup);
+
+			// Assert
+			await AssertEventually(() => GetAdjustMode(GetDialogWindow(activity, GetPlatformView(popup))) == SoftInput.AdjustResize, timeout, message: "The window of the popup does not resize for the keyboard.");
+			AotSafeAssert.Equal(adjustModeOfTheModalPage, GetAdjustMode(modalWindow));
+
+			// Act
+			await popup.CloseAsync().WaitAsync(activityTimeout);
+
+			// Assert
+			AotSafeAssert.Equal(adjustModeOfTheModalPage, GetAdjustMode(modalWindow));
+		});
+	}
+
+	// With a Shell, .NET MAUI shows a popup above a modal NavigationPage in the window of that page
+	[Fact]
+	public async Task PopupInAModalNavigationPageOfAShellGivesTheSharedWindowItsModeBack()
+	{
+		// Arrange
+		SetupBuilder();
+		var popup = new Popup { Content = new Label { Text = "Popup" } };
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		var modalPage = CreatePage();
+
+		await RunInMauiWindowAsync(shell, firstPage, async activity =>
+		{
+			await firstPage.Navigation.PushModalAsync(new NavigationPage(modalPage), false);
+			await modalPage.OnLoadedAsync(activityTimeout);
+			var sharedWindow = GetDialogWindow(activity, GetPlatformView(modalPage));
+			var adjustModeBeforeThePopup = GetAdjustMode(sharedWindow);
+			Assert.True(adjustModeBeforeThePopup != SoftInput.AdjustResize, "The window of the modal page already resizes, so this test cannot fail.");
+
+			// Act
+			await ShowPopupAsync(modalPage, popup);
+
+			// Assert
+			Assert.True(sharedWindow.Equals(GetDialogWindow(activity, GetPlatformView(popup))), "The popup has a window of its own, so this test cannot fail.");
+			await AssertEventually(() => GetAdjustMode(sharedWindow) == SoftInput.AdjustResize, timeout, message: "The shared window does not resize for the keyboard while the popup is open.");
+
+			// Act
+			await popup.CloseAsync().WaitAsync(activityTimeout);
+
+			// Assert
+			AotSafeAssert.Equal(adjustModeBeforeThePopup, GetAdjustMode(sharedWindow));
+		});
+	}
+
+	static AWindow GetDialogWindow(Activity activity, AView view)
+	{
+		var dialogWindows = activity.GetFragmentManager()?.Fragments.OfType<AndroidX.Fragment.App.DialogFragment>().Select(static dialogFragment => dialogFragment.Dialog?.Window);
+
+		return dialogWindows?.FirstOrDefault(window => window?.DecorView.Equals(view.RootView) is true) ?? throw new InvalidOperationException("The view is not in the window of a dialog.");
+	}
+
+	static SoftInput GetAdjustMode(AWindow window) =>
+		(window.Attributes?.SoftInputMode ?? throw new InvalidOperationException("The window has no attributes.")) & SoftInput.MaskAdjust;
+}
