@@ -978,8 +978,11 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Fact]
-	public async Task ReturningToDefaultClearsTheOptionsThatMediaElementSetOnce()
+	// Muted InterruptWhenAudible writes Ambient, which some OS versions report as mixing even though no option was passed
+	[Theory]
+	[InlineData(AudioInterruptionMode.MixWithOthers, false)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, true)]
+	public async Task ReturningToDefaultClearsTheOptionsThatMediaElementSetOnce(AudioInterruptionMode mode, bool shouldMute)
 	{
 		// Arrange
 		SetupApple();
@@ -989,7 +992,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			AssertNoManagerHoldsTheAudioSession();
 			var session = ResetAudioSession();
 			using var recorder = AppleAudioSessionRecorder.Install();
-			var mediaElement = CreateMediaElement(AudioInterruptionMode.MixWithOthers);
+			var mediaElement = CreateMediaElement(mode, shouldMute);
 			using var manager = CreateManager(mediaElement);
 			manager.CreatePlatformView();
 
@@ -1007,6 +1010,43 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 
 			// Assert
 			AotSafeAssert.Equal((playback, (AVAudioSessionCategoryOptions?)null), recorder.CategoryCalls[^1]);
+		});
+	}
+
+	// The earlier MediaElement left Default's category as the last one written, so the change has nothing new to write
+	[Fact]
+	public async Task ChangingToDefaultAfterAnEarlierDefaultMediaElementStillTakesTheAudioSession()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			ResetAudioSession();
+			using (var earlierManager = CreateManager(CreateMediaElement()))
+			{
+				earlierManager.CreatePlatformView();
+				earlierManager.Play();
+			}
+
+			using var recorder = AppleAudioSessionRecorder.Install();
+			var mediaElement = CreateMediaElement(AudioInterruptionMode.DoNotMix);
+			using var manager = CreateManager(mediaElement);
+			manager.CreatePlatformView();
+
+			// Act
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.Default;
+			manager.UpdateAudioInterruptionMode();
+
+			// Assert
+			AotSafeAssert.SequenceEqual([activation], recorder.Calls);
+
+			// Act
+			manager.Dispose();
+
+			// Assert
+			AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], recorder.Deactivations);
 		});
 	}
 

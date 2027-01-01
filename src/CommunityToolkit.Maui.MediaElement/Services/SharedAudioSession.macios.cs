@@ -86,7 +86,7 @@ static class SharedAudioSession
 				return;
 			}
 
-			if (decidingParticipant.Need != lastWrittenNeed && (isModeChange || IsSessionUnchanged()))
+			if (isModeChange || (decidingParticipant.Need != lastWrittenNeed && IsSessionUnchanged()))
 			{
 				WriteNeed(decidingParticipant, logger);
 			}
@@ -197,7 +197,7 @@ static class SharedAudioSession
 
 		// SetCategory without options keeps the previous ones on Mac Catalyst, so Default clears those that MediaElement itself has set
 		var options = need.Options;
-		if (options is null && lastWrittenNeed?.Options is not (null or 0) && IsSessionUnchanged())
+		if (options is null && lastWrittenNeed?.Options is not null && IsSessionUnchanged())
 		{
 			options = 0;
 		}
