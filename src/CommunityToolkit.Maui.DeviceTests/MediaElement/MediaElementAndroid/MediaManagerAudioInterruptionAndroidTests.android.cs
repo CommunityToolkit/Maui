@@ -328,8 +328,9 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	// Default keeps today's behavior, in which unplugging headphones doesn't pause playback
 	[Theory]
 	[InlineData(AudioInterruptionMode.DoNotMix, true)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, true)]
 	[InlineData(AudioInterruptionMode.Default, false)]
-	public async Task UnpluggingHeadphonesPausesPlaybackOnlyWhenTheModeTakesAudioFocus(AudioInterruptionMode mode, bool shouldPause)
+	public async Task UnpluggingHeadphonesPausesAudiblePlaybackInEveryModeExceptDefault(AudioInterruptionMode mode, bool shouldPause)
 	{
 		// Arrange
 		SetupProbeBuilder();
@@ -354,6 +355,39 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 				await WaitUntilStillPlayingAsync(mediaElement);
 				Assert.True(player.PlayWhenReady);
 			}
+		});
+	}
+
+	[Fact]
+	public async Task UnpluggingHeadphonesPausesMixWithOthersOnlyOnceUnmuted()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element =>
+		{
+			element.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
+			element.ShouldMute = true;
+		});
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			var player = GetPlayer(mediaElement);
+
+			// Act
+			SendAudioBecomingNoisy(player);
+
+			// Assert
+			await WaitUntilStillPlayingAsync(mediaElement);
+			Assert.True(player.PlayWhenReady);
+
+			// Act
+			mediaElement.ShouldMute = false;
+			SendAudioBecomingNoisy(player);
+
+			// Assert
+			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+			Assert.False(player.PlayWhenReady);
 		});
 	}
 

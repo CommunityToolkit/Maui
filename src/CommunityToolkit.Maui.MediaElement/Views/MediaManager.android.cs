@@ -900,12 +900,12 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// While muted, the player stays silent: unmuting applies the MediaElement's volume (PlatformUpdateShouldMute)
 		if (MediaElement.ShouldMute)
 		{
-			UpdateAudioFocusForAudibility();
+			UpdateAudioHandlingForAudibility();
 			return;
 		}
 
 		Player.Volume = (float)MediaElement.Volume;
-		UpdateAudioFocusForAudibility();
+		UpdateAudioHandlingForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn()
@@ -928,7 +928,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		// Unmuting restores the MediaElement's volume. It is the volume to restore, also a volume of 0: the player's volume changes reach it
 		// only while unmuted (OnVolumeChanged), and a volume set while muted is stored in it without reaching the player (PlatformUpdateVolume)
 		Player.Volume = MediaElement.ShouldMute ? 0 : (float)MediaElement.Volume;
-		UpdateAudioFocusForAudibility();
+		UpdateAudioHandlingForAudibility();
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -990,16 +990,16 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			Player.SetAudioAttributes(audioAttributes, shouldHandleAudioFocus);
 
-			// Media that takes the audio focus is the app's main audio, so it must not carry on through the speaker when headphones are
-			// unplugged
-			Player.SetHandleAudioBecomingNoisy(shouldHandleAudioFocus);
+			// Audible media must not carry on through the speaker when headphones are unplugged, also when it mixes with other apps' audio
+			Player.SetHandleAudioBecomingNoisy(shouldHandleAudioFocus || IsAudible);
 			hasAppliedAudioAttributes = true;
 		}
 	}
 
-	void UpdateAudioFocusForAudibility()
+	void UpdateAudioHandlingForAudibility()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != wasAudibleWhenApplied)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible or Core.AudioInterruptionMode.MixWithOthers
+			&& IsAudible != wasAudibleWhenApplied)
 		{
 			PlatformUpdateAudioInterruptionMode();
 		}
