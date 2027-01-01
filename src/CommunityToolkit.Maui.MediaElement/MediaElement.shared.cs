@@ -390,11 +390,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// first of these exceptions is reported through <see cref="MediaFailed"/>, without setting <see cref="CurrentState"/> to
 	/// <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example <see cref="MediaOpened"/> once the media
 	/// is ready to play, are not part of the change. On Windows that includes <see cref="StateChanged"/> for
-	/// <see cref="MediaElementState.Opening"/>, which the player raises there. An exception that a handler throws for an event of the player is not
-	/// caught on Windows and can end the app, so catch it in the handler. On Android, when the system refuses to start the
-	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, for example
-	/// on Android 12 and later while the app is in the background, the change reports it like an exception of an event handler, through
-	/// <see cref="MediaFailed"/>: the media plays without the notification, and the next change of the source tries to start the service again.
+	/// <see cref="MediaElementState.Opening"/>, which the player raises there. On Windows an exception that a handler throws for an event of the
+	/// player can end the app, so catch it in the handler: only an exception of a <see cref="MediaOpened"/> handler is caught and logged. On Android,
+	/// when the system refuses to start the foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>)
+	/// while a source is applied, for example on Android 12 and later while the app is in the background, the change reports it like an exception of
+	/// an event handler, through <see cref="MediaFailed"/>: the media plays without the notification, and the next change of the source tries to
+	/// start the service again.
 	/// </para>
 	/// </remarks>
 	[TypeConverter(typeof(MediaSourceConverter))]

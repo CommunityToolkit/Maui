@@ -56,6 +56,48 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => fixture.View.MediaWidth == WinMediaAssets.VideoWidth, "The clip streamed over HTTP never reported its natural width.");
 	}
 
+	// The manager drops the events of media that it did not mark as that of the current source, and each kind of source reaches the player in its own way
+	[Theory]
+	[InlineData("a file")]
+	[InlineData("a URI")]
+	[InlineData("a resource")]
+	[InlineData("a stream")]
+	[InlineData("a URI with headers")]
+	[InlineData("an HLS playlist with headers")]
+	public async Task EveryKindOfSourceRaisesMediaOpened(string kindOfSource)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var video = WinMediaAssets.ReadVideoBytes();
+		await using var server = WinMediaHls.StartServer(WinMediaHls.VodPlaylist, request => request.Path is "/video.mp4" ? WinMediaResponse.ServeBytes(request, video, "video/mp4") : null);
+		if (kindOfSource is "an HLS playlist with headers")
+		{
+			await RequireAdaptiveManifestAsync(server.UriFor(WinMediaHls.PlaylistPath));
+		}
+
+		// Registered before the manager's cleanup, so it is disposed after the player that reads it
+		var stream = new MemoryStream(video);
+		RegisterCleanup(stream.Dispose);
+		var fixture = await CreateManagerAsync();
+		MediaSource source = kindOfSource switch
+		{
+			"a file" => MediaSource.FromFile(WinMediaAssets.VideoPath),
+			"a URI" => new UriMediaSource { Uri = WinMediaAssets.VideoUri },
+			"a resource" => MediaSource.FromResource(WinMediaAssets.VideoRelativePath),
+			"a stream" => MediaSource.FromStream(stream),
+			"a URI with headers" => HeaderSource(server.UriFor("video.mp4")),
+			"an HLS playlist with headers" => HeaderSource(server.UriFor(WinMediaHls.PlaylistPath)),
+			_ => throw new ArgumentOutOfRangeException(nameof(kindOfSource), kindOfSource, null),
+		};
+
+		// Act
+		var exception = await Record.ExceptionAsync(() => OpenAsync(fixture.View, source, fixture.Manager));
+
+		// Assert
+		Assert.Null(exception);
+	}
+
 	// The expected message is the one of the exception that the refused HEAD request raises (the oracle makes the same request once the manager is
 	// done); its HResult carries the HTTP status: 0x80190000 + 405.
 	[Fact]
@@ -92,6 +134,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SourceChangedWhileAHeaderSourceIsStillOpeningKeepsTheNewerSource()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var video = WinMediaAssets.ReadVideoBytes();
@@ -113,6 +156,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 
 		try
 		{
+			// Act
 			var olderUpdate = InvokeOnMainThreadAsync(async () => await fixture.Manager.UpdateSource());
 			await WaitUntilAsync(() => server.Requests.Any(request => request.Method is "HEAD"), "The header source never measured its resource.");
 
@@ -126,7 +170,19 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 
 			await opens.UntilOpensEndedAsync(1);
 
+			// Assert
 			await InvokeOnMainThreadAsync(() => Assert.Same(newerNativeSource, fixture.Element!.Source));
+
+			// Arrange
+			var endedCount = 0;
+			fixture.View.MediaEnded += (_, _) => endedCount++;
+
+			// Act
+			// The overtaken update must not make the manager drop the events of the media that replaced it
+			await InvokeOnMainThreadAsync(() => WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaEnded", fixture.Player, null));
+
+			// Assert
+			Assert.Equal(1, endedCount);
 		}
 		finally
 		{
@@ -497,14 +553,17 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task LiveHlsStreamReportsAZeroDurationBecauseTheNativeDurationIsUnknown()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireDecoderAsync();
 		await RequireLiveDurationAsync();
 		await using var server = WinMediaHls.StartServer(WinMediaHls.LivePlaylist);
 		var fixture = await CreateManagerAsync();
 
+		// Act
 		await OpenAsync(fixture.View, HeaderSource(server.UriFor(WinMediaHls.PlaylistPath)), fixture.Manager);
 
+		// Assert
 		// The duration of a live stream is unknown: the platform reports TimeSpan.MaxValue (a plain player was probed for exactly that), and the
 		// manager must not publish that as the Duration.
 		Assert.Equal(TimeSpan.MaxValue, fixture.Player!.PlaybackSession.NaturalDuration);
@@ -514,13 +573,14 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 		// The same arm with a stale duration that only the handler can clear, run on the UI thread (it then writes the duration inline).
 		await InvokeOnMainThreadAsync(() =>
 		{
+			// Arrange
 			((IMediaElement)fixture.View).Duration = TimeSpan.FromSeconds(42);
-			using var capture = new WinMediaAsyncVoidCapture();
 
+			// Act
 			WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null);
 
+			// Assert
 			Assert.Equal(TimeSpan.Zero, fixture.View.Duration);
-			Assert.Empty(capture.Exceptions);
 		});
 	}
 

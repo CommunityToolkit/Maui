@@ -503,6 +503,51 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		}
 	}
 
+	// A playlist app can skip to its next media in a MediaOpened handler
+	[Fact]
+	public async Task SourceSetInAMediaOpenedHandlerOpensTheNextMedia()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var view = NewMediaElement();
+		await ConnectAsync(view);
+		var failures = RecordFailures(view);
+		var durationsWhenOpened = new List<TimeSpan>();
+		var nextOpenedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		view.MediaOpened += OnMediaOpened;
+
+		// Act
+		await SetSourceAsync(view, VideoSource);
+		await nextOpenedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		// Assert
+		Assert.Equal(2, durationsWhenOpened.Count);
+		Assert.True(durationsWhenOpened.TrueForAll(static duration => duration > TimeSpan.Zero), $"Duration in the two MediaOpened handlers: {string.Join(", ", durationsWhenOpened)}.");
+		Assert.Empty(failures);
+
+		void OnMediaOpened(object? sender, EventArgs e)
+		{
+			// An exception must fail this test, not only be logged
+			try
+			{
+				durationsWhenOpened.Add(view.Duration);
+				if (durationsWhenOpened.Count is 1)
+				{
+					view.Source = MediaSource.FromResource(WinMediaAssets.VideoRelativePath);
+				}
+				else
+				{
+					nextOpenedSource.TrySetResult();
+				}
+			}
+			catch (Exception exception)
+			{
+				nextOpenedSource.TrySetException(exception);
+			}
+		}
+	}
+
 	// The clip does not loop and stays paused, and SeekTo(1 s) moves the player away from both ends first, so that every seek moves it.
 	[Theory]
 	[InlineData(WinMediaSeekOutsideTheMedia.BeforeTheStart)]

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using CommunityToolkit.Maui.Core.Extensions;
 using CommunityToolkit.Maui.Core.Primitives;
 using CommunityToolkit.Maui.Extensions;
+using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
@@ -51,6 +52,11 @@ partial class MediaManager : IDisposable
 	// Dispose clears it before the platform view closes the player, so a late update finds no player.
 	WindowsMediaElement? mediaPlayer;
 	int sourceUpdateVersion;
+
+	// The source update whose media the player has, behind sourceUpdateVersion while a newer source loads: MediaOpened, MediaEnded, MediaFailed and
+	// SeekCompleted compare it, so that those of the previous media are not reported as the new source's. Written on the UI thread only, read on the
+	// player's worker threads.
+	int playerMediaVersion;
 
 	// MediaPlayer.Source stays null for File, Uri and Resource sources, so it cannot tell whether the player was given media
 	bool playerWasGivenMedia;
@@ -301,24 +307,12 @@ partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
-	// UI thread only. PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
+	// UI thread only
 	protected virtual partial void PlatformUpdatePosition()
 	{
-		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
+		if (allowUpdatePositionStates.Contains(MediaElement.CurrentState))
 		{
-			return;
-		}
-
-		if (!ParentWindow.Exists)
-		{
-			return;
-		}
-
-		if (Player is not null
-			&& mediaPlayer is WindowsMediaElement player
-			&& allowUpdatePositionStates.Contains(MediaElement.CurrentState))
-		{
-			MediaElement.Position = player.Position;
+			UpdatePositionFromPlayer();
 		}
 	}
 
@@ -435,7 +429,7 @@ partial class MediaManager : IDisposable
 
 		if (MediaElement.Source is not MediaSource source)
 		{
-			ClearSource(Player);
+			ClearSource(Player, version);
 
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 
@@ -470,17 +464,23 @@ partial class MediaManager : IDisposable
 			// A source that cannot be applied replaces the previous media: that media leaves the player, so that it neither keeps playing nor
 			// reports a state over Failed. The awaits above resume on the UI thread, which the player requires.
 			keepReportingFailed = true;
-			ClearSource(Player);
+			ClearSource(Player, version);
 			MediaElement.MediaFailed(new MediaFailedEventArgs(ex.Message));
 			Logger.LogError(ex, "{LogMessage}", ex.Message);
 
 			return;
 		}
+		catch (OperationCanceledException)
+		{
+			// The previous media stays in the player, so its events are reported again
+			Volatile.Write(ref playerMediaVersion, version);
+			throw;
+		}
 
 		// A source without data behaves like a null Source: the previous media leaves the player
 		if (!hasMedia && IsCurrentSourceUpdate(version))
 		{
-			ClearSource(Player);
+			ClearSource(Player, version);
 
 			MediaElement.CurrentStateChanged(MediaElementState.None);
 		}
@@ -616,7 +616,8 @@ partial class MediaManager : IDisposable
 			}
 			else
 			{
-				player.MediaPlayer.SetUriSource(new Uri(uri));
+				var mediaUri = new Uri(uri);
+				GivePlayerMedia(version, () => player.MediaPlayer.SetUriSource(mediaUri));
 			}
 
 			return true;
@@ -633,7 +634,7 @@ partial class MediaManager : IDisposable
 			StorageFile storageFile = await StorageFile.GetFileFromPathAsync(filename);
 			if (IsCurrentSourceUpdate(version))
 			{
-				player.MediaPlayer.SetFileSource(storageFile);
+				GivePlayerMedia(version, () => player.MediaPlayer.SetFileSource(storageFile));
 			}
 
 			return true;
@@ -653,7 +654,8 @@ partial class MediaManager : IDisposable
 				return false;
 			}
 
-			player.MediaPlayer.SetUriSource(new Uri(path));
+			var resourceUri = new Uri(path);
+			GivePlayerMedia(version, () => player.MediaPlayer.SetUriSource(resourceUri));
 			return true;
 		}
 
@@ -665,7 +667,8 @@ partial class MediaManager : IDisposable
 			}
 
 			var randomAccessStream = streamMediaSource.Stream.AsRandomAccessStream();
-			player.Source = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
+			var mediaSource = WinMediaSource.CreateFromStream(randomAccessStream, streamMediaSource.Stream.GetMimeType());
+			GivePlayerMedia(version, () => player.Source = mediaSource);
 			return true;
 		}
 
@@ -737,7 +740,8 @@ partial class MediaManager : IDisposable
 				}
 
 				Player.AutoPlay = MediaElement.ShouldAutoPlay;
-				Player.Source = WinMediaSource.CreateFromAdaptiveMediaSource(newAdaptiveMediaSource);
+				var mediaSource = WinMediaSource.CreateFromAdaptiveMediaSource(newAdaptiveMediaSource);
+				GivePlayerMedia(version, () => Player.Source = mediaSource);
 			});
 		}
 		else
@@ -760,7 +764,8 @@ partial class MediaManager : IDisposable
 					if (IsCurrentSourceUpdate(version))
 					{
 						Player.AutoPlay = MediaElement.ShouldAutoPlay;
-						Player.Source = WinMediaSource.CreateFromStream(stream, string.Empty);
+						var mediaSource = WinMediaSource.CreateFromStream(stream, string.Empty);
+						GivePlayerMedia(version, () => Player.Source = mediaSource);
 					}
 				});
 			}
@@ -769,7 +774,15 @@ partial class MediaManager : IDisposable
 
 	bool IsCurrentSourceUpdate(int version) => Volatile.Read(ref sourceUpdateVersion) == version;
 
-	void ClearSource(MediaPlayerElement player)
+	// UI thread only. The version comes first: an event of the new media can arrive on a worker thread before giveMedia returns, and would be dropped
+	// if it still found the version of the previous media.
+	void GivePlayerMedia(int version, Action giveMedia)
+	{
+		Volatile.Write(ref playerMediaVersion, version);
+		giveMedia();
+	}
+
+	void ClearSource(MediaPlayerElement player, int version)
 	{
 		player.Source = null;
 
@@ -780,6 +793,9 @@ partial class MediaManager : IDisposable
 			player.MediaPlayer?.Source = null;
 			playerWasGivenMedia = false;
 		}
+
+		// A MediaManager subclass can give the emptied player media itself, whose events must not count as those of an older source
+		Volatile.Write(ref playerMediaVersion, version);
 
 		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
 		MediaElement.Position = TimeSpan.Zero;
@@ -833,8 +849,14 @@ partial class MediaManager : IDisposable
 	// UI thread only
 	async ValueTask UpdateMetadataOfTheOpenedSource(int version)
 	{
-		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork). When a MediaOpened handler replaced Source, the
-		// version is no longer the current one: nothing is published, and the MediaOpened of the replacement updates its metadata.
+		// A MediaOpened handler can replace Source: the replacement is still opening, and its own MediaOpened updates its metadata. Marking it
+		// as opened here would let a change of the artwork read the artwork of media that is still loading.
+		if (!IsCurrentSourceUpdate(version))
+		{
+			return;
+		}
+
+		// From now on a change of the artwork updates this media (PlatformUpdateMetadataArtwork)
 		openedSourceUpdateVersion = version;
 		await UpdateMetadataOfTheOpenedMedia(version, isArtworkChange: false);
 	}
@@ -893,6 +915,25 @@ partial class MediaManager : IDisposable
 		return true;
 	}
 
+	// UI thread only. PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
+	void UpdatePositionFromPlayer()
+	{
+		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
+		{
+			return;
+		}
+
+		if (!ParentWindow.Exists)
+		{
+			return;
+		}
+
+		if (Player is not null && mediaPlayer is WindowsMediaElement player)
+		{
+			MediaElement.Position = player.Position;
+		}
+	}
+
 	void RunOnUiThread(Action updateOnUiThread)
 	{
 		if (Dispatcher.IsDispatchRequired)
@@ -906,14 +947,13 @@ partial class MediaManager : IDisposable
 	}
 
 	// MAUI keeps property values in an unsynchronized Dictionary, which writes from the player's worker threads can corrupt (#3629).
-	// An app that already started its next media must not get an event of the previous one that was still queued.
-	void UpdateMediaElement(Action applyPlayerEvent)
+	// An event of the media (it opened, sought, ended or failed) passes playerMediaVersion, so that an app that already set its next Source does not
+	// get it. The state and the video size pass sourceUpdateVersion: while that Source loads, they stay those of the previous media.
+	void RunOnUiThreadIfSourceUpdateIsCurrent(int version, Action applyPlayerEvent)
 	{
-		var version = Volatile.Read(ref sourceUpdateVersion);
-
 		RunOnUiThread(() =>
 		{
-			// An event that arrives while Dispose runs already has the new version, and reading the closed session would end the app
+			// A state or video-size event that arrives while Dispose runs already has the new version, and reading the closed session would end the app
 			if (mediaPlayer is not null && IsCurrentSourceUpdate(version))
 			{
 				applyPlayerEvent();
@@ -921,47 +961,41 @@ partial class MediaManager : IDisposable
 		});
 	}
 
-	async void OnMediaElementMediaOpened(WindowsMediaElement sender, object args)
+	void OnMediaElementMediaOpened(WindowsMediaElement sender, object args) => RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref playerMediaVersion), () =>
 	{
-		// The version of the media that opened: a newer source can replace that media before the UI thread handles the event, or in its handlers
+		if (Player is null || mediaPlayer is not WindowsMediaElement player)
+		{
+			return;
+		}
+
+		// Read before any handler runs: a handler can replace Source, and this media must then not publish its metadata
 		var version = Volatile.Read(ref sourceUpdateVersion);
 
-		// Not through UpdateMediaElement, which cannot await the metadata
-		if (Dispatcher.IsDispatchRequired)
+		MediaElement.Duration = player.NaturalDuration == TimeSpan.MaxValue
+			? TimeSpan.Zero
+			: player.NaturalDuration;
+		UpdatePositionFromPlayer();
+
+		// Before MediaOpened is raised, so that a Pause() or Stop() in its handlers has the last word
+		if (isPlayRequested)
 		{
-			await Dispatcher.DispatchAsync(() => ReportOpenedMedia());
+			player.Play();
 		}
-		else
+
+		try
 		{
-			await ReportOpenedMedia();
-		}
-
-		async Task ReportOpenedMedia()
-		{
-			if (Player is null
-				|| mediaPlayer is not WindowsMediaElement player
-				|| !IsCurrentSourceUpdate(version))
-			{
-				return;
-			}
-
-			MediaElement.Duration = player.NaturalDuration == TimeSpan.MaxValue
-				? TimeSpan.Zero
-				: player.NaturalDuration;
-
-			// Before MediaOpened is raised, so that a Pause() or Stop() in its handlers has the last word
-			if (isPlayRequested)
-			{
-				player.Play();
-			}
-
 			MediaElement.MediaOpened();
-
-			await UpdateMetadataOfTheOpenedSource(version);
 		}
-	}
+		catch (Exception exception)
+		{
+			// As on Android, iOS and Mac Catalyst, an exception of the app's handler neither ends the app nor skips the metadata
+			Logger.LogError(exception.UnwrapHandlerException(), "A MediaOpened handler threw an exception");
+		}
 
-	void OnMediaElementMediaEnded(WindowsMediaElement sender, object args) => UpdateMediaElement(() =>
+		UpdateMetadataOfTheOpenedSource(version).SafeFireAndForget(exception => Logger.LogWarning(exception, "Unable to update the metadata of the opened media"));
+	});
+
+	void OnMediaElementMediaEnded(WindowsMediaElement sender, object args) => RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref playerMediaVersion), () =>
 	{
 		// The player settles in Paused at the end of the media, which must not overwrite the Stopped state reported here. The media has played
 		// to its end, so a Playing that follows comes from a new play (the transport controls) and is reported.
@@ -991,7 +1025,7 @@ partial class MediaManager : IDisposable
 			new[] { error, errorCode, errorMessage }
 			.Where(s => !string.IsNullOrEmpty(s)));
 
-		UpdateMediaElement(() => MediaElement.MediaFailed(new MediaFailedEventArgs(message)));
+		RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref playerMediaVersion), () => MediaElement.MediaFailed(new MediaFailedEventArgs(message)));
 
 		Logger?.LogError("{LogMessage}", message);
 	}
@@ -1016,7 +1050,7 @@ partial class MediaManager : IDisposable
 		}
 	});
 
-	void OnNaturalVideoSizeChanged(MediaPlaybackSession sender, object args) => UpdateMediaElement(() =>
+	void OnNaturalVideoSizeChanged(MediaPlaybackSession sender, object args) => RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref sourceUpdateVersion), () =>
 	{
 		MediaElement.MediaWidth = (int)sender.NaturalVideoWidth;
 		MediaElement.MediaHeight = (int)sender.NaturalVideoHeight;
@@ -1042,7 +1076,7 @@ partial class MediaManager : IDisposable
 
 	void OnPlaybackSessionPlaybackStateChanged(MediaPlaybackSession sender, object args)
 	{
-		UpdateMediaElement(() =>
+		RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref sourceUpdateVersion), () =>
 		{
 			if (keepReportingFailed)
 			{
@@ -1058,6 +1092,12 @@ partial class MediaManager : IDisposable
 				MediaPlaybackState.Opening => MediaElementState.Opening,
 				_ => MediaElementState.None,
 			};
+
+			// The player closes media that failed to open or play, and the None it then reports must not overwrite Failed
+			if (newState is MediaElementState.None && MediaElement.CurrentState is MediaElementState.Failed)
+			{
+				return;
+			}
 
 			if (IsNativeStateReported(newState))
 			{
@@ -1112,10 +1152,10 @@ partial class MediaManager : IDisposable
 	// Stop set Position themselves.
 	void OnPlaybackSessionPositionChanged(MediaPlaybackSession sender, object args) => Dispatcher.Dispatch(PlatformUpdatePosition);
 
-	void OnPlaybackSessionSeekCompleted(MediaPlaybackSession sender, object args) => UpdateMediaElement(() =>
+	void OnPlaybackSessionSeekCompleted(MediaPlaybackSession sender, object args) => RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref playerMediaVersion), () =>
 	{
-		// SeekTo wrote the position it asked for, and the player can settle elsewhere
-		PlatformUpdatePosition();
+		// SeekTo wrote the position it asked for, and the player can settle elsewhere. Not PlatformUpdatePosition, which does nothing while it buffers.
+		UpdatePositionFromPlayer();
 		MediaElement.SeekCompleted();
 	});
 }

@@ -68,7 +68,7 @@ partial class MediaManager
 	// The token alone is not enough: a subclass can run PlatformUpdateSource itself, which replaces the media without cancelling the update
 	bool IsCurrentMetadataUpdate(int version, CancellationToken token) => IsCurrentSourceUpdate(version) && !token.IsCancellationRequested;
 
-	// Runs inside the async void MediaOpened handler, where an exception would end the app: every failure is logged and means "no artwork".
+	// An exception would end the update, and a change of the artwork would leave the previous one in place: every failure is logged and means "no artwork".
 	async Task<MetadataArtwork?> LoadMetadataArtwork(MediaSource artworkSource, CancellationToken token)
 	{
 		try
@@ -167,8 +167,7 @@ partial class MediaManager
 
 			// The artwork that replaced the shown one cannot be decoded: the previous artwork must not stay as if it were this one, as a missing
 			// replacement file leaves an empty poster too
-			// Without a dispatcher queue WinUI has shut down, and a second failure here would end the app
-			if (IsCurrentMetadataUpdate(version, token) && Player?.DispatcherQueue is not null)
+			if (IsCurrentMetadataUpdate(version, token) && Player is not null)
 			{
 				Player.PosterSource = new BitmapImage();
 			}
