@@ -126,8 +126,9 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 
 	static bool IsWhollyVisible(AndroidView view)
 	{
-		using var visibleArea = new AndroidRect();
-		return view.GetLocalVisibleRect(visibleArea) && visibleArea.Height() >= view.Height - roundingTolerance;
+		// Not GetLocalVisibleRect: with Material 3, a TextInputEditText answers it for the taller TextInputLayout around it
+		using var visibleArea = new AndroidRect(0, 0, view.Width, view.Height);
+		return view.Parent?.GetChildVisibleRect(view, visibleArea, null) is true && visibleArea.Height() >= view.Height - roundingTolerance;
 	}
 
 	int GetBottomInPopup(AndroidView field) => GetTopInWindow(field) - GetTopInWindow(popupView) + field.Height;
