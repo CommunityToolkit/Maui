@@ -10,7 +10,7 @@ public partial class Popup
 {
 	readonly List<(AndroidWindow Window, SoftInput PreviousSoftInputMode)> windowsWithChangedSoftInputMode = [];
 
-	Action? stopWatchingFocusedField;
+	Action? stopWatchingDialogWindow;
 
 	partial void OnPlatformPopupOpened()
 	{
@@ -41,17 +41,17 @@ public partial class Popup
 
 		ChangeAdjustMode(dialogWindow, SoftInput.AdjustResize);
 
-		var focusedFieldListener = new PopupFocusedFieldListener(dialogWindow.DecorView, popupPageLayoutView, popupView, () => PanInsteadOfResizing(dialogWindow, popupPageLayout));
+		var focusedFieldListener = new PopupFocusedFieldListener(dialogWindow.DecorView, popupPageLayoutView, popupView, () => PanInsteadOfResizing(dialogWindow, popupPageLayout, popupPageLayoutView));
 		focusedFieldListener.StartListening();
-		stopWatchingFocusedField = focusedFieldListener.StopListening;
+		stopWatchingDialogWindow = focusedFieldListener.StopListening;
 	}
 
 	partial void OnPlatformPopupClosed()
 	{
 		Loaded -= OnLoaded;
 
-		stopWatchingFocusedField?.Invoke();
-		stopWatchingFocusedField = null;
+		stopWatchingDialogWindow?.Invoke();
+		stopWatchingDialogWindow = null;
 
 		foreach (var (window, previousSoftInputMode) in windowsWithChangedSoftInputMode)
 		{
@@ -76,13 +76,17 @@ public partial class Popup
 		OnPlatformPopupOpened();
 	}
 
-	void PanInsteadOfResizing(AndroidWindow dialogWindow, PopupPage.PopupPageLayout popupPageLayout)
+	void PanInsteadOfResizing(AndroidWindow dialogWindow, PopupPage.PopupPageLayout popupPageLayout, AndroidView popupPageLayoutView)
 	{
 		// Together, because a popup that is padded for the keyboard while its window pans cuts the field off
 		ChangeAdjustMode(dialogWindow, SoftInput.AdjustPan);
 		popupPageLayout.IgnoreKeyboard();
 
-		stopWatchingFocusedField?.Invoke();
+		stopWatchingDialogWindow?.Invoke();
+
+		var panEndListener = new PopupPanEndListener(dialogWindow.DecorView, popupPageLayoutView);
+		panEndListener.StartListening();
+		stopWatchingDialogWindow = panEndListener.StopListening;
 	}
 
 	void ChangeAdjustMode(AndroidWindow window, SoftInput adjustMode)
