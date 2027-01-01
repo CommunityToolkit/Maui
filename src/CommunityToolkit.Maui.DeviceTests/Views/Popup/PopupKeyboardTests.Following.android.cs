@@ -15,6 +15,9 @@ public partial class PopupKeyboardTests
 	// For the popup's own 250 ms animations, so that a slow frame cannot take it all the way down before the test reports the keyboard again
 	const float popupAnimationSlowDown = 10;
 
+	// Well within the popup's wait for a keyboard that is gone, which is 150 ms
+	const int withinThePopupsWaitMilliseconds = 75;
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -45,7 +48,9 @@ public partial class PopupKeyboardTests
 			{
 				follower.StartListening();
 				var keyboard = new KeyboardHeightListener(follower);
-				ViewCompat.SetWindowInsetsAnimationCallback(GetDialogWindow(activity, popupView).DecorView, keyboard);
+				var decorView = GetDialogWindow(activity, popupView).DecorView;
+				ViewCompat.SetOnApplyWindowInsetsListener(decorView, keyboard);
+				ViewCompat.SetWindowInsetsAnimationCallback(decorView, keyboard);
 				await WaitForFramesAsync(popupView, 2);
 				using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
 				using var keyboardTops = new DrawnFrameRecorder(popupView, () => windowBottom - keyboard.KeyboardHeight);
@@ -325,6 +330,125 @@ public partial class PopupKeyboardTests
 		});
 	}
 
+	[Fact]
+	public async Task PopupFollowsAShorterKeyboardWithoutAnAnimationInOneStep()
+	{
+		// Arrange
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), builtInsetsNeedAndroid11);
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var popup = CreatePopupWithScrollableEntries(out _, out _);
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async activity =>
+		{
+			await ShowPopupAsync(page, popup);
+			var popupView = GetPlatformView(popup);
+			var popupBottom = new ShrinkingPopupBottom(popup);
+			var openKeyboardHeight = GetDialogWindow(activity, popupView).DecorView.Height * 4 / 10;
+			var shorterKeyboardHeight = openKeyboardHeight * 7 / 10;
+			var follower = CreateKeyboardFollower(activity, popup);
+			try
+			{
+				using var insetsReceiver = new AView(popupView.Context);
+				var keyboard = new SimulatedKeyboard(follower, insetsReceiver);
+				using var slowedAnimations = new SlowedAnimations(popupAnimationSlowDown);
+				keyboard.ReportHeight(openKeyboardHeight);
+				await popupBottom.AssertIsAboveAsync(openKeyboardHeight);
+				var openPosition = popupBottom.CurrentPosition;
+				using var recorder = new DrawnFrameRecorder(popupView, () => popupBottom.CurrentPosition);
+				recorder.StartRecording();
+
+				try
+				{
+					// Act
+					keyboard.ReportHeight(shorterKeyboardHeight);
+
+					// Assert
+					await popupBottom.AssertIsAboveAsync(shorterKeyboardHeight);
+				}
+				finally
+				{
+					recorder.StopRecording();
+				}
+
+				var shorterPosition = popupBottom.CurrentPosition;
+				Assert.True(shorterPosition - openPosition > 2 * positionTolerance && popupBottom.RestingPosition - shorterPosition > 2 * positionTolerance, $"The shorter keyboard does not move the popup between {openPosition} px and {popupBottom.RestingPosition} px, it is at {shorterPosition} px, so the test cannot fail.");
+				Assert.True(
+					recorder.Frames.All(frame => Math.Abs(frame.Position - openPosition) <= positionTolerance || Math.Abs(frame.Position - shorterPosition) <= positionTolerance),
+					$"The popup did not go from {openPosition} px to {shorterPosition} px in one step, the drawn positions were {Describe(recorder.Frames)}.");
+			}
+			finally
+			{
+				follower.StopListening();
+			}
+		});
+	}
+
+	// The test's posted message and the popup's wait are handled in the order in which they are due, however slow the device is
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PopupWaitsBeforeItGoesDownForAKeyboardThatIsGoneRightAfterItOpened(bool doesTheKeyboardComeBack)
+	{
+		// Arrange
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), builtInsetsNeedAndroid11);
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var popup = CreatePopupWithScrollableEntries(out _, out _);
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async activity =>
+		{
+			await ShowPopupAsync(page, popup);
+			var popupView = GetPlatformView(popup);
+			var popupPageLayout = GetPopupPageLayout(popup);
+			var popupBottom = new ShrinkingPopupBottom(popup);
+			var decorView = GetDialogWindow(activity, popupView).DecorView;
+			var openKeyboardHeight = decorView.Height * 4 / 10;
+			var follower = CreateKeyboardFollower(activity, popup);
+			try
+			{
+				using var insetsReceiver = new AView(popupView.Context);
+				var keyboard = new SimulatedKeyboard(follower, insetsReceiver);
+				using var slowedAnimations = new SlowedAnimations(popupAnimationSlowDown);
+				var animation = keyboard.Prepare(openKeyboardHeight);
+				await WaitForFramesAsync(popupView, 2);
+				keyboard.Start(animation);
+				keyboard.MoveTo(animation, openKeyboardHeight);
+				keyboard.End(animation);
+				await popupBottom.AssertIsAboveAsync(openKeyboardHeight);
+				var openPosition = popupBottom.CurrentPosition;
+				var openPaddingBottom = popupPageLayout.Padding.Bottom;
+				Assert.True(popupBottom.RestingPosition - openPosition > 2 * positionTolerance, "The keyboard does not move the popup, so the test cannot fail.");
+				var paddingBottomWithinTheWaitSource = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+				// Act
+				keyboard.ReportHeight(0);
+				decorView.PostDelayed(() =>
+				{
+					// Read before the keyboard is back, because that would undo a popup that had started to go down
+					var paddingBottomWithinTheWait = popupPageLayout.Padding.Bottom;
+					if (doesTheKeyboardComeBack)
+					{
+						keyboard.ReportHeight(openKeyboardHeight);
+					}
+
+					paddingBottomWithinTheWaitSource.TrySetResult(paddingBottomWithinTheWait);
+				}, withinThePopupsWaitMilliseconds);
+
+				// Assert
+				AotSafeAssert.Equal(openPaddingBottom, await paddingBottomWithinTheWaitSource.Task.WaitAsync(activityTimeout));
+				var expectedPosition = doesTheKeyboardComeBack ? openPosition : popupBottom.RestingPosition;
+				await AssertComesToRestAtAsync(() => popupBottom.CurrentPosition, expectedPosition, "After the wait the popup's bottom");
+			}
+			finally
+			{
+				follower.StopListening();
+			}
+		});
+	}
+
 	static Popup CreatePopupWithEntryBelowAContainerOfFixedHeight(double pageHeight, bool isContainerAList, out Entry entry)
 	{
 		var items = Enumerable.Range(1, 50).Select(static number => $"Item {number}").ToArray();
@@ -358,11 +482,30 @@ public partial class PopupKeyboardTests
 	}
 
 	// Hands everything on to the follower and notes the height that it reports
-	sealed class KeyboardHeightListener(PopupKeyboardFollower follower) : WindowInsetsAnimationCompat.Callback(DispatchModeStop)
+	sealed class KeyboardHeightListener(PopupKeyboardFollower follower) : WindowInsetsAnimationCompat.Callback(DispatchModeStop), IOnApplyWindowInsetsListener
 	{
+		bool isKeyboardAnimating;
+
 		public int KeyboardHeight { get; private set; }
 
-		public override void OnPrepare(WindowInsetsAnimationCompat? animation) => follower.OnPrepare(animation);
+		// A keyboard can also change its height without an animation. During one the insets hold the height that it is on its way to,
+		// and a keyboard that is gone for a moment is not where the popup has to follow it
+		public WindowInsetsCompat? OnApplyWindowInsets(AView? view, WindowInsetsCompat? insets)
+		{
+			var reportedHeight = insets?.GetInsets(WindowInsetsCompat.Type.Ime())?.Bottom ?? 0;
+			if (!isKeyboardAnimating && reportedHeight > 0)
+			{
+				KeyboardHeight = reportedHeight;
+			}
+
+			return follower.OnApplyWindowInsets(view, insets);
+		}
+
+		public override void OnPrepare(WindowInsetsAnimationCompat? animation)
+		{
+			isKeyboardAnimating |= IsKeyboardAnimation(animation);
+			follower.OnPrepare(animation);
+		}
 
 		public override WindowInsetsAnimationCompat.BoundsCompat? OnStart(WindowInsetsAnimationCompat? animation, WindowInsetsAnimationCompat.BoundsCompat? bounds) => follower.OnStart(animation, bounds);
 
@@ -372,7 +515,13 @@ public partial class PopupKeyboardTests
 			return follower.OnProgress(insets, runningAnimations);
 		}
 
-		public override void OnEnd(WindowInsetsAnimationCompat? animation) => follower.OnEnd(animation);
+		public override void OnEnd(WindowInsetsAnimationCompat? animation)
+		{
+			isKeyboardAnimating &= !IsKeyboardAnimation(animation);
+			follower.OnEnd(animation);
+		}
+
+		static bool IsKeyboardAnimation(WindowInsetsAnimationCompat? animation) => animation is not null && (animation.TypeMask & WindowInsetsCompat.Type.Ime()) is not 0;
 	}
 
 	// The insets and callbacks that Android sends, built by the test, for what a real keyboard does not do on demand
