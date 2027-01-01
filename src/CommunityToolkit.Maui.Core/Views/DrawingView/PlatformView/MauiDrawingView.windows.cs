@@ -52,6 +52,32 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 		Lines.CollectionChanged += OnLinesCollectionChanged;
 	}
 
+	/// <summary>
+	/// Requests a redraw of the view, for example after a value that <see cref="DrawAction"/> reads has changed.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// Call this method on the main thread, and not from <see cref="DrawAction"/>. The view is drawn soon after this method returns. Setting
+	/// <see cref="DrawAction"/> or <see cref="Paint"/>, or changing <see cref="Lines"/>, already redraws the view.
+	/// </para>
+	/// <para>
+	/// Call it on a <see cref="MauiDrawingView"/>. On a variable of the base type <see cref="PlatformTouchGraphicsView"/>, the method of .NET MAUI runs
+	/// instead. That method does nothing while the view is higher or wider than the largest bitmap of the graphics device (16,384 pixels at most).
+	/// </para>
+	/// </remarks>
+	public new void Invalidate()
+	{
+		// The method of .NET MAUI isn't virtual and redraws only its own control, which isn't shown while the view is larger than a bitmap
+		if (virtualGraphicsView is not null)
+		{
+			virtualGraphicsView.Invalidate();
+		}
+		else
+		{
+			base.Invalidate();
+		}
+	}
+
 	/// <inheritdoc />
 	public void Dispose()
 	{
@@ -244,13 +270,6 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 
 	void Redraw()
 	{
-		if (virtualGraphicsView is not null)
-		{
-			virtualGraphicsView.Invalidate();
-		}
-		else
-		{
-			Invalidate();
-		}
+		Invalidate();
 	}
 }

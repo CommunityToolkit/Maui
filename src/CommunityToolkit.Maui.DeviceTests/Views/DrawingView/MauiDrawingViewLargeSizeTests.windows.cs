@@ -142,6 +142,41 @@ public partial class MauiDrawingViewTests
 		}, view => view.DrawAction = (_, _) => drawCount++, height: LargestBitmapSize + 1000);
 	});
 
+	[Fact]
+	public Task InvalidateRedrawsTheViewBeforeWhileAndAfterItIsLargerThanABitmap() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
+	{
+		// Arrange
+		const int smallHeight = 100;
+		var drawCount = 0;
+		var drawnHeight = 0f;
+
+		return WithViewAsync(async view =>
+		{
+			await AssertInvalidateRedrawsTheViewAsync(view, smallHeight, isLargerThanABitmap: false);
+			await AssertInvalidateRedrawsTheViewAsync(view, LargestBitmapSize + 1000, isLargerThanABitmap: true);
+			await AssertInvalidateRedrawsTheViewAsync(view, smallHeight, isLargerThanABitmap: false);
+		}, view => view.DrawAction = (_, rect) =>
+		{
+			drawCount++;
+			drawnHeight = rect.Height;
+		}, height: smallHeight);
+
+		async Task AssertInvalidateRedrawsTheViewAsync(MauiDrawingView view, int height, bool isLargerThanABitmap)
+		{
+			// Arrange
+			view.Height = height;
+			await AssertionExtensions.AssertEventually(() => drawnHeight == height, timeout: 5000, message: $"The view was not drawn with a height of {height}.");
+			var drawCountBeforeInvalidate = await DrawingViewTestPlatform.WaitForDrawsToSettleAsync(() => drawCount);
+			AotSafeAssert.Equal(isLargerThanABitmap, GetCanvasControl(view) is CanvasVirtualControl);
+
+			// Act
+			view.Invalidate();
+
+			// Assert
+			await AssertionExtensions.AssertEventually(() => drawCount > drawCountBeforeInvalidate, timeout: 5000, message: $"Invalidate did not redraw the view with a height of {height}.");
+		}
+	});
+
 	// A higher display scale makes the shown CanvasControl too large at once, and Win2D renders it in the next frame. A test can't change the display
 	// scale, so it raises the scale of the control. It checks the size in pixels, because Win2D doesn't throw for that size in software.
 	[Fact]
