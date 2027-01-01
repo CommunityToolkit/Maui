@@ -540,8 +540,9 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	}
 
 	[SupportedOSPlatform("android26.0")]
-	sealed class AudioFocusHolder : Java.Lang.Object, AudioManager.IOnAudioFocusChangeListener
+	sealed class AudioFocusHolder : IDisposable
 	{
+		readonly AudioFocusListener listener = new();
 		readonly AudioManager audioManager;
 		readonly AudioFocusRequestClass request;
 
@@ -549,25 +550,23 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		{
 			audioManager = (AudioManager)Android.App.Application.Context.GetSystemService(Context.AudioService)!;
 			var attributes = new AudioAttributes.Builder().SetUsage(AudioUsageKind.Media)!.SetContentType(AudioContentType.Music)!.Build()!;
-			request = new AudioFocusRequestClass.Builder(focusGain).SetAudioAttributes(attributes)!.SetOnAudioFocusChangeListener(this)!.Build()!;
+			request = new AudioFocusRequestClass.Builder(focusGain).SetAudioAttributes(attributes)!.SetOnAudioFocusChangeListener(listener)!.Build()!;
 
 			Assert.Equal(AudioFocusRequest.Granted, audioManager.RequestAudioFocus(request));
 		}
 
-		public ConcurrentQueue<AudioFocus> Changes { get; } = new();
-
-		public void OnAudioFocusChange(AudioFocus focusChange) => Changes.Enqueue(focusChange);
+		public ConcurrentQueue<AudioFocus> Changes => listener.Changes;
 
 		public string Describe() => Changes.IsEmpty ? "no focus change" : string.Join(", ", Changes);
 
-		protected override void Dispose(bool disposing)
-		{
-			if (disposing)
-			{
-				audioManager.AbandonAudioFocusRequest(request);
-			}
+		// The listener is never disposed: Android can still deliver a change on the main thread after the request is abandoned
+		public void Dispose() => audioManager.AbandonAudioFocusRequest(request);
 
-			base.Dispose(disposing);
+		sealed class AudioFocusListener : Java.Lang.Object, AudioManager.IOnAudioFocusChangeListener
+		{
+			public ConcurrentQueue<AudioFocus> Changes { get; } = new();
+
+			public void OnAudioFocusChange(AudioFocus focusChange) => Changes.Enqueue(focusChange);
 		}
 	}
 }
