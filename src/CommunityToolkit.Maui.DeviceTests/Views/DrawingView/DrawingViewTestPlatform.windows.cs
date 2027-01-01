@@ -16,7 +16,7 @@ static partial class DrawingViewTestPlatform
 	internal static Task<T> HostAsync<T>(MauiDrawingView view, IMauiContext mauiContext, Func<Task<T>> body) =>
 		TestDispatcher.Current.DispatchAsync(async () => await view.AttachAndRun(async _ => await body(), mauiContext));
 
-	internal static IDrawable? GetDrawable(MauiDrawingView view) => ((W2DGraphicsView)view.Content).Drawable;
+	internal static IDrawable? GetDrawable(MauiDrawingView view) => view.Content is VirtualGraphicsView virtualGraphicsView ? virtualGraphicsView.Drawable : ((W2DGraphicsView)view.Content).Drawable;
 
 	// WinUI reports the parent only while the view is in a window (the live tree): out of it, Parent is null although a panel still holds the view
 	internal static object? GetParent(MauiDrawingView view) => view.Parent;
@@ -84,6 +84,30 @@ static partial class DrawingViewTestPlatform
 		var randomAccessStream = png.AsRandomAccessStream();
 		var bitmap = await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(), randomAccessStream);
 		return ToPixelImage(bitmap, 1);
+	}
+
+	// Win2D throws while WinUI renders the frame, so the exception reaches no caller and would end the test app
+	internal static async Task RunAndAssertNoUnhandledExceptionsAsync(Func<Task> runTest)
+	{
+		var exceptions = new List<Exception>();
+		Microsoft.UI.Xaml.Application.Current.UnhandledException += OnUnhandledException;
+		try
+		{
+			await runTest();
+		}
+		finally
+		{
+			Microsoft.UI.Xaml.Application.Current.UnhandledException -= OnUnhandledException;
+
+			// In the finally block, because this exception is the cause when the test fails too
+			Assert.Empty(exceptions);
+		}
+
+		void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+		{
+			exceptions.Add(e.Exception);
+			e.Handled = true;
+		}
 	}
 
 	internal static DrawingPixelImage ToPixelImage(CanvasBitmap bitmap, double scale)

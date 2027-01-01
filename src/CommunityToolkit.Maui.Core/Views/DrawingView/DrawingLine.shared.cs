@@ -43,6 +43,7 @@ public class DrawingLine : IDrawingLine
 	/// <param name="token"><see cref="CancellationToken"/> </param>
 	/// <returns><see cref="ValueTask{Stream}"/> containing the data of the requested image with data that's provided through the <paramref name="options"/> parameter.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	public static ValueTask<Stream> GetImageStream(
 		ImagePointOptions options,
 		CancellationToken token = default)
