@@ -235,6 +235,7 @@ The libraries target one .NET version. We don't guarantee backwards compatibilit
 * Code, tests, docs and release notes cover the targeted .NET version and the C# version that ships with it. They don't cover an older .NET version or an older `LangVersion` setting.
 * When a change needs a newer C# feature, it isn't a breaking change for that reason, and it needs no note for older language versions.
 * When you review a PR, don't ask for support, tests or notes for older versions.
+* A .NET MAUI bug that is fixed only in the next .NET major version gets a repair here only when a maintainer approves it. The repair then goes inside `#if NET<current>_0` (today `#if NET11_0`), together with its tests, so that the next .NET major upgrade leaves it out by itself. A bug that .NET MAUI fixes in a release that ships soon gets no repair: the dependency is updated instead.
 
 ### Mark OS-version limits with [SupportedOSPlatform]
 
