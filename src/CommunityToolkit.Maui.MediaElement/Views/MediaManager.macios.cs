@@ -34,7 +34,7 @@ public partial class MediaManager : IDisposable
 	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
 	bool showsArtworkPoster;
 
-	// Null without a player: Dispose only releases the session then, so nothing may be applied before or after
+	// Null without a player: Dispose releases the session only when there is a player, so one taken without a player would be held for good
 	AudioSessionParticipant? audioSessionParticipant;
 
 	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
