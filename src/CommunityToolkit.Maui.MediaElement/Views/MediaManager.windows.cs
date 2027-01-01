@@ -304,24 +304,11 @@ partial class MediaManager : IDisposable
 			MediaElement.ShouldShowPlaybackControls;
 	}
 
-	// UI thread only. PositionChanged keeps firing for media that plays on while the app closes its window (#2067).
 	protected virtual partial void PlatformUpdatePosition()
 	{
-		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
+		if (allowUpdatePositionStates.Contains(MediaElement.CurrentState))
 		{
-			return;
-		}
-
-		if (!ParentWindow.Exists)
-		{
-			return;
-		}
-
-		if (Player is not null
-			&& mediaPlayer is WindowsMediaElement player
-			&& allowUpdatePositionStates.Contains(MediaElement.CurrentState))
-		{
-			MediaElement.Position = player.Position;
+			ReportPlayerPosition();
 		}
 	}
 
@@ -902,6 +889,25 @@ partial class MediaManager : IDisposable
 		return true;
 	}
 
+	// UI thread only. The player's events keep arriving for media that plays on while the app closes its window (#2067).
+	void ReportPlayerPosition()
+	{
+		if (Application.Current?.Windows is null || Application.Current.Windows.Count == 0)
+		{
+			return;
+		}
+
+		if (!ParentWindow.Exists)
+		{
+			return;
+		}
+
+		if (Player is not null && mediaPlayer is WindowsMediaElement player)
+		{
+			MediaElement.Position = player.Position;
+		}
+	}
+
 	void RunOnUiThread(Action updateOnUiThread)
 	{
 		if (Dispatcher.IsDispatchRequired)
@@ -1126,8 +1132,9 @@ partial class MediaManager : IDisposable
 
 	void OnPlaybackSessionSeekCompleted(MediaPlaybackSession sender, object args) => UpdateMediaElement(() =>
 	{
-		// SeekTo wrote the position it asked for, and the player can settle elsewhere.
-		PlatformUpdatePosition();
+		// SeekTo wrote the position it asked for, and the player can settle elsewhere. Not through PlatformUpdatePosition, which skips a stream that
+		// still buffers.
+		ReportPlayerPosition();
 		MediaElement.SeekCompleted();
 	});
 }

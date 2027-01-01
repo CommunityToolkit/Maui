@@ -1093,9 +1093,11 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	}
 
 	// SeekTo reports the position it asked for, and the player can settle elsewhere. An app that shows Position when the seek has completed must get
-	// the player's.
-	[Fact]
-	public async Task PositionIsThatOfThePlayerWhenSeekCompletedIsRaised()
+	// the player's. A network stream often still buffers then.
+	[Theory]
+	[InlineData(MediaElementState.Paused)]
+	[InlineData(MediaElementState.Buffering)]
+	public async Task PositionIsThatOfThePlayerWhenSeekCompletedIsRaised(MediaElementState state)
 	{
 		// Arrange
 		SetupWindowsBuilder();
@@ -1106,7 +1108,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		{
 			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
 			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
-			((IMediaElement)view).CurrentStateChanged(MediaElementState.Paused);
+			((IMediaElement)view).CurrentStateChanged(state);
 			((IMediaElement)view).Position = TimeSpan.FromSeconds(5);
 			var reportedPositions = new List<TimeSpan>();
 			view.SeekCompleted += (_, _) => reportedPositions.Add(view.Position);
