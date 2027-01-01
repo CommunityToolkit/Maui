@@ -49,7 +49,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync(view => view.AudioInterruptionMode = mode);
 
 		// Act
@@ -64,7 +63,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync();
 
 		// Act
@@ -93,7 +91,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync();
 		await ChangeDefaultDeviceAsync(fixture, speakers, ListDevices(speakers, headphones));
 
@@ -111,7 +108,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync(view =>
 		{
 			if (isMuted)
@@ -157,7 +153,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync();
 		var listCount = 0;
 		var listBothDevices = ListDevices(speakers, headphones);
@@ -176,7 +171,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync();
 		var listSpeakers = ListDevices(speakers);
 
@@ -196,7 +190,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync();
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Pause());
 		await WaitUntilPausedAsync(fixture);
@@ -221,7 +214,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 		// Arrange
 		var loggerFactory = new WinMediaLoggerFactory();
 		SetupWindowsBuilder(loggerFactory);
-		await RequireVideoRenderingAsync();
 		var fixture = await PlayThroughHeadphonesAsync();
 		var failure = new InvalidOperationException("No devices");
 
@@ -240,10 +232,10 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
-		var fixture = await CreateManagerAsync(view => view.Volume = 0.02);
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync(view => view.Volume = 0.02);
 		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateVolume());
-		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
 		Assert.Null(await InvokeOnMainThreadAsync(() => GetDeviceChangedHandler(fixture)));
 
 		// Act
@@ -305,23 +297,22 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	static object? GetDeviceChangedHandler(WinMediaManagerFixture fixture) =>
 		WinMediaReflection.GetField<object?>(fixture.Manager, "defaultAudioDeviceChangedHandler");
 
-	// Plays the looping video quietly, with headphones as the default device whatever devices the machine has
+	// Plays a looping clip quietly, with headphones as the default device whatever devices the machine has
 	async Task<WinMediaManagerFixture> PlayThroughHeadphonesAsync(Action<MediaElement>? configure = null)
 	{
-		var fixture = await CreateManagerAsync(view =>
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync(view =>
 		{
-			view.ShouldLoopPlayback = true;
 			view.ShouldKeepScreenOn = true;
 			view.Volume = 0.02;
 			configure?.Invoke(view);
 		});
 		await InvokeOnMainThreadAsync(() =>
 		{
-			fixture.Manager.UpdateShouldLoopPlayback();
 			fixture.Manager.UpdateVolume();
 			fixture.Manager.UpdateShouldMute();
 		});
-		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, () => $"MediaElement.CurrentState is {fixture.View.CurrentState}, not Playing.");
 
