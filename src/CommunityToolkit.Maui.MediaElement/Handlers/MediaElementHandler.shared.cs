@@ -89,8 +89,11 @@ public partial class MediaElementHandler
 	/// </summary>
 	/// <param name="handler">The associated handler.</param>
 	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
 	public static void MapAudioInterruptionMode(MediaElementHandler handler, MediaElement mediaElement)
 	{
+		ArgumentNullException.ThrowIfNull(handler);
+
 		handler.MediaManager?.UpdateAudioInterruptionMode();
 	}
 

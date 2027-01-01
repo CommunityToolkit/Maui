@@ -525,6 +525,7 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 
 	[Theory]
 	[InlineData(nameof(MediaElementHandler.MapAspect))]
+	[InlineData(nameof(MediaElementHandler.MapAudioInterruptionMode))]
 	[InlineData(nameof(MediaElementHandler.MapShouldShowPlaybackControls))]
 	[InlineData(nameof(MediaElementHandler.MapSource))]
 	[InlineData(nameof(MediaElementHandler.MapSpeed))]
@@ -1192,6 +1193,9 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		{
 			case nameof(MediaElementHandler.MapAspect):
 				MediaElementHandler.MapAspect(handler, view);
+				break;
+			case nameof(MediaElementHandler.MapAudioInterruptionMode):
+				MediaElementHandler.MapAudioInterruptionMode(handler, view);
 				break;
 			case nameof(MediaElementHandler.MapShouldShowPlaybackControls):
 				MediaElementHandler.MapShouldShowPlaybackControls(handler, view);

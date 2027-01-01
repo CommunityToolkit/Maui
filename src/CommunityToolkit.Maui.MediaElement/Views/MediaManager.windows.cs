@@ -510,11 +510,6 @@ partial class MediaManager : IDisposable
 		Player.MediaPlayer.IsLoopingEnabled = MediaElement.ShouldLoopPlayback;
 	}
 
-	protected virtual partial void PlatformUpdateAudioInterruptionMode()
-	{
-		// Windows plays every app's audio together (MediaPlayer.AudioCategory only sets a priority between categories), so every mode mixes
-	}
-
 	/// <summary>
 	/// Releases the unmanaged resources used by the <see cref="MediaManager"/> and optionally releases the managed resources.
 	/// </summary>
@@ -544,6 +539,7 @@ partial class MediaManager : IDisposable
 			}
 
 			mediaPlayer = null;
+			UpdateOtherAppsAudio();
 
 			if (Player?.MediaPlayer is not null)
 			{
@@ -1074,6 +1070,8 @@ partial class MediaManager : IDisposable
 
 	void OnPlaybackSessionPlaybackStateChanged(MediaPlaybackSession sender, object args)
 	{
+		Dispatcher.Dispatch(UpdateOtherAppsAudio);
+
 		if (keepReportingFailed)
 		{
 			return;

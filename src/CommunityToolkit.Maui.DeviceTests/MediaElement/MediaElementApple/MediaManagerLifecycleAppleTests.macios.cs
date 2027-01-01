@@ -380,6 +380,71 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// A NonInterrupting MediaElement never activates the session, but it plays through it: disposing the MediaElement that did activate the
+	// session mustn't stop it
+	[Fact]
+	public async Task DisposingTheManagerThatActivatedTheAudioSessionKeepsItActiveForANonInterruptingOne()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			AssertNoManagerHoldsTheAudioSession();
+			using var session = AppleAudioSessionRecorder.Install();
+			var activating = CreateManager(CreateMediaElement());
+			var nonInterruptingElement = CreateMediaElement();
+			nonInterruptingElement.AudioInterruptionMode = AudioInterruptionMode.NonInterrupting;
+			var nonInterrupting = CreateManager(nonInterruptingElement);
+			try
+			{
+				nonInterrupting.CreatePlatformView();
+				activating.CreatePlatformView();
+
+				// Act
+				activating.Dispose();
+
+				// Assert
+				AotSafeAssert.SequenceEqual([activation], session.Calls);
+
+				// Act
+				nonInterrupting.Dispose();
+
+				// Assert
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+			}
+			finally
+			{
+				activating.Dispose();
+				nonInterrupting.Dispose();
+			}
+		});
+	}
+
+	// The app may have activated the session itself, for a player of its own
+	[Fact]
+	public async Task NonInterruptingManagersNeitherActivateNorDeactivateTheAudioSession()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			AssertNoManagerHoldsTheAudioSession();
+			using var session = AppleAudioSessionRecorder.Install();
+			var mediaElement = CreateMediaElement();
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.NonInterrupting;
+			using var manager = CreateManager(mediaElement);
+
+			// Act
+			manager.CreatePlatformView();
+			manager.Dispose();
+
+			// Assert
+			AotSafeAssert.Empty(session.Calls);
+		});
+	}
+
 	// A manager whose activation failed interrupted no app, so it doesn't hold the session: the manager that did activate it deactivates it when
 	// it's disposed, and disposing the other one afterwards doesn't deactivate it again. The failure is logged.
 	[Fact]
