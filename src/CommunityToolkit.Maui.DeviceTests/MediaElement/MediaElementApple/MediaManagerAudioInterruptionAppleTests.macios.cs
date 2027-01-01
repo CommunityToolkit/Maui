@@ -926,6 +926,73 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// The user can start the waiting media with the player's own Play button, which can activate the session before MediaElement hears of it
+	[Theory]
+	[InlineData(AudioInterruptionMode.MixWithOthers, false, false)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, false, true)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, true, false)]
+	public async Task ClosingExclusiveMediaGivesTheAudioSessionToTheMediaElementThatWaits(AudioInterruptionMode waitingMode, bool isWaitingMuted, bool hasPlayed)
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var waiting = CreateManager(CreateMediaElement(waitingMode, isWaitingMuted));
+			waiting.CreatePlatformView();
+			if (hasPlayed)
+			{
+				ReportTimeControlStatus(waiting, AVPlayerTimeControlStatus.Playing);
+				ReportTimeControlStatus(waiting, AVPlayerTimeControlStatus.Paused);
+			}
+
+			using var exclusive = CreateManager(CreateMediaElement(AudioInterruptionMode.DoNotMix));
+			exclusive.CreatePlatformView();
+			ReportTimeControlStatus(exclusive, AVPlayerTimeControlStatus.Playing);
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+			using var recorder = AppleAudioSessionRecorder.Install();
+
+			// Act
+			exclusive.Dispose();
+
+			// Assert
+			Assert.Equal(isWaitingMuted ? ambient : playback, session.Category.ToString());
+
+			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set
+			var comparedOptions = isWaitingMuted ? AVAudioSessionCategoryOptions.DuckOthers : mixingOptions;
+			Assert.Equal(isWaitingMuted ? 0 : AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & comparedOptions);
+			(bool, AVAudioSessionSetActiveOptions)[] expectedCalls = hasPlayed ? [] : [deactivationNotifyingOthers];
+			AotSafeAssert.SequenceEqual(expectedCalls, recorder.Calls);
+		});
+	}
+
+	[Fact]
+	public async Task CategoryThatSomethingElseSetSurvivesClosingExclusiveMedia()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var waiting = CreateManager(CreateMediaElement(AudioInterruptionMode.MixWithOthers));
+			waiting.CreatePlatformView();
+			using var exclusive = CreateManager(CreateMediaElement(AudioInterruptionMode.DoNotMix));
+			exclusive.CreatePlatformView();
+			ReportTimeControlStatus(exclusive, AVPlayerTimeControlStatus.Playing);
+			session.SetCategory(AVAudioSessionCategory.PlayAndRecord, 0);
+
+			// Act
+			exclusive.Dispose();
+
+			// Assert
+			Assert.Equal(playAndRecord, session.Category.ToString());
+		});
+	}
+
 	[Fact]
 	public async Task PausedExclusiveMediaElementDoesNotDecideForAMutedOneThatStartsPlaying()
 	{

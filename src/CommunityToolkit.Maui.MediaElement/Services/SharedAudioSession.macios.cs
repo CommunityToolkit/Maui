@@ -119,22 +119,20 @@ static class SharedAudioSession
 			if (HolderCount > 0)
 			{
 				ApplyStrongestPlayingNeed(logger);
-				return;
 			}
-
-			if (!hasActivatedTheSession)
+			else if (hasActivatedTheSession)
 			{
-				return;
+				hasActivatedTheSession = false;
+
+				// Activating the session interrupted other apps' audio: NotifyOthersOnDeactivation lets an app that paused for it, such as a music app, resume
+				var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
+				if (deactivationError is not null)
+				{
+					logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
+				}
 			}
 
-			hasActivatedTheSession = false;
-
-			// Activating the session interrupted other apps' audio: NotifyOthersOnDeactivation lets an app that paused for it, such as a music app, resume
-			var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
-			if (deactivationError is not null)
-			{
-				logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
-			}
+			ReplaceTheExclusiveCategoryOfClosedMedia(logger);
 		}
 	}
 
@@ -169,6 +167,19 @@ static class SharedAudioSession
 			&& IsSessionUnchanged())
 		{
 			WriteNeed(playing, logger, isGivingBack: true);
+		}
+	}
+
+	// The player's own Play button can activate the session before its observer reports the start: the exclusive category that closed media left would
+	// then stop the user's music for media that lets it play
+	static void ReplaceTheExclusiveCategoryOfClosedMedia(ILogger logger)
+	{
+		if (lastWrittenNeed == AudioSessionNeed.ExclusivePlayback
+			&& participants.MaxBy(static participant => participant.Need.Strength) is AudioSessionParticipant strongest
+			&& strongest.Need.IsWrittenBeforePlayback
+			&& IsSessionUnchanged())
+		{
+			WriteNeed(strongest, logger);
 		}
 	}
 
