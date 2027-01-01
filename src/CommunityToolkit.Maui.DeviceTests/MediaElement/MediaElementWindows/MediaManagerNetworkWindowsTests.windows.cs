@@ -1069,14 +1069,7 @@ public class MediaManagerNetworkWindowsTests : WinMediaTestBase
 	// the native player (neither references the manager) are released by a cleanup of their own.
 	async Task<(WinMediaManager Manager, MediaElement View)> CreateManagerThatOnlyTheCallerReferencesAsync(MediaSource? source)
 	{
-		var view = await InvokeOnMainThreadAsync(() =>
-		{
-			var created = new MediaElement { Source = source };
-
-			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
-			_ = created.Dispatcher;
-			return created;
-		});
+		var view = await InvokeOnMainThreadAsync(() => new MediaElement { Source = source });
 		var (manager, player) = await InvokeOnMainThreadAsync(() => CreateManagerOnTheUiThread(view));
 		RegisterViewAndPlayerCleanup(view, player);
 		return (manager, view);

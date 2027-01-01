@@ -465,6 +465,44 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 1.5) <= 0.35, "SeekTo(1.5 s) from a pool thread did not move the native position.");
 	}
 
+	// A player app resumes a video where the user left it, at the user's speed, as soon as the media has opened
+	[Fact]
+	public async Task SeekToAndSpeedInAMediaOpenedHandlerReachThePlayer()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var view = NewMediaElement();
+		var handler = await ConnectAsync(view);
+		var session = (await GetPlayerAsync(handler)).PlaybackSession;
+		var resumedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		view.MediaOpened += OnMediaOpened;
+
+		// Act
+		await OpenAsync(view, VideoSource);
+		await resumedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		// Assert
+		await WaitUntilAsync(() => Math.Abs(session.Position.TotalSeconds - 1) <= 0.35, "SeekTo(1 s) in the MediaOpened handler did not move the native position.");
+		await WaitUntilOnUiAsync(() => Math.Abs(view.Position.TotalSeconds - 1) <= 0.35, "SeekTo(1 s) in the MediaOpened handler did not move Position.");
+		Assert.Equal(1.5, session.PlaybackRate);
+
+		async void OnMediaOpened(object? sender, EventArgs e)
+		{
+			// An exception must fail this test, not end the test app
+			try
+			{
+				view.Speed = 1.5;
+				await view.SeekTo(TimeSpan.FromSeconds(1));
+				resumedSource.TrySetResult();
+			}
+			catch (Exception exception)
+			{
+				resumedSource.TrySetException(exception);
+			}
+		}
+	}
+
 	// The clip does not loop and stays paused, and SeekTo(1 s) moves the player away from both ends first, so that every seek moves it.
 	[Theory]
 	[InlineData(WinMediaSeekOutsideTheMedia.BeforeTheStart)]
@@ -1126,42 +1164,43 @@ public class MediaElementHandlerWindowsTests : WinMediaTestBase
 		}
 	}
 
-	// The player raises MediaOpened on its own worker thread, so an open that was already running when a page disconnected the handler reaches the
-	// MediaElement after the disconnect. A real open cannot be held at that point, so this raises the same call on a worker thread: it must not
-	// leave anything behind that keeps the MediaElement, which nothing disposes, alive.
+	// The player raises MediaOpened on a worker thread, so the update that it queues can run after a page has disconnected the handler. It must not
+	// leave anything behind that keeps the MediaElement, which nothing disposes, alive. The UI thread spins until the update is queued, because a
+	// blocking wait there can run queued work, and the update must not run before the disconnect.
 	[Fact]
-	public async Task MediaElementThatOpensMediaAfterItsHandlerDisconnectedIsCollected()
+	public async Task MediaElementWhoseHandlerDisconnectsWhileMediaOpenedIsQueuedIsCollected()
 	{
 		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 
 		// Act
-		var viewReference = await ConnectDisconnectAndOpenAsync();
+		var viewReference = await ConnectOpenAndDisconnectAsync();
 
 		// Assert
 		await AssertionExtensions.WaitForGC(viewReference);
 
-		async Task<WeakReference> ConnectDisconnectAndOpenAsync()
+		async Task<WeakReference> ConnectOpenAndDisconnectAsync()
 		{
 			var view = NewMediaElement();
-			var opened = 0;
-			view.MediaOpened += (_, _) => Interlocked.Increment(ref opened);
+			var openedCount = 0;
+			view.MediaOpened += (_, _) => openedCount++;
 
-			await InvokeOnMainThreadAsync(() =>
+			await InvokeOnMainThreadAsync(async () =>
 			{
 				var handler = CreateHandler<WinMediaHandler>(view);
-
-				// Resolved on the UI thread because the worker thread below has no dispatcher of its own to find it with.
-				_ = view.Dispatcher;
+				var manager = handler.Manager ?? throw new InvalidOperationException("The handler created no manager.");
+				var player = handler.Player;
+				var mediaOpenedTask = Task.Run(() => WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null));
+				Assert.True(SpinWait.SpinUntil(() => mediaOpenedTask.IsCompleted, decodeTimeoutMilliseconds), "MediaOpened was not handled on the worker thread.");
 
 				((IElementHandler)handler).DisconnectHandler();
 				Assert.Null(view.Handler);
+				await mediaOpenedTask;
 			});
 
-			await Task.Run(() => ((IMediaElement)view).MediaOpened());
 			await FlushDispatcherAsync();
-			Assert.Equal(1, Volatile.Read(ref opened));
+			Assert.Equal(0, openedCount);
 
 			return new WeakReference(view);
 		}

@@ -317,6 +317,7 @@ public class MediaManagerPropertyWindowsTests : WinMediaTestBase
 	[Theory]
 	[InlineData("OnPlaybackSessionPlaybackRateChanged", 1)]
 	[InlineData("OnNaturalVideoSizeChanged", 1)]
+	[InlineData("OnPlaybackSessionSeekCompleted", 1)]
 	[InlineData("OnPlaybackSessionPlaybackStateChanged", 2)]
 	public async Task SessionEventsAreCountedApart(string handlerName, int expectedUpdates)
 	{
