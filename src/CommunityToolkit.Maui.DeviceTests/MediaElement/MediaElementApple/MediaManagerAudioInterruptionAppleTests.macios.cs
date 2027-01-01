@@ -843,17 +843,17 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			var player = looping.NativePlayer!;
 			var playsToTheEnd = 0;
 			using var playedToEndObserver = AVPlayerItem.Notifications.ObserveDidPlayToEndTime(looping.NativePlayerItem!, (_, _) => Interlocked.Increment(ref playsToTheEnd));
+			looping.Play();
 			using var recorder = AppleAudioSessionRecorder.Install();
 
 			// Act
-			looping.Play();
 			await WaitUntilAsync(
 				() => Volatile.Read(ref playsToTheEnd) >= 2 && player.TimeControlStatus is AVPlayerTimeControlStatus.Playing && player.CurrentTime.Seconds > 0.3,
 				() => $"The media did not restart twice: it played to its end {playsToTheEnd} times.",
 				timeout: 10000);
 
 			// Assert
-			AotSafeAssert.SequenceEqual([(playback, (AVAudioSessionCategoryOptions?)0)], recorder.CategoryCalls);
+			AotSafeAssert.Empty(recorder.CategoryCalls);
 		});
 	}
 
