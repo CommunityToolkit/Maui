@@ -14,16 +14,17 @@ public partial class Popup
 
 	partial void OnPlatformPopupOpened()
 	{
+		// A destroyed activity does not close its popups, so the same Popup can be shown again while it still watches that activity
+		OnPlatformPopupClosed();
+
 		if (Handler?.PlatformView is not AndroidView popupView)
 		{
 			// .NET MAUI raises NavigatedTo before it creates the native views when the popup is shown early, for example in OnAppearing of the first page
-			Loaded -= OnLoaded;
 			Loaded += OnLoaded;
 			return;
 		}
 
-		if (stopWatchingFocusedField is not null
-			|| popupView.Context?.GetActivity() is not Activity activity
+		if (popupView.Context?.GetActivity() is not Activity activity
 			|| GetDialogWindow(activity, popupView) is not AndroidWindow dialogWindow
 			|| Parent?.Parent is not PopupPage.PopupPageLayout popupPageLayout
 			|| popupPageLayout.Handler?.PlatformView is not AndroidView popupPageLayoutView)
@@ -97,8 +98,5 @@ public partial class Popup
 		}
 
 		window.SetSoftInputMode((attributes.SoftInputMode & ~SoftInput.MaskAdjust) | adjustMode);
-
-		// While the keyboard is open, Android 11 keeps the insets of the previous mode until they are requested
-		window.DecorView.RequestApplyInsets();
 	}
 }

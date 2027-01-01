@@ -7,18 +7,30 @@ namespace CommunityToolkit.Maui.Views;
 
 // PreDraw comes after the layout pass and before the drawing, so the frame that would show a cut-off field can be skipped.
 // Android raises it for every frame, so it must stay cheap
-sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupPageLayoutView, AndroidView popupView, Action panToFocusedField) : Java.Lang.Object, ViewTreeObserver.IOnPreDrawListener
+sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupPageLayoutView, AndroidView popupView, Action panToFocusedField) : Java.Lang.Object, ViewTreeObserver.IOnGlobalLayoutListener, ViewTreeObserver.IOnPreDrawListener
 {
 	// Android rounds the position and the size of each view to whole pixels, so a parent can end one pixel before its content
 	const int roundingTolerance = 1;
 
 	AndroidView? lastFocusedView;
 	int lastAvailableHeight = int.MaxValue;
+	bool wasLaidOutSinceLastCheck;
 
 	// Android replaces the ViewTreeObserver when it attaches the window, so it is never stored
-	public void StartListening() => decorView.ViewTreeObserver?.AddOnPreDrawListener(this);
+	public void StartListening()
+	{
+		decorView.ViewTreeObserver?.AddOnGlobalLayoutListener(this);
+		decorView.ViewTreeObserver?.AddOnPreDrawListener(this);
+	}
 
-	public void StopListening() => decorView.ViewTreeObserver?.RemoveOnPreDrawListener(this);
+	public void StopListening()
+	{
+		decorView.ViewTreeObserver?.RemoveOnGlobalLayoutListener(this);
+		decorView.ViewTreeObserver?.RemoveOnPreDrawListener(this);
+	}
+
+	// Content that grows can cut the field off while neither the height of the popup nor the focus changes
+	public void OnGlobalLayout() => wasLaidOutSinceLastCheck = true;
 
 	public bool OnPreDraw()
 	{
@@ -31,18 +43,29 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 		var availableHeight = popupPageLayoutView.Height - popupPageLayoutView.PaddingTop - popupPageLayoutView.PaddingBottom;
 		var focusedView = popupView.FindFocus();
 
-		// Scrolling to the field after every layout pass would undo the scrolling of the user
-		var mustFieldBeChecked = availableHeight < lastAvailableHeight || focusedView != lastFocusedView;
+		var didPopupShrinkOrFocusMove = availableHeight < lastAvailableHeight || focusedView != lastFocusedView;
+		var mustFieldBeChecked = didPopupShrinkOrFocusMove || wasLaidOutSinceLastCheck;
 		lastAvailableHeight = availableHeight;
 		lastFocusedView = focusedView;
+		wasLaidOutSinceLastCheck = false;
 
 		if (!mustFieldBeChecked
 			|| focusedView is null
 			|| !focusedView.OnCheckIsTextEditor()
 			|| !IsKeyboardVisible()
-			|| IsWhollyVisible(focusedView)
-			|| TryScrollToField(focusedView))
+			|| IsWhollyVisible(focusedView))
 		{
+			return true;
+		}
+
+		if (FindScrollContainerForCursor(focusedView) is AndroidView scrollContainer)
+		{
+			// Scrolling to the field after every layout pass would undo the scrolling of the user
+			if (didPopupShrinkOrFocusMove)
+			{
+				ScrollToField(focusedView, scrollContainer);
+			}
+
 			return true;
 		}
 
@@ -50,7 +73,7 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 		return false;
 	}
 
-	static bool TryScrollToField(AndroidView field)
+	static AndroidView? FindScrollContainerForCursor(AndroidView field)
 	{
 		using var lineOfCursor = new AndroidRect();
 		field.GetFocusedRect(lineOfCursor);
@@ -59,19 +82,27 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 		{
 			if (CanScrollVertically(parentView) && parentView.Height >= lineOfCursor.Height() && IsWhollyVisible(parentView))
 			{
-				using var areaToShow = new AndroidRect(lineOfCursor);
-				if (field.Height <= parentView.Height)
-				{
-					field.GetDrawingRect(areaToShow);
-				}
-
-				// Not immediate: NestedScrollView already scrolls to the field after it gets smaller, and would add the rest of that scroll to an immediate one
-				field.RequestRectangleOnScreen(areaToShow, false);
-				return true;
+				return parentView;
 			}
 		}
 
-		return false;
+		return null;
+	}
+
+	static void ScrollToField(AndroidView field, AndroidView scrollContainer)
+	{
+		using var areaToShow = new AndroidRect();
+		if (field.Height <= scrollContainer.Height)
+		{
+			field.GetDrawingRect(areaToShow);
+		}
+		else
+		{
+			field.GetFocusedRect(areaToShow);
+		}
+
+		// Not immediate: NestedScrollView already scrolls to the field after it gets smaller, and would add the rest of that scroll to an immediate one
+		field.RequestRectangleOnScreen(areaToShow, false);
 	}
 
 	static bool CanScrollVertically(AndroidView view) => view.CanScrollVertically(1) || view.CanScrollVertically(-1);
