@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.DeviceTests.Runners;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Windows.Media.Playback;
@@ -74,6 +75,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
 		await PlayAsync(fixture);
+		// The manager reads the state when the UI thread handles the event, so a pause that follows at once can hide Playing
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, "CurrentState never became Playing.");
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Pause());
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused && states.Count(state => state is MediaElementState.Paused) >= 2, "Paused was not reported after pausing.");
 
@@ -110,6 +113,37 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// The player closes media that failed to open. An app that shows an error while CurrentState is Failed must keep showing it.
+	[Fact]
+	public async Task NoneThatThePlayerReportsAfterAFailureDoesNotOverwriteFailed()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateManagerAsync();
+		var session = fixture.Player?.PlaybackSession ?? throw new InvalidOperationException("The manager created no player.");
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			((IMediaElement)fixture.View).MediaFailed(new MediaFailedEventArgs("The media could not be opened."));
+
+			// Act
+			WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+			// Assert
+			Assert.Equal(MediaElementState.Failed, fixture.View.CurrentState);
+
+			// Arrange
+			((IMediaElement)fixture.View).CurrentStateChanged(MediaElementState.Opening);
+
+			// Act
+			WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+			// Assert
+			Assert.Equal(MediaElementState.None, fixture.View.CurrentState);
+		});
+	}
+
 	[Fact]
 	public async Task StopRewindsAndPausesPlayingMediaAndReportsStopped()
 	{
@@ -136,14 +170,14 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	{
 		SetupWindowsBuilder();
 
-		var fixture = await OpenVideoAsync();
+		var fixture = await OpenVideoAsync(isVideoFrameServerEnabled: true);
 		await PlayAsync(fixture);
 
 		// The manager reported the native Playing state, so its handler for that state change cannot run after Stop() any more. A Stop() that
 		// comes before that handler ran is covered by StopRightAfterPlayKeepsReportingStoppedOnceTheNativePlayerSettles.
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, "CurrentState never became Playing.");
 
-		// Subscribed after the manager's own handler: when this runs, the manager has already handled the same native event.
+		// Subscribed after the manager's own handler: when this runs, the manager has already queued its update for the same native event.
 		var nativePaused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		fixture.Player!.PlaybackSession.PlaybackStateChanged += (session, _) =>
 		{
@@ -155,6 +189,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Stop());
 		await nativePaused.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await FlushDispatcherAsync();
 
 		Assert.Equal(MediaElementState.Stopped, fixture.View.CurrentState);
 	}
@@ -173,7 +208,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
 		var session = fixture.Player!.PlaybackSession;
 
-		// Registered after the manager's handler: once it ran for an event, the manager's handler already ran for the same event.
+		// Registered after the manager's handler: once it ran for an event, the manager has already queued its update for the same event.
 		var pausedEventsHandled = 0;
 		session.PlaybackStateChanged += (sender, _) =>
 		{
@@ -199,18 +234,19 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 	// The second case of the test above, every time: Stop() of a player that plays, before the manager handled the native states that follow. The
 	// manager's handler gets them within the UI-thread turn of Stop(), as the sessions of two plain players (one playing, one paused). Its own player
-	// plays the clip and pauses for real on Stop(), and its state changes arrive on other threads, possibly within that turn, so the handler is
-	// detached from it first.
+	// plays the clip and pauses for real on Stop(), and its state changes would queue updates between those of this test, so the handler is detached
+	// from it first.
 	[Fact]
 	public async Task PlayingReadAfterTheStopOfAPlayingPlayerIsStaleUntilThePlayerReportsThePause()
 	{
 		SetupWindowsBuilder();
-		var fixture = await OpenVideoAsync();
+		var fixture = await OpenVideoAsync(isVideoFrameServerEnabled: true);
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
 		DetachNativeStateHandler(fixture);
 		await PlayAsync(fixture);
 		var timeout = TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds);
-		var (playing, playingFailure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, timeout);
+		var clip = new Uri(await FindClipThatPlaysAsync());
+		var (playing, playingFailure) = await WinMediaPlainPlayer.OpenAsync(clip, timeout, static player => player.IsVideoFrameServerEnabled = true);
 		await using (playing)
 		{
 			var (paused, pausedFailure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, timeout);
@@ -311,12 +347,12 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	{
 		SetupWindowsBuilder();
 
-		var fixture = await OpenVideoAsync();
+		var fixture = await OpenVideoAsync(isVideoFrameServerEnabled: true);
 		await PlayAsync(fixture);
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, "CurrentState never became Playing.");
 		var session = fixture.Player!.PlaybackSession;
 
-		// Registered after the manager's handler: once it ran for an event, the manager's handler already ran for the same event.
+		// Registered after the manager's handler: once it ran for an event, the manager has already queued its update for the same event.
 		var pausedEventsHandled = 0;
 		session.PlaybackStateChanged += (sender, _) =>
 		{
@@ -328,6 +364,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Stop());
 		await WaitUntilAsync(() => Volatile.Read(ref pausedEventsHandled) > 0, "The native player never reported the pause of Stop().");
+		await FlushDispatcherAsync();
 		Assert.Equal(MediaElementState.Stopped, fixture.View.CurrentState);
 		fixture.Player.Play();
 
@@ -378,11 +415,11 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	{
 		SetupWindowsBuilder();
 
-		var fixture = await OpenVideoAsync(loop: false);
+		var fixture = await OpenVideoAsync(loop: false, isVideoFrameServerEnabled: true);
 		var session = fixture.Player!.PlaybackSession;
 		var pausedEventsHandled = 0;
 
-		// Registered after the manager's handler: once it ran for an event, the manager's handler already ran for the same event.
+		// Registered after the manager's handler: once it ran for an event, the manager has already queued its update for the same event.
 		session.PlaybackStateChanged += (sender, _) =>
 		{
 			if (sender.PlaybackState is MediaPlaybackState.Paused)
@@ -403,6 +440,42 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await FlushDispatcherAsync();
 
 		Assert.Equal(MediaElementState.Stopped, fixture.View.CurrentState);
+	}
+
+	// A player that reaches the end without looping settles in Paused. Windows chooses whether that comes before or after MediaEnded, so this test
+	// sets the order that the test above cannot force.
+	[Fact]
+	public async Task PausedThatThePlayerReportsAfterTheEndOfTheMediaDoesNotOverwriteStopped()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var (paused, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await using var pausedPlayer = paused;
+		Assert.True(failure is null, $"A plain MediaPlayer did not open the clip: {failure}");
+		var pausedSession = pausedPlayer.Player.PlaybackSession;
+		await WaitUntilAsync(() => pausedSession.PlaybackState is MediaPlaybackState.Paused, "The plain player did not come to rest in Paused.");
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaEnded", player, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", pausedSession, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+		});
 	}
 
 	[Fact]
@@ -565,17 +638,22 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task SeekRaisesSeekCompleted()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		// A machine that renders no video raises no native SeekCompleted either (a Windows 11 26200 ARM64 VM: none within 20 s).
 		await RequireVideoRenderingAsync();
 
 		var fixture = await OpenVideoAsync();
-		var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		fixture.View.SeekCompleted += (_, _) => completed.TrySetResult();
+		var completedSource = new TaskCompletionSource<(bool IsOnTheUiThread, TimeSpan Position)>(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.SeekCompleted += (_, _) => completedSource.TrySetResult((!TestDispatcher.Current.IsDispatchRequired, fixture.View.Position));
 
+		// Act
 		await InvokeOnMainThreadAsync(async () => await fixture.Manager.Seek(TimeSpan.FromSeconds(1)));
+		var (isOnTheUiThread, position) = await completedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 
-		await completed.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		// Assert
+		Assert.True(isOnTheUiThread, "SeekCompleted was raised on a worker thread.");
+		Assert.True(IsNear(position, 1), $"Position was {position} when SeekCompleted was raised.");
 	}
 
 	// The clip does not loop and stays paused, and the player is moved away from both ends first, so that every seek moves it.
@@ -785,6 +863,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task MediaOpenedHandledOnTheUiThreadSetsTheDurationInline()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 
 		var fixture = await OpenVideoAsync();
@@ -793,27 +872,125 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() =>
 		{
 			((IMediaElement)fixture.View).Duration = TimeSpan.Zero;
-			using var capture = new WinMediaAsyncVoidCapture();
 
-			// SetDuration runs before the first await of the async void handler, so Duration is already set when the call returns.
+			// Act
 			WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null);
 
+			// Assert
 			Assert.Equal(fixture.Player!.PlaybackSession.NaturalDuration, fixture.View.Duration);
-			Assert.Empty(capture.Exceptions);
 		});
 	}
 
-	// The native MediaOpened arrives on a worker thread, so the handler queues what it applies to the opened media: the duration, and a Play() that
-	// came while the source was loading. If the MediaElement's handler is disconnected before the queue runs (the user leaves the page while the
-	// media is opening; an unloaded MauiMediaElement is disposed at once: MediaPlayer.Dispose, SetMediaPlayer(null)), the queued update finds no
-	// player. The manager and the platform view are built as MediaElementHandler builds them,
+	// A seek slider takes its maximum from Duration in a MediaOpened handler, and Position can still be that of the media that was replaced
+	[Fact]
+	public async Task DurationAndPositionAreThoseOfTheMediaWhenMediaOpenedIsRaised()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+		var clip = WinMediaAssets.NewPlaybackItem(WinMediaAssets.VideoUri);
+
+		// Registered before the manager's cleanup, so it runs after the player was disposed
+		RegisterCleanup(clip.Source.Dispose);
+		var nativeOpenedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var (view, manager, player) = await InvokeOnMainThreadAsync(() =>
+		{
+			var (createdView, createdManager, _) = CreateManagerWithDispatcher(dispatcher);
+			var createdPlayer = createdManager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+
+			// Subscribed after the manager: once one of these ran, the manager has queued its update of the same event
+			createdPlayer.MediaOpened += (_, _) => nativeOpenedSource.TrySetResult();
+			createdPlayer.MediaFailed += (_, args) => nativeOpenedSource.TrySetException(new InvalidOperationException($"The clip did not open: {args.Error}."));
+			createdPlayer.Source = clip;
+			return (createdView, createdManager, createdPlayer);
+		});
+		await nativeOpenedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// The updates that the open queued could set both values before the update under test does
+			_ = dispatcher.TakeQueued();
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Opening);
+			((IMediaElement)view).Position = TimeSpan.FromSeconds(5);
+			TimeSpan? reportedDuration = null;
+			TimeSpan? reportedPosition = null;
+			view.MediaOpened += (_, _) => (reportedDuration, reportedPosition) = (view.Duration, view.Position);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.True(player.PlaybackSession.NaturalDuration > TimeSpan.Zero, "Precondition: the clip has a duration.");
+			AotSafeAssert.Equal<TimeSpan?>(player.PlaybackSession.NaturalDuration, reportedDuration);
+			AotSafeAssert.Equal<TimeSpan?>(player.PlaybackSession.Position, reportedPosition);
+		});
+	}
+
+	// An app computes the aspect ratio of the video in its MediaOpened handler
+	[Fact]
+	public async Task MediaOpenedIsRaisedAfterTheVideoSizeThatWasReportedBeforeIt()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			((IMediaElement)view).MediaWidth = 1;
+			var widthsWhenOpened = new List<int>();
+			view.MediaOpened += (_, _) => widthsWhenOpened.Add(view.MediaWidth);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnNaturalVideoSizeChanged", player.PlaybackSession, null);
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+
+			// Assert
+			AotSafeAssert.Empty(widthsWhenOpened);
+
+			// Act
+			RunQueued(dispatcher);
+
+			// Assert
+			// A player without media answers with the width 0
+			AotSafeAssert.SequenceEqual([0], widthsWhenOpened);
+		});
+	}
+
+	[Fact]
+	public async Task MediaOpenedHandlerReadsTheSizeOfTheOpenedVideo()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		// A machine that renders no video raises no NaturalVideoSizeChanged when the media opens
+		await RequireVideoRenderingAsync();
+		var fixture = await CreateManagerAsync();
+		(int Width, int Height)? sizeWhenOpened = null;
+		fixture.View.MediaOpened += (_, _) => sizeWhenOpened = (fixture.View.MediaWidth, fixture.View.MediaHeight);
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+
+		// Assert
+		AotSafeAssert.Equal<(int, int)?>((WinMediaAssets.VideoWidth, WinMediaAssets.VideoHeight), sizeWhenOpened);
+	}
+
+	// The native MediaOpened arrives on a worker thread, so the handler queues all it does for the opened media: the duration, a Play() that came
+	// while the source was loading, the MediaOpened of the view and the metadata. If the MediaElement's handler is disconnected before the queue
+	// runs (the user leaves the page while the media is opening; an unloaded MauiMediaElement is disposed at once: MediaPlayer.Dispose,
+	// SetMediaPlayer(null)), the queued update finds no player. The manager and the platform view are built as MediaElementHandler builds them,
 	// around a dispatcher that reports a worker thread and hands the queued update to the test, which runs it inside Record.Exception: on the
 	// real dispatcher queue an exception ends the app (microsoft-ui-xaml#8940). No media is decoded: the handler is called as the event would.
 	[Fact]
 	public async Task QueuedUpdateOfOpenedMediaThatRunsAfterThePlatformViewWasDisposedDoesNothing()
 	{
 		// Arrange
-		SetupWindowsBuilder();
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
 		await RequireMediaPlayerAsync();
 		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
 
@@ -829,26 +1006,27 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				view.Dispose();
 			});
 
+			var openedCount = 0;
+			view.MediaOpened += (_, _) => openedCount++;
 			manager.Play();
 
-			// The rest of the handler (MediaOpened on the view, the metadata) runs to its end right here; only the update of the opened media is queued.
-			using (var capture = new WinMediaAsyncVoidCapture())
-			{
-				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
-				Assert.Empty(capture.Exceptions);
-			}
-
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+			var queuedUpdates = dispatcher.TakeQueued();
+			Assert.NotEmpty(queuedUpdates);
 
 			manager.Dispose();
 			platformView.Dispose();
 
 			// Act
-			var exception = Record.Exception(queuedUpdate);
+			var exceptions = queuedUpdates.Select(static runQueuedUpdate => Record.Exception(runQueuedUpdate)).ToArray();
 
 			// Assert
-			Assert.Null(exception);
+			Assert.All(exceptions, Assert.Null);
+			Assert.DoesNotContain(loggerFactory.Entries, static entry => entry.Level >= LogLevel.Warning);
+			Assert.Equal(0, openedCount);
 			Assert.Equal(TimeSpan.Zero, view.Duration);
+			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
 		});
 	}
 
@@ -867,9 +1045,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		var (manager, platformView) = await InvokeOnMainThreadAsync(() =>
 		{
 			var view = new MediaElement();
-
-			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
-			_ = view.Dispatcher;
 			var createdManager = new WinMediaManager(MauiContext, view, dispatcher);
 			var createdPlatformView = new WinMediaView(createdManager.CreatePlatformView());
 			var clip = WinMediaAssets.NewPlaybackItem(WinMediaAssets.VideoUri);
@@ -893,19 +1068,19 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(async () =>
 		{
-			// What the open queued (SetDuration) is not part of this test.
+			// What the open queued (the duration, the metadata, the state and the video size) is not part of this test.
 			_ = dispatcher.TakeQueued();
 
 			// Act
 			var seek = manager.Seek(TimeSpan.FromSeconds(1));
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+			var runQueuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPlayerEventUpdate);
 
 			// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 			manager.Dispose();
 			platformView.Dispose();
 
 			// Assert
-			Assert.Null(Record.Exception(queuedUpdate));
+			Assert.Null(Record.Exception(runQueuedUpdate));
 			await seek.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
 		});
 	}
@@ -944,7 +1119,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 				// Act
 				WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
-				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotPlayerEventUpdate);
 
 				// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 				manager.Dispose();
@@ -993,9 +1168,655 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// The state is read when the update runs, so what the app did while it waited in the queue is not overwritten with an older state
+	[Fact]
+	public async Task QueuedStateUpdateReportsTheStateThatThePlayerHasWhenItRuns()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(clip), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
+		await using (plain)
+		{
+			Assert.True(failure is null, $"A plain MediaPlayer did not open the clip: {failure}");
+			var session = plain.Player.PlaybackSession;
+			plain.Player.IsLoopingEnabled = true;
+			plain.Player.Play();
+			await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Playing, "The plain player did not start playing.");
+			var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+			var (view, manager, _) = await InvokeOnMainThreadAsync(() => CreateManagerWithDispatcher(dispatcher));
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+			// Act
+			plain.Player.Pause();
+			await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Paused, "The plain player did not pause.");
+			await InvokeOnMainThreadAsync(() => RunQueued(dispatcher));
+
+			// Assert
+			Assert.Equal(MediaElementState.Paused, view.CurrentState);
+		}
+	}
+
+	// The event of a Playing that still waits for the UI thread when Stop() is called must not overwrite Stopped
+	[Fact]
+	public async Task QueuedStateUpdateDoesNotOverwriteTheStateOfAStop()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(clip), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
+		await using (plain)
+		{
+			Assert.True(failure is null, $"A plain MediaPlayer did not open the clip: {failure}");
+			var session = plain.Player.PlaybackSession;
+			plain.Player.IsLoopingEnabled = true;
+			plain.Player.Play();
+			await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Playing, "The plain player did not start playing.");
+			var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+			var (view, manager, _) = await InvokeOnMainThreadAsync(() => CreateManagerWithDispatcher(dispatcher));
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+			var queuedUpdates = dispatcher.TakeQueued();
+			plain.Player.Pause();
+			await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Paused, "The plain player did not pause.");
+
+			// Act
+			await InvokeOnMainThreadAsync(() =>
+			{
+				manager.Stop();
+				foreach (var runQueuedUpdate in queuedUpdates)
+				{
+					runQueuedUpdate();
+				}
+			});
+
+			// Assert
+			Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+		}
+	}
+
+	// The user can play again with the transport controls before a busy UI thread has handled the pause of Stop(). The native player is played
+	// directly, as those controls do.
+	[Fact]
+	public async Task NativePlayBeforeTheQueuedPauseOfAStopIsHandledIsReported()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = WinMediaAssets.NewPlaybackItem(new Uri(await FindClipThatPlaysAsync()));
+
+		// Registered before the manager's cleanup, so it runs after the player was disposed
+		RegisterCleanup(clip.Source.Dispose);
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+		var (view, manager, player) = await InvokeOnMainThreadAsync(() =>
+		{
+			var (createdView, createdManager, _) = CreateManagerWithDispatcher(dispatcher);
+			var createdPlayer = createdManager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			createdPlayer.IsVideoFrameServerEnabled = true;
+			createdPlayer.IsLoopingEnabled = true;
+			createdPlayer.AutoPlay = true;
+
+			// Given to the player directly: a source update of the manager would wait for the updates that the dispatcher holds back
+			createdPlayer.Source = clip;
+			return (createdView, createdManager, createdPlayer);
+		});
+		var session = player.PlaybackSession;
+		await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Playing, "The native player did not start playing.");
+
+		// Act
+		await InvokeOnMainThreadAsync(() => manager.Stop());
+		await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Paused, "The native player did not pause on Stop().");
+
+		// The player's own event of the pause can still be on its way, and would then arrive after the play below
+		WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+		// Assert
+		Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+
+		// Act
+		player.Play();
+		await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Playing, "The native player did not play again after Stop().");
+		await InvokeOnMainThreadAsync(() => RunQueued(dispatcher));
+
+		// Assert
+		Assert.Equal(MediaElementState.Playing, view.CurrentState);
+	}
+
+	// A playlist app that already started its next media must not get the events of the previous one. The update is run once before that, to show
+	// that it raises the event.
+	[Theory]
+	[InlineData("OnMediaElementMediaOpened")]
+	[InlineData("OnMediaElementMediaEnded")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	public async Task QueuedEventThatRunsAfterANewerSourceStartedIsNotRaised(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			object sender = IsPlayerHandler(handlerName) ? player : player.PlaybackSession;
+			var raisedCount = 0;
+			view.MediaOpened += (_, _) => raisedCount++;
+			view.MediaEnded += (_, _) => raisedCount++;
+			view.SeekCompleted += (_, _) => raisedCount++;
+
+			// Act
+			WinMediaReflection.Invoke(manager, handlerName, sender, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(1, raisedCount);
+
+			// Arrange
+			((IMediaElement)view).Duration = TimeSpan.FromSeconds(1);
+			WinMediaReflection.Invoke(manager, handlerName, sender, null);
+			var runQueuedUpdate = Assert.Single(dispatcher.TakeQueued());
+
+			// Act
+			var newerSourceUpdateTask = manager.UpdateSource();
+			runQueuedUpdate();
+
+			// Assert
+			Assert.Equal(1, raisedCount);
+			Assert.Equal(TimeSpan.FromSeconds(1), view.Duration);
+
+			RunQueued(dispatcher);
+			await newerSourceUpdateTask;
+		});
+	}
+
+	// An app that moves on to its next item in MediaEnded would skip the item that loads if the end of the previous media were reported meanwhile
+	[Theory]
+	[InlineData("OnMediaElementMediaOpened")]
+	[InlineData("OnMediaElementMediaEnded")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	public async Task EventOfThePreviousMediaWhileANewerSourceLoadsIsNotRaised(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			object sender = IsPlayerHandler(handlerName) ? player : player.PlaybackSession;
+			var raisedCount = 0;
+			view.MediaOpened += (_, _) => raisedCount++;
+			view.MediaEnded += (_, _) => raisedCount++;
+			view.SeekCompleted += (_, _) => raisedCount++;
+			((IMediaElement)view).Duration = TimeSpan.FromSeconds(1);
+
+			// Without it a new source pauses the previous media at once
+			view.ShouldAutoPlay = true;
+
+			// The update waits for its first step, which the test holds back: the player still has the previous media
+			var newerSourceUpdateTask = manager.UpdateSource().AsTask();
+			var queuedSourceUpdateSteps = dispatcher.TakeQueued();
+
+			// Act
+			WinMediaReflection.Invoke(manager, handlerName, sender, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(0, raisedCount);
+			Assert.Equal(TimeSpan.FromSeconds(1), view.Duration);
+
+			// Arrange
+			foreach (var runStep in queuedSourceUpdateSteps)
+			{
+				runStep();
+			}
+
+			RunQueued(dispatcher);
+			await newerSourceUpdateTask;
+
+			// Act
+			WinMediaReflection.Invoke(manager, handlerName, sender, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(1, raisedCount);
+		});
+	}
+
+	// The player can report new media on a worker thread before the call that gives it the media returns
+	[Fact]
+	public async Task EventThatArrivesWhileThePlayerIsGivenItsMediaIsRaised()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			var endedCount = 0;
+			view.MediaEnded += (_, _) => endedCount++;
+
+			// The update waits for its first step, which the test holds back: the player has no media of this update yet
+			var sourceUpdateTask = manager.UpdateSource().AsTask();
+			var queuedSourceUpdateSteps = dispatcher.TakeQueued();
+			var version = WinMediaReflection.GetField<int>(manager, "sourceUpdateVersion");
+			Action raiseEventOfTheNewMedia = () => WinMediaReflection.Invoke(manager, "OnMediaElementMediaEnded", player, null);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "GivePlayerMedia", version, raiseEventOfTheNewMedia);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(1, endedCount);
+
+			foreach (var runStep in queuedSourceUpdateSteps)
+			{
+				runStep();
+			}
+
+			RunQueued(dispatcher);
+			await sourceUpdateTask;
+		});
+	}
+
+	// The user can pause the previous media while the next source loads, and no later event would report that state
+	[Theory]
+	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
+	[InlineData("OnNaturalVideoSizeChanged")]
+	public async Task StateOrVideoSizeThatThePlayerReportsWhileANewerSourceLoadsIsApplied(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var session = manager.PlayerElement?.MediaPlayer.PlaybackSession ?? throw new InvalidOperationException("The manager created no player.");
+
+			// The session of a player without media answers with None and 0 x 0. Without ShouldAutoPlay the new source would pause the player.
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+			((IMediaElement)view).MediaWidth = 1;
+			view.ShouldAutoPlay = true;
+			var newerSourceUpdateTask = manager.UpdateSource().AsTask();
+			var queuedSourceUpdateSteps = dispatcher.TakeQueued();
+
+			// Act
+			WinMediaReflection.Invoke(manager, handlerName, session, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			var isApplied = handlerName is "OnNaturalVideoSizeChanged" ? view.MediaWidth is 0 : view.CurrentState is MediaElementState.None;
+			Assert.True(isApplied, $"CurrentState is {view.CurrentState} and MediaWidth is {view.MediaWidth}.");
+
+			foreach (var runStep in queuedSourceUpdateSteps)
+			{
+				runStep();
+			}
+
+			RunQueued(dispatcher);
+			await newerSourceUpdateTask;
+		});
+	}
+
+	// An app sets properties of the MediaElement in the handlers of its events, which only the UI thread may do
+	[Theory]
+	[InlineData("OnMediaElementMediaOpened")]
+	[InlineData("OnMediaElementMediaEnded")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	public async Task EventThatThePlayerRaisesOnAWorkerThreadIsRaisedOnTheUiThread(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateManagerAsync();
+		var player = fixture.Player ?? throw new InvalidOperationException("The manager created no player.");
+		var isRaisedOnTheUiThreadSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		void OnRaised(object? sender, EventArgs e) => isRaisedOnTheUiThreadSource.TrySetResult(!TestDispatcher.Current.IsDispatchRequired);
+		fixture.View.MediaOpened += OnRaised;
+		fixture.View.MediaEnded += OnRaised;
+		fixture.View.SeekCompleted += OnRaised;
+
+		// Act
+		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, handlerName, IsPlayerHandler(handlerName) ? player : player.PlaybackSession, null));
+
+		// Assert
+		Assert.True(await isRaisedOnTheUiThreadSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds)));
+	}
+
+	// SeekTo reports the position it asked for, and the player can settle elsewhere. An app that shows Position when the seek has completed must get
+	// the player's. A network stream often still buffers then.
+	[Theory]
+	[InlineData(MediaElementState.Paused)]
+	[InlineData(MediaElementState.Buffering)]
+	public async Task PositionIsThatOfThePlayerWhenSeekCompletedIsRaised(MediaElementState state)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			((IMediaElement)view).CurrentStateChanged(state);
+			((IMediaElement)view).Position = TimeSpan.FromSeconds(5);
+			var reportedPositions = new List<TimeSpan>();
+			view.SeekCompleted += (_, _) => reportedPositions.Add(view.Position);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionSeekCompleted", player.PlaybackSession, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			AotSafeAssert.SequenceEqual([TimeSpan.Zero], reportedPositions);
+		});
+	}
+
+	// Only MediaOpened and a source update catch what a handler throws. The remarks of Source tell apps to catch in the handlers of the other events.
+	[Theory]
+	[InlineData("OnMediaElementMediaEnded")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	public async Task ExceptionOfAMediaEndedOrSeekCompletedHandlerIsNotCaught(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			var handlerException = new InvalidOperationException("The handler failed.");
+			EventHandler throwHandlerException = (_, _) => throw handlerException;
+			view.MediaEnded += throwHandlerException;
+			view.SeekCompleted += throwHandlerException;
+			WinMediaReflection.Invoke(manager, handlerName, IsPlayerHandler(handlerName) ? player : player.PlaybackSession, null);
+			var runQueuedUpdate = Assert.Single(dispatcher.TakeQueued());
+
+			// Act
+			var exception = Record.Exception(runQueuedUpdate);
+
+			// Assert
+			// MAUI's WeakEventManager wraps it in a TargetInvocationException
+			Assert.Same(handlerException, exception?.GetBaseException());
+			GC.KeepAlive(throwHandlerException);
+		});
+	}
+
+	// A playlist app that already started its next media must not get the failure of the previous one. A first failure is run before that, to show
+	// that its update raises the event.
+	[Fact]
+	public async Task QueuedFailureThatRunsAfterANewerSourceStartedIsNotReported()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+		var firstItem = WinMediaAssets.NewPlaybackItem(WinMediaAssets.CorruptUri);
+		var secondItem = WinMediaAssets.NewPlaybackItem(WinMediaAssets.CorruptUri);
+
+		// Registered before the manager's cleanup, so it runs after the player was disposed
+		RegisterCleanup(() =>
+		{
+			firstItem.Source.Dispose();
+			secondItem.Source.Dispose();
+		});
+		var reportedFailureCount = 0;
+		EventHandler<MediaFailedEventArgs> countReportedFailure = (_, _) => reportedFailureCount++;
+		var nativeFailureCount = 0;
+		var (view, manager, player) = await InvokeOnMainThreadAsync(() =>
+		{
+			var (createdView, createdManager, _) = CreateManagerWithDispatcher(dispatcher);
+			var createdPlayer = createdManager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			createdView.MediaFailed += countReportedFailure;
+
+			// Subscribed after the manager: once this ran, the manager has queued its update of the same failure
+			createdPlayer.MediaFailed += (_, _) => Interlocked.Increment(ref nativeFailureCount);
+			createdPlayer.Source = firstItem;
+			return (createdView, createdManager, createdPlayer);
+		});
+		await WaitUntilAsync(() => Volatile.Read(ref nativeFailureCount) > 0, "The first corrupt clip raised no MediaFailed.");
+
+		// Act
+		await InvokeOnMainThreadAsync(() => RunQueued(dispatcher));
+
+		// Assert
+		Assert.Equal(1, reportedFailureCount);
+
+		// Arrange
+		await InvokeOnMainThreadAsync(() => player.Source = secondItem);
+		await WaitUntilAsync(() => Volatile.Read(ref nativeFailureCount) > 1, "The second corrupt clip raised no MediaFailed.");
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var queuedUpdates = dispatcher.TakeQueued();
+
+			// The first failure left Failed behind, so the check below starts from another state
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+
+			// Act
+			var newerSourceUpdateTask = manager.UpdateSource();
+			foreach (var runQueuedUpdate in queuedUpdates)
+			{
+				runQueuedUpdate();
+			}
+
+			// Assert
+			Assert.Equal(1, reportedFailureCount);
+			Assert.NotEqual(MediaElementState.Failed, view.CurrentState);
+
+			RunQueued(dispatcher);
+			await newerSourceUpdateTask;
+		});
+		GC.KeepAlive(countReportedFailure);
+	}
+
+	// The failure of the previous media must not mark the source that still loads as failed
+	[Fact]
+	public async Task FailureOfThePreviousMediaWhileANewerSourceLoadsIsNotReported()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+		var corruptItem = WinMediaAssets.NewPlaybackItem(WinMediaAssets.CorruptUri);
+
+		// Registered before the manager's cleanup, so it runs after the player was disposed
+		RegisterCleanup(corruptItem.Source.Dispose);
+		var reportedFailureCount = 0;
+		EventHandler<MediaFailedEventArgs> countReportedFailure = (_, _) => reportedFailureCount++;
+		var nativeFailureSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var (view, player, newerSourceUpdateTask, queuedSourceUpdateSteps) = await InvokeOnMainThreadAsync(() =>
+		{
+			var (createdView, createdManager, _) = CreateManagerWithDispatcher(dispatcher);
+			var createdPlayer = createdManager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			createdView.MediaFailed += countReportedFailure;
+
+			// Subscribed after the manager: once this ran, the manager has queued its update of the same failure
+			createdPlayer.MediaFailed += (_, _) => nativeFailureSource.TrySetResult();
+
+			// The update waits for its first step, which the test holds back: the player still has the previous media
+			var updateTask = createdManager.UpdateSource().AsTask();
+			return (createdView, createdPlayer, updateTask, dispatcher.TakeQueued());
+		});
+
+		// Act
+		await InvokeOnMainThreadAsync(() => player.Source = corruptItem);
+		await nativeFailureSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await InvokeOnMainThreadAsync(() => RunQueued(dispatcher));
+
+		// Assert
+		Assert.Equal(0, reportedFailureCount);
+		Assert.NotEqual(MediaElementState.Failed, view.CurrentState);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			foreach (var runStep in queuedSourceUpdateSteps)
+			{
+				runStep();
+			}
+
+			RunQueued(dispatcher);
+			await newerSourceUpdateTask;
+		});
+		GC.KeepAlive(countReportedFailure);
+	}
+
+	// The user leaves the page while the media opens, seeks or ends
+	[Theory]
+	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
+	[InlineData("OnNaturalVideoSizeChanged")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	[InlineData("OnMediaElementMediaEnded")]
+	public async Task QueuedPlayerEventThatRunsAfterThePlatformViewWasDisposedDoesNothing(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, platformView) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+			var seeksCompleted = 0;
+			view.SeekCompleted += (_, _) => seeksCompleted++;
+			WinMediaReflection.Invoke(manager, handlerName, IsPlayerHandler(handlerName) ? player : player.PlaybackSession, null);
+			var queuedUpdates = dispatcher.TakeQueued();
+			Assert.NotEmpty(queuedUpdates);
+
+			// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
+			manager.Dispose();
+			platformView.Dispose();
+
+			// Act
+			var exceptions = queuedUpdates.Select(static runQueuedUpdate => Record.Exception(runQueuedUpdate)).ToArray();
+
+			// Assert
+			Assert.All(exceptions, Assert.Null);
+			Assert.Equal(MediaElementState.Playing, view.CurrentState);
+			Assert.Equal(0, seeksCompleted);
+		});
+	}
+
+	// The user leaves the page while an event of the player arrives: Dispose has already changed the source version, which the state and the video size
+	// event read, and the update runs after the platform view closed the player
+	[Theory]
+	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
+	[InlineData("OnNaturalVideoSizeChanged")]
+	[InlineData("OnMediaElementMediaEnded")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	[InlineData("OnMediaElementMediaOpened")]
+	public async Task PlayerEventThatArrivesWhileTheManagerIsDisposedDoesNothing(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, platformView) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			var session = player.PlaybackSession;
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+			((IMediaElement)view).MediaWidth = 1;
+			var raisedEventCount = 0;
+			EventHandler<MediaStateChangedEventArgs> countStateChange = (_, _) => raisedEventCount++;
+			EventHandler countEvent = (_, _) => raisedEventCount++;
+			view.StateChanged += countStateChange;
+			view.MediaEnded += countEvent;
+			view.SeekCompleted += countEvent;
+			view.MediaOpened += countEvent;
+
+			// Act
+			manager.Dispose();
+			WinMediaReflection.Invoke(manager, handlerName, IsPlayerHandler(handlerName) ? player : session, null);
+			var queuedUpdates = dispatcher.TakeQueued();
+
+			// Assert
+			Assert.NotEmpty(queuedUpdates);
+
+			// Act
+			// Not before the handler: the state handler itself reads the session, which this closes
+			platformView.Dispose();
+			var exceptions = queuedUpdates.Select(static runQueuedUpdate => Record.Exception(runQueuedUpdate)).ToArray();
+
+			// Assert
+			Assert.All(exceptions, Assert.Null);
+			Assert.Equal(MediaElementState.Playing, view.CurrentState);
+			Assert.Equal(1, view.MediaWidth);
+			Assert.Equal(0, raisedEventCount);
+			GC.KeepAlive(countStateChange);
+			GC.KeepAlive(countEvent);
+		});
+	}
+
+	// While the app closes its last window, the player goes on raising events, and a queued update that reads a XAML object once WinUI has shut down
+	// ends the app. A test cannot close that window, so this does not reproduce the shutdown: the updates run on a worker thread, where reading a
+	// XAML object throws as well. Artwork is left out, because its poster is a XAML object.
+	[Theory]
+	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
+	[InlineData("OnNaturalVideoSizeChanged")]
+	[InlineData("OnPlaybackSessionPlaybackRateChanged")]
+	[InlineData("OnPlaybackSessionPositionChanged")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	[InlineData("OnMediaElementMediaOpened")]
+	[InlineData("OnMediaElementMediaEnded")]
+	[InlineData("OnMediaElementVolumeChanged")]
+	[InlineData("OnMediaElementIsMutedChanged")]
+	public async Task QueuedPlayerEventReadsNoXamlObjectDirectly(string handlerName)
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+		var queuedUpdates = await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, platformView) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+
+			// Values that differ from the player's, so that the updates write them and the picture-in-picture handler of the platform view runs
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+			((IMediaElement)view).MediaWidth = 1;
+			((IMediaElement)view).MediaHeight = 1;
+			((IMediaElement)view).Duration = TimeSpan.FromSeconds(1);
+			((IMediaElement)view).Position = TimeSpan.FromSeconds(1);
+			view.Speed = 2;
+			view.Volume = 0.5;
+			view.ShouldMute = true;
+			platformView.ConnectMediaElement(view);
+
+			WinMediaReflection.Invoke(manager, handlerName, IsPlayerHandler(handlerName) ? player : player.PlaybackSession, null);
+
+			return dispatcher.TakeQueued();
+		});
+		Assert.NotEmpty(queuedUpdates);
+
+		// Act
+		var exceptions = await Task.Run(() => queuedUpdates.Select(static runQueuedUpdate => Record.Exception(runQueuedUpdate)).ToArray());
+
+		// Assert
+		Assert.All(exceptions, Assert.Null);
+
+		// A failure of the metadata of opened media is only logged
+		Assert.DoesNotContain(loggerFactory.Entries, static entry => entry.Level >= LogLevel.Warning);
+	}
+
 	[Fact]
 	public async Task MediaOpenedWithoutPlayerIsIgnored()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 
@@ -1003,16 +1824,14 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		var opened = 0;
 		fixture.View.MediaOpened += (_, _) => Interlocked.Increment(ref opened);
 
+		// Act
 		await InvokeOnMainThreadAsync(() =>
 		{
 			fixture.Manager.PlayerElement = null;
-			using var capture = new WinMediaAsyncVoidCapture();
-
 			WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null);
-
-			Assert.Empty(capture.Exceptions);
 		});
 
+		// Assert
 		Assert.Equal(0, opened);
 	}
 
@@ -1355,6 +2174,269 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		await AssertStaysAtTheStartAsync(fixture);
 	}
 
+	// The Play() of the loading source is repeated once the media has opened, which must not undo what a MediaOpened handler asks for
+	[Theory]
+	[InlineData(MediaElementState.Paused)]
+	[InlineData(MediaElementState.Stopped)]
+	public async Task PauseOrStopInAMediaOpenedHandlerHasTheLastWord(MediaElementState requestedState)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync();
+		await OpenAndPlayAsync(fixture, clip);
+		var requestedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaOpened += (_, _) =>
+		{
+			// An exception must fail this test, not only be logged
+			try
+			{
+				if (requestedState is MediaElementState.Stopped)
+				{
+					fixture.Manager.Stop();
+				}
+				else
+				{
+					fixture.Manager.Pause();
+				}
+
+				requestedSource.TrySetResult();
+			}
+			catch (Exception exception)
+			{
+				requestedSource.TrySetException(exception);
+			}
+		};
+
+		// Act
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			fixture.View.Source = MediaSource.FromFile(clip);
+			var sourceUpdateTask = fixture.Manager.UpdateSource();
+			fixture.Manager.Play();
+			await sourceUpdateTask;
+		});
+		await requestedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		// Assert
+		await WaitUntilTheOwnPlayerRestsInPausedAsync(fixture);
+		await WaitUntilAsync(() => fixture.View.CurrentState == requestedState, () => $"CurrentState is {fixture.View.CurrentState} instead of {requestedState}.");
+	}
+
+	// The player raises its events on worker threads. Two threads that each set a property of the MediaElement for the first time corrupt the
+	// Dictionary in which MAUI keeps its values, and a later read of any property then ends the app ("Operations that change non-concurrent
+	// collections must have exclusive access"). That race is rare, so these tests check what prevents it: the thread that changes the properties.
+	[Fact]
+	public async Task OpeningMediaChangesTheStateOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var fixture = await CreateManagerAsync();
+		var raisedOffTheUiThread = new WinMediaOffUiThreadRecorder(fixture.View);
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "Paused was never reported after opening.");
+		await FlushDispatcherAsync();
+
+		// Assert
+		Assert.Empty(raisedOffTheUiThread);
+	}
+
+	[Fact]
+	public async Task OpeningAVideoChangesTheVideoSizeOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireVideoRenderingAsync();
+		var fixture = await CreateManagerAsync();
+		var raisedOffTheUiThread = new WinMediaOffUiThreadRecorder(fixture.View);
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.MediaHeight == WinMediaAssets.VideoHeight, "MediaHeight did not follow the natural video size.");
+
+		// Assert
+		Assert.DoesNotContain(nameof(MediaElement.MediaWidth), raisedOffTheUiThread);
+		Assert.DoesNotContain(nameof(MediaElement.MediaHeight), raisedOffTheUiThread);
+	}
+
+	// Needs no video renderer: a player without media answers with the size 0 x 0
+	[Fact]
+	public async Task VideoSizeThatAWorkerThreadReportsChangesOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateManagerAsync();
+		var session = fixture.Player?.PlaybackSession ?? throw new InvalidOperationException("The manager created no player.");
+		await InvokeOnMainThreadAsync(() =>
+		{
+			((IMediaElement)fixture.View).MediaWidth = 1;
+			((IMediaElement)fixture.View).MediaHeight = 1;
+		});
+		var raisedOffTheUiThread = new WinMediaOffUiThreadRecorder(fixture.View);
+
+		// Act
+		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, "OnNaturalVideoSizeChanged", session, null));
+		await FlushDispatcherAsync();
+
+		// Assert
+		Assert.Equal(0, fixture.View.MediaWidth);
+		Assert.Equal(0, fixture.View.MediaHeight);
+		Assert.Empty(raisedOffTheUiThread);
+	}
+
+	[Fact]
+	public async Task TheEndOfTheMediaChangesTheStateOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var fixture = await CreateFrameServerManagerAsync(loop: false);
+		var raisedOffTheUiThread = new WinMediaOffUiThreadRecorder(fixture.View);
+		await OpenAsync(fixture.View, MediaSource.FromFile(clip), fixture.Manager);
+		var endedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaEnded += (_, _) => endedSource.TrySetResult();
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		// Not for Stopped, which is set before MediaEnded is raised
+		await endedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		// Assert
+		Assert.Empty(raisedOffTheUiThread);
+	}
+
+	// A playlist app starts its next media from MediaEnded, without a dispatch
+	[Fact]
+	public async Task SourceSetInAMediaEndedHandlerPlaysTheNextMedia()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var view = NewMediaElement();
+		var handler = await ConnectAsync(view);
+		var player = await GetPlayerAsync(handler);
+		await InvokeOnMainThreadAsync(() => player.IsVideoFrameServerEnabled = true);
+		var endedCount = 0;
+		var openedCount = 0;
+		var failedCount = 0;
+		EventHandler setTheNextSource = (_, _) =>
+		{
+			if (Interlocked.Increment(ref endedCount) is 1)
+			{
+				view.Source = MediaSource.FromFile(clip);
+				view.Play();
+			}
+		};
+		EventHandler countOpened = (_, _) => Interlocked.Increment(ref openedCount);
+		EventHandler<MediaFailedEventArgs> countFailed = (_, _) => Interlocked.Increment(ref failedCount);
+		view.MediaEnded += setTheNextSource;
+		view.MediaOpened += countOpened;
+		view.MediaFailed += countFailed;
+		await OpenAsync(view, MediaSource.FromFile(clip));
+
+		// Act
+		await InvokeOnMainThreadAsync(() => view.Play());
+
+		// Assert
+		await WaitUntilAsync(() => Volatile.Read(ref openedCount) > 1, "The source that the MediaEnded handler set never opened.");
+		await WaitUntilAsync(() => Volatile.Read(ref endedCount) > 1, "The next media never played to its end.");
+		Assert.Equal(0, Volatile.Read(ref failedCount));
+
+		// MediaElement holds its handlers weakly, so a garbage collection would take these
+		GC.KeepAlive(setTheNextSource);
+		GC.KeepAlive(countOpened);
+		GC.KeepAlive(countFailed);
+	}
+
+	// With ShouldAutoPlay the previous media plays on while the next source loads
+	[Fact]
+	public async Task EndOfThePreviousMediaWhileASlowSourceLoadsIsNotReported()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = await FindClipThatPlaysAsync();
+		var video = WinMediaAssets.ReadVideoBytes();
+		using var releaseNextSource = new ManualResetEventSlim();
+		await using var server = new WinMediaHttpServer
+		{
+			Handler = request =>
+			{
+				if (request.Method is "HEAD")
+				{
+					releaseNextSource.Wait(TimeSpan.FromSeconds(30));
+				}
+
+				return WinMediaResponse.ServeBytes(request, video, "video/mp4");
+			},
+		}.Start();
+		var fixture = await CreateFrameServerManagerAsync();
+		var player = fixture.Player ?? throw new InvalidOperationException("The manager created no player.");
+		await InvokeOnMainThreadAsync(() => fixture.View.ShouldAutoPlay = true);
+		await OpenAndPlayAsync(fixture, clip);
+		var openedCount = 0;
+		var endedCount = 0;
+		var nativeEndSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var nextSource = MediaSource.FromUri(server.UriFor("video.mp4"), new Dictionary<string, string> { ["X-Device-Test"] = "42" });
+
+		try
+		{
+			// Act
+			var sourceUpdateTask = SetSourceAsync(fixture.View, nextSource, fixture.Manager);
+			await WaitUntilAsync(() => server.Requests.Any(static request => request.Method is "HEAD"), "The next source never measured its resource.");
+			await InvokeOnMainThreadAsync(() =>
+			{
+				fixture.View.MediaOpened += (_, _) => Interlocked.Increment(ref openedCount);
+				fixture.View.MediaEnded += (_, _) => Interlocked.Increment(ref endedCount);
+
+				// Subscribed after the manager: once this ran, the manager has queued its update of the same end
+				player.MediaEnded += (_, _) => nativeEndSource.TrySetResult();
+
+				// The clip looped until now, so that it could not end before the next source started to load
+				fixture.View.ShouldLoopPlayback = false;
+				fixture.Manager.UpdateShouldLoopPlayback();
+			});
+			await nativeEndSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+			await FlushDispatcherAsync();
+
+			// Assert
+			Assert.Equal(0, Volatile.Read(ref endedCount));
+
+			// Act
+			releaseNextSource.Set();
+			await sourceUpdateTask.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+			// Assert
+			await WaitUntilAsync(() => Volatile.Read(ref openedCount) is 1, "The next source never reported that it opened.");
+		}
+		finally
+		{
+			releaseNextSource.Set();
+		}
+	}
+
+	[Fact]
+	public async Task MediaThatCannotBeOpenedChangesTheStateOnTheUiThread()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateManagerAsync();
+		var raisedOffTheUiThread = new WinMediaOffUiThreadRecorder(fixture.View);
+		var failedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.View.MediaFailed += (_, _) => failedSource.TrySetResult();
+
+		// Act
+		await SetSourceAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.CorruptPath), fixture.Manager);
+		await failedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+
+		// Assert
+		Assert.Empty(raisedOffTheUiThread);
+	}
+
 	// Without ShouldAutoPlay the update pauses the player, which must not report Paused for a MediaElement that never had a source
 	[Fact]
 	public async Task ManagerWithoutASourceReportsNoState()
@@ -1376,7 +2458,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	}
 
 	// A seek that does not go through MediaElement.SeekTo, as the transport controls make one. The session raises PositionChanged on a worker
-	// thread, and the manager queues the update on the UI thread, which is the only thread that can read the player of the MediaPlayerElement.
+	// thread, and the manager queues the update on the UI thread, which is the only thread that may change the MediaElement.
 	[Fact]
 	public async Task PositionFollowsASeekOfThePausedPlayerOnTheUiThread()
 	{
@@ -1439,8 +2521,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		Assert.Equal(TimeSpan.Zero, fixture.View.Duration);
 	}
 
-	// The native player is not paused by Dispose and its platform view is still there, so only the unsubscription and GetPlayerInUse keep the
-	// position from moving. Paused, which allows position updates, stays reported.
+	// The native player is not paused by Dispose and its platform view is still there, so only the unsubscription and the release of the player keep
+	// the position from moving. Paused, which allows position updates, stays reported.
 	[Fact]
 	public async Task DisposedManagerNoLongerUpdatesThePosition()
 	{
@@ -1519,6 +2601,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	[InlineData(false)]
 	public async Task OpeningAnUnusableSourceRaisesMediaFailedWithTheNativeErrorText(bool useCorruptFile)
 	{
+		// Arrange
 		var loggerFactory = new WinMediaLoggerFactory();
 		SetupWindowsBuilder(loggerFactory);
 		await RequireMediaPlayerAsync();
@@ -1532,6 +2615,17 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		var native = new TaskCompletionSource<(MediaPlayerError Error, string? ExtendedMessage, string ErrorMessage)>(TaskCreationOptions.RunContinuationsAsynchronously);
 		fixture.Player!.MediaFailed += (_, args) => native.TrySetResult((args.Error, args.ExtendedErrorCode?.Message, args.ErrorMessage));
 
+		// Registered after the manager's handler, so the manager has queued its update of the same state
+		var closedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Player.PlaybackSession.PlaybackStateChanged += (session, _) =>
+		{
+			if (session.PlaybackState is MediaPlaybackState.None)
+			{
+				closedSource.TrySetResult();
+			}
+		};
+
+		// Act
 		// Nothing listens on port 1, so the connection is refused.
 		await SetSourceAsync(fixture.View, useCorruptFile
 			? new FileMediaSource { Path = WinMediaAssets.CorruptPath }
@@ -1539,7 +2633,10 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 		var raised = await failed.Task.WaitAsync(TimeSpan.FromMilliseconds(refusedConnectionTimeoutMilliseconds));
 		var (error, extendedMessage, errorMessage) = await native.Task.WaitAsync(TimeSpan.FromMilliseconds(refusedConnectionTimeoutMilliseconds));
+		await closedSource.Task.WaitAsync(TimeSpan.FromMilliseconds(refusedConnectionTimeoutMilliseconds));
+		await FlushDispatcherAsync();
 
+		// Assert
 		// The parts of the message depend on what the platform reported, so the expectation is rebuilt from the platform's own values.
 		var expected = string.Join(", ", new[]
 		{
@@ -1550,11 +2647,28 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		Assert.Equal(expected, raised.ErrorMessage);
 		Assert.Contains(loggerFactory.Entries, entry => entry.Level is LogLevel.Error && entry.Message == expected);
 
-		// The platform also moves its own state to None after a failed open, and the manager reports that too, so the state that is current a moment
-		// later can be either; only "Failed was entered" does not depend on the order of the two events.
+		// The platform also moves its own state to None after a failed open, which must not overwrite Failed
 		Assert.Contains(MediaElementState.Failed, states);
+		Assert.Equal(MediaElementState.Failed, fixture.View.CurrentState);
 		Assert.Equal(TimeSpan.Zero, fixture.View.Duration);
 		Assert.Equal(TimeSpan.Zero, fixture.View.Position);
+	}
+
+	[Fact]
+	public async Task NextSourceAfterAFailedOneReportsItsStates()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var fixture = await CreateManagerAsync();
+		await SetSourceAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.CorruptPath), fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Failed, "The corrupt file was never reported as Failed.");
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+
+		// Assert
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "The state of the next source was not reported after a failed one.");
 	}
 
 	[Fact]
@@ -1588,12 +2702,20 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	static bool IsNear(TimeSpan actual, double expectedSeconds, double toleranceSeconds = 0.35) =>
 		Math.Abs(actual.TotalSeconds - expectedSeconds) <= toleranceSeconds;
 
-	// The player's state changes queue position updates of their own, at any time
-	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
+	// The handlers of the player's own events get the player, those of its session get the session
+	static bool IsPlayerHandler(string handlerName) => handlerName.StartsWith("OnMediaElement", StringComparison.Ordinal);
+
+	// The player's events queue updates of their own, at any time
+	static bool IsNotPlayerEventUpdate(Action action) => !WinMediaDispatcher.IsPlayerEventUpdate(action);
 
 	static async Task PlayAsync(WinMediaManagerFixture fixture)
 	{
-		await RequireVideoRenderingAsync();
+		// A frame-server player plays without a video renderer
+		if (fixture.Player?.IsVideoFrameServerEnabled is not true)
+		{
+			await RequireVideoRenderingAsync();
+		}
+
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
 		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The native player never started playing.", decodeTimeoutMilliseconds);
 	}
@@ -1672,6 +2794,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	{
 		await RequireDecoderAsync();
 
+		string? clipThatPlays = null;
+
 		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
 		{
 			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
@@ -1685,12 +2809,17 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				plain.Player.Play();
 				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
 				{
-					return path;
+					clipThatPlays = path;
+					break;
 				}
 			}
 		}
 
-		throw new SkipException("This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
+		DeviceTestCapabilities.Require(
+			DeviceTestCapabilities.MediaPlayback,
+			clipThatPlays is not null,
+			"This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
+		return clipThatPlays;
 	}
 
 	// The seek raised PositionChanged, whose update copied the native position already. Taken back to the start in the same turn of the UI thread as
@@ -1704,9 +2833,13 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	}
 
 	// Loops by default so that a slow machine cannot run into the end of the 2 s clip while a test waits.
-	async Task<WinMediaManagerFixture> OpenVideoAsync(bool loop = true, Action<MediaElement>? configure = null, bool? dispatchRequired = null, bool recordDispatches = false)
+	async Task<WinMediaManagerFixture> OpenVideoAsync(bool loop = true, Action<MediaElement>? configure = null, bool? dispatchRequired = null, bool recordDispatches = false,
+		bool isVideoFrameServerEnabled = false)
 	{
 		await RequireDecoderAsync();
+
+		// Not every machine plays the video clip with a frame-server player, and the tests that ask for one need only media that plays
+		var source = isVideoFrameServerEnabled ? MediaSource.FromFile(await FindClipThatPlaysAsync()) : VideoSource;
 
 		var fixture = await CreateManagerAsync(view =>
 		{
@@ -1714,15 +2847,20 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			configure?.Invoke(view);
 		}, dispatchRequired: dispatchRequired, recordDispatches: recordDispatches);
 
-		await InvokeOnMainThreadAsync(() => fixture.Manager.UpdateShouldLoopPlayback());
-		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		var player = fixture.Player ?? throw new InvalidOperationException("The manager created no player.");
+		await InvokeOnMainThreadAsync(() =>
+		{
+			player.IsVideoFrameServerEnabled = isVideoFrameServerEnabled;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+		await OpenAsync(fixture.View, source, fixture.Manager);
 		return fixture;
 	}
 
 	// A frame-server player needs no video renderer
-	async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync()
+	async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync(bool loop = true)
 	{
-		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = true);
+		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = loop);
 		await InvokeOnMainThreadAsync(() =>
 		{
 			fixture.Player!.IsVideoFrameServerEnabled = true;

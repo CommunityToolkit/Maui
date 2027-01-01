@@ -50,14 +50,20 @@ public partial class MauiMediaElement
 			return;
 		}
 
-		// The video size arrives on a worker thread (MediaPlaybackSession.NaturalVideoSizeChanged), and the button is a XAML object
-		if (DispatcherQueue.HasThreadAccess)
+		// None once the app closed its last window, which the player and its events outlive for a moment: the button is gone too
+		if (DispatcherQueue is not Microsoft.UI.Dispatching.DispatcherQueue dispatcherQueue)
+		{
+			return;
+		}
+
+		// MediaManager changes the video size on the UI thread, but other code can change a property on another thread, and the button is a XAML object
+		if (dispatcherQueue.HasThreadAccess)
 		{
 			RefreshPictureInPictureButton();
 		}
 		else
 		{
-			DispatcherQueue.TryEnqueue(RefreshPictureInPictureButton);
+			dispatcherQueue.TryEnqueue(RefreshPictureInPictureButton);
 		}
 	}
 

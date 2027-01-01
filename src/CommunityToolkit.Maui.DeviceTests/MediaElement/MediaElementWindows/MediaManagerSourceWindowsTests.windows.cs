@@ -155,12 +155,22 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 	[Fact]
 	public async Task NativeStatesAfterAFailedSourceUpdateDoNotOverwriteFailedUntilTheNextSourceUpdate()
 	{
+		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
+		await RequireDecoderAsync();
+		var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await using var plainPlayer = plain;
+		Assert.True(failure is null, $"A plain MediaPlayer did not open the clip: {failure}");
+		await WaitUntilAsync(() => plainPlayer.Player.PlaybackSession.PlaybackState is MediaPlaybackState.Paused, "The plain player did not come to rest in Paused.");
 
 		var missing = Path.Combine(Path.GetDirectoryName(WinMediaAssets.VideoPath)!, "missing.mp4");
 		var fixture = await CreateManagerAsync(view => view.Source = new FileMediaSource { Path = missing });
+
+		// Act
 		await UpdateSourceAsync(fixture);
+
+		// Assert
 		Assert.Equal(MediaElementState.Failed, fixture.View.CurrentState);
 
 		await InvokeOnMainThreadAsync(async () =>
@@ -168,16 +178,31 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 			var session = fixture.Player!.PlaybackSession;
 			Assert.Equal(MediaPlaybackState.None, session.PlaybackState);
 
+			// Act
 			WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+			// Assert
 			Assert.Equal(MediaElementState.Failed, fixture.View.CurrentState);
 
+			// Act
+			// A closing player can also report Paused, which only the manager's own failure state keeps out
+			WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPlaybackStateChanged", plainPlayer.Player.PlaybackSession, null);
+
+			// Assert
+			Assert.Equal(MediaElementState.Failed, fixture.View.CurrentState);
+
+			// Arrange
 			// A source without a path is enough to run the update, which gives the player no media (it reports None itself).
 			fixture.View.Source = new FileMediaSource { Path = string.Empty };
 			await fixture.Manager.UpdateSource();
 
 			// Another state first, so that only the handler can bring back None, the native state.
 			((IMediaElement)fixture.View).CurrentStateChanged(MediaElementState.Opening);
+
+			// Act
 			WinMediaReflection.Invoke(fixture.Manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+			// Assert
 			Assert.Equal(MediaElementState.None, fixture.View.CurrentState);
 		});
 	}
@@ -318,6 +343,25 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		Assert.Equal($"{typeof(WinMediaUnknownMediaSource).FullName} is not yet supported for {nameof(MediaElement.Source)}", Assert.Single(failures).ErrorMessage);
 		Assert.Equal(MediaElementState.Failed, fixture.View.CurrentState);
 		Assert.Null(fixture.Player!.Source);
+	}
+
+	[Fact]
+	public async Task EndOfTheMediaThatACancelledSourceUpdateLeavesInThePlayerIsReported()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		using var cancelledStream = new CancelledStream();
+		var fixture = await CreateManagerAsync(view => view.Source = MediaSource.FromStream(cancelledStream));
+		var endedCount = 0;
+		fixture.View.MediaEnded += (_, _) => endedCount++;
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => UpdateSourceAsync(fixture));
+
+		// Act
+		await InvokeOnMainThreadAsync(() => WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaEnded", fixture.Player, null));
+
+		// Assert
+		Assert.Equal(1, endedCount);
 	}
 
 	// The exception is logged with the error, as the Android manager does, so that the stack trace of a missing file or a refused header is not lost.
@@ -627,5 +671,11 @@ public class MediaManagerSourceWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
 		await WaitUntilAsync(() => fixture.Player!.PlaybackSession.PlaybackState is MediaPlaybackState.Playing, "The previous media never played.");
 		return fixture;
+	}
+
+	// The manager asks a stream whether it can seek when it converts it, before it gives the player anything
+	sealed class CancelledStream : MemoryStream
+	{
+		public override bool CanSeek => throw new OperationCanceledException();
 	}
 }

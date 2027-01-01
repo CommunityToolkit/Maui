@@ -313,6 +313,31 @@ public class MediaManagerPropertyWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => fixture.Dispatcher.PlayerEventDispatchCount > afterVolume, "The update queued by the player's IsMutedChanged was not counted as a player event.");
 	}
 
+	// The handlers are called on a worker thread, as the session does. A state event queues an update of the state and one of the position.
+	[Theory]
+	[InlineData("OnPlaybackSessionPlaybackRateChanged", 1)]
+	[InlineData("OnNaturalVideoSizeChanged", 1)]
+	[InlineData("OnPlaybackSessionSeekCompleted", 1)]
+	[InlineData("OnPlaybackSessionPlaybackStateChanged", 2)]
+	public async Task SessionEventsAreCountedApart(string handlerName, int expectedUpdates)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var fixture = await CreateManagerAsync(recordDispatches: true);
+		var dispatcher = fixture.Dispatcher ?? throw new InvalidOperationException("The fixture records no dispatches.");
+		var session = fixture.Player?.PlaybackSession ?? throw new InvalidOperationException("The manager created no player.");
+		var dispatchesBefore = dispatcher.DispatchCount;
+		var playerEventsBefore = dispatcher.PlayerEventDispatchCount;
+
+		// Act
+		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, handlerName, session, null));
+
+		// Assert
+		Assert.Equal(playerEventsBefore + expectedUpdates, dispatcher.PlayerEventDispatchCount);
+		Assert.Equal(dispatchesBefore, dispatcher.DispatchCount);
+	}
+
 	[Fact]
 	public async Task PlayRequestsTheDisplayWhileKeepScreenOnIsSet()
 	{

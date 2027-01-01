@@ -91,6 +91,35 @@ public sealed class WinMediaFailureRecorder : IEnumerable<MediaFailedEventArgs>
 	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => failures.Enqueue(e);
 }
 
+// Names the property changes and the events of the player that reach a handler off the UI thread
+public sealed class WinMediaOffUiThreadRecorder : IEnumerable<string?>
+{
+	readonly ConcurrentQueue<string?> names = new();
+
+	public WinMediaOffUiThreadRecorder(MediaElement view)
+	{
+		// PropertyChanged holds the recorder strongly, which keeps the handlers that the element holds weakly alive
+		view.PropertyChanged += (_, e) => RecordWhenOffTheUiThread(e.PropertyName);
+		view.MediaOpened += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.MediaOpened));
+		view.StateChanged += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.StateChanged));
+		view.SeekCompleted += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.SeekCompleted));
+		view.MediaEnded += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.MediaEnded));
+		view.MediaFailed += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.MediaFailed));
+	}
+
+	public IEnumerator<string?> GetEnumerator() => names.GetEnumerator();
+
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+	void RecordWhenOffTheUiThread(string? name)
+	{
+		if (TestDispatcher.Current.IsDispatchRequired)
+		{
+			names.Enqueue(name);
+		}
+	}
+}
+
 public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 {
 	protected const int decodeTimeoutMilliseconds = 20000;
@@ -262,6 +291,14 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		}
 	}
 
+	protected static void RunQueued(WinMediaCapturingDispatcher dispatcher)
+	{
+		foreach (var runQueuedUpdate in dispatcher.TakeQueued())
+		{
+			runQueuedUpdate();
+		}
+	}
+
 	protected static Task FlushDispatcherAsync() => InvokeOnMainThreadAsync(static () => { });
 
 	protected static WinMediaFailureRecorder RecordFailures(MediaElement view) => new(view);
@@ -381,15 +418,28 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		}
 	}
 
+	// Call on the UI thread.
+	protected (MediaElement View, WinMediaManager Manager, WinMediaView PlatformView) CreateManagerWithDispatcher(WinMediaCapturingDispatcher dispatcher)
+	{
+		var view = new MediaElement();
+		var manager = new WinMediaManager(MauiContext, view, dispatcher);
+		var platformView = new WinMediaView(manager.CreatePlatformView());
+		RegisterCleanup(() =>
+		{
+			manager.Dispose();
+			platformView.Dispose();
+			view.Dispose();
+		});
+
+		return (view, manager, platformView);
+	}
+
 	// Only a fixture that opens no media may pass dispatchRequired: false, because native media events arrive on other threads and must be dispatched.
 	protected Task<WinMediaManagerFixture> CreateManagerAsync(Action<MediaElement>? configure = null, bool createPlatformView = true, bool? dispatchRequired = null, bool recordDispatches = false) =>
 		InvokeOnMainThreadAsync(() =>
 		{
 			var view = new MediaElement();
 			configure?.Invoke(view);
-
-			// Resolve the view's dispatcher here, on the UI thread: the events of the media reach the view on native threads.
-			_ = view.Dispatcher;
 
 			var countingDispatcher = dispatchRequired is not null || recordDispatches ? new WinMediaDispatcher(TestDispatcher.Current, dispatchRequired) : null;
 			var manager = new WinMediaManager(MauiContext, view, countingDispatcher ?? TestDispatcher.Current);
