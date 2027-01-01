@@ -13,7 +13,7 @@
         <VerticalStackLayout Spacing="12">
             <Label
                 TextColor="{StaticResource NormalLabelTextColor}"
-                Text="Play music in another app, then open this page: the muted video leaves the music alone. Tap Unmute: on iOS and Android the music pauses. On Windows it keeps playing." />
+                Text="Play music in another app, then open this page: the muted video leaves the music alone. Tap Unmute: on iOS and Android the music pauses, on Windows it keeps playing. Pick another mode to compare." />
 
             <toolkit:MediaElement
                 x:Name="MediaElement"
