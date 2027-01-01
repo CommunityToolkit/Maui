@@ -19,8 +19,6 @@ partial class MediaManager
 	TypedEventHandler<object, DefaultAudioRenderDeviceChangedEventArgs>? defaultAudioDeviceChangedHandler;
 	string defaultAudioDeviceId = string.Empty;
 
-	bool IsAudible => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
-
 	/// <summary>
 	/// Whether the device that played the media is gone, and the media goes on through something other than headphones.
 	/// </summary>

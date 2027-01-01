@@ -69,7 +69,7 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
-#if ANDROID || IOS || MACCATALYST
+#if ANDROID || IOS || MACCATALYST || WINDOWS
 	bool IsAudible => MediaElement.Volume > 0 && !MediaElement.ShouldMute;
 #endif
 
