@@ -18,7 +18,7 @@ namespace CommunityToolkit.Maui.Core;
 /// paused before, as soon as its <c>MediaElement</c> is created. This lasts until media that stops other apps' audio plays.
 /// </description></item>
 /// <item><description>
-/// Mac Catalyst: <c>MediaElement</c> sets up the audio in the same way as on iOS. Whether that stops other apps' audio is up to macOS.
+/// Mac Catalyst: other apps' audio keeps playing in every mode, although <c>MediaElement</c> makes the same audio session calls there as on iOS.
 /// </description></item>
 /// <item><description>
 /// Android: <see cref="DoNotMix"/> takes Android's audio focus when its media starts to play, <see cref="InterruptWhenAudible"/> once its media plays and is
@@ -38,11 +38,11 @@ namespace CommunityToolkit.Maui.Core;
 /// <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> win over <see cref="MixWithOthers"/>, which wins over a silent
 /// <see cref="InterruptWhenAudible"/>. When one pauses, ends or is closed, the strongest mode of those that still play applies.
 /// A category that the app itself sets on that session after the <c>MediaElement</c> was created, for example to record audio, stays in place when the media
-/// plays. It then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again. Only a change between
+/// plays. On iOS, it then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again. Only a change between
 /// <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> leaves it in place, because both use the same category.
 /// </para>
 /// <para>
-/// On iOS and Mac Catalyst, the apps that were stopped are told that they can resume once the handler of every <c>MediaElement</c> that has played is
+/// On iOS, the apps that were stopped are told that they can resume once the handler of every <c>MediaElement</c> that has played is
 /// disconnected, for example because its page was closed. Pausing or muting the media, or calling <c>MediaElement.Dispose()</c>, doesn't do that.
 /// </para>
 /// <para>
