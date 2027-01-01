@@ -456,10 +456,6 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 			view.Volume = 0.02;
 			configure?.Invoke(view);
 		});
-
-		// The DoNotMix and InterruptWhenAudible rows would otherwise pause the music of a developer who runs the tests
-		fixture.Manager.PauseOtherAppsAsync = static () => Task.CompletedTask;
-
 		await InvokeOnMainThreadAsync(() =>
 		{
 			fixture.Manager.UpdateVolume();

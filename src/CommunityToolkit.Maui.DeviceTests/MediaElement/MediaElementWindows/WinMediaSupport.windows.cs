@@ -74,15 +74,15 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
 	// player's VolumeChanged and IsMutedChanged events each queue one, as does that of the session's rate. Its other handlers queue
-	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent, a Playing state
-	// queues FollowDefaultAudioDevice too, and every state UpdateOtherAppsAudio. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart
-	// and SessionEventsAreCountedApart fail if the names written as strings stop matching.
+	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent, and a Playing state
+	// queues FollowDefaultAudioDevice too. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// SessionEventsAreCountedApart fail if the names written as strings stop matching.
 	public static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnPlaybackSessionPlaybackRateChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("RunOnUiThreadIfSourceUpdateIsCurrent", StringComparison.Ordinal)
-		|| action.Method.Name is "PlatformUpdatePosition" or nameof(MediaManager.FollowDefaultAudioDevice) or nameof(MediaManager.UpdateOtherAppsAudio);
+		|| action.Method.Name is "PlatformUpdatePosition" or nameof(MediaManager.FollowDefaultAudioDevice);
 }
 
 /// <summary>
