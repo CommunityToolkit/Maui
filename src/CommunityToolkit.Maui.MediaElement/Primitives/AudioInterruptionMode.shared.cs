@@ -13,7 +13,7 @@ namespace CommunityToolkit.Maui.Core;
 /// <item><description>
 /// iOS: <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> stop other apps' audio when their media starts to play, not when the
 /// <c>MediaElement</c> is created. While media plays, a change of the mode, <see cref="IMediaElement.ShouldMute"/> or <see cref="IMediaElement.Volume"/>
-/// applies at once. While it is paused, such a change doesn't stop other apps' audio until the media plays. iOS may show media controls on the lock screen
+/// applies at once. While it is paused, such a change doesn't stop other apps' audio until the media plays. iOS shows media controls on the lock screen
 /// and in Control Center (Now Playing) only for media that stops other apps' audio. Media that lets it play can also hide the controls of media that was
 /// paused before, as soon as its <c>MediaElement</c> is created. This lasts until media that stops other apps' audio plays.
 /// </description></item>
@@ -67,7 +67,7 @@ public enum AudioInterruptionMode
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// On iOS, the lock screen and Control Center may then not show the media's title, artwork and controls (Now Playing): Apple leaves out apps whose audio
+	/// On iOS, the lock screen and Control Center then don't show the media's title, artwork and controls (Now Playing): Apple leaves out apps whose audio
 	/// mixes with other apps' audio. Choose <see cref="DoNotMix"/> for media that needs them.
 	/// </para>
 	/// <para>

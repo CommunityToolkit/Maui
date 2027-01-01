@@ -324,8 +324,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// </summary>
 	/// <remarks>
 	/// The default is <see cref="Core.AudioInterruptionMode.MixWithOthers"/>: other apps' audio keeps playing on every platform. On iOS, the lock screen and
-	/// Control Center may then not show the media's title, artwork and controls (Now Playing): set <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the
-	/// media needs them. The mode can be changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
+	/// Control Center then don't show the media's title, artwork and controls (Now Playing), because Apple leaves out apps whose audio mixes. Set
+	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the media needs them. The mode can be changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
 	/// See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
 	/// </remarks>
 	public AudioInterruptionMode AudioInterruptionMode
@@ -438,7 +438,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// Gets or sets the title of the media, which the system media controls show, for example on the lock screen.
 	/// </summary>
 	/// <remarks>
-	/// On iOS, the lock screen and Control Center may show it only if <see cref="AudioInterruptionMode"/> is
+	/// On iOS, the lock screen and Control Center show it only if <see cref="AudioInterruptionMode"/> is
 	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/>, or <see cref="Core.AudioInterruptionMode.InterruptWhenAudible"/> while the media is audible.
 	/// </remarks>
 	public string MetadataTitle
@@ -451,7 +451,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// Gets or sets the artist of the media, which the system media controls show, for example on the lock screen.
 	/// </summary>
 	/// <remarks>
-	/// On iOS, the lock screen and Control Center may show it only if <see cref="AudioInterruptionMode"/> is
+	/// On iOS, the lock screen and Control Center show it only if <see cref="AudioInterruptionMode"/> is
 	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/>, or <see cref="Core.AudioInterruptionMode.InterruptWhenAudible"/> while the media is audible.
 	/// </remarks>
 	public string MetadataArtist
@@ -499,7 +499,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// artist, and the media plays on. Artwork that is set together with a new <see cref="Source"/> goes to that <see cref="Source"/>.
 	/// </para>
 	/// <para>
-	/// On iOS, the lock screen and Control Center may show it only if <see cref="AudioInterruptionMode"/> is
+	/// On iOS, the lock screen and Control Center show it only if <see cref="AudioInterruptionMode"/> is
 	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/>, or <see cref="Core.AudioInterruptionMode.InterruptWhenAudible"/> while the media is audible.
 	/// </para>
 	/// </remarks>
