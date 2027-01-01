@@ -69,7 +69,7 @@ partial class MediaManager : IDisposable
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
 	bool displayActiveRequested;
 
-	// UI thread only, like isStopSettling and keepReportingFailed below: no lock guards the three.
+	// UI thread only, like keepReportingFailed below: no lock guards the two.
 	// After Stopped is reported (Stop() or the end of the media) the native player pauses, and can buffer (a network source loading the
 	// position Stop() rewound to, for example), before it settles: those state changes must not overwrite Stopped. Like Play(), a native
 	// Playing once the stop has settled clears it: that play did not go through Play() (the play button of the transport controls, for
@@ -82,7 +82,8 @@ partial class MediaManager : IDisposable
 	// reads its state (still Paused, as right after Play() in the same UI-thread turn) does not set it: the pause of Stop() cancels that play,
 	// and the player then reports no state at all (Windows 11 26200), so there is no pause to wait for. Should a player start such a play
 	// anyway after Stop() read Paused, its Playing is reported as a new play.
-	bool isStopSettling;
+	// Set on the UI thread only. The event of the pause clears it on a worker thread of the player, hence volatile.
+	volatile bool isStopSettling;
 
 	// A failed source update took the previous media out of the player: the states that the player reports while it closes that media must
 	// not overwrite Failed.
@@ -1076,6 +1077,12 @@ partial class MediaManager : IDisposable
 
 	void OnPlaybackSessionPlaybackStateChanged(MediaPlaybackSession sender, object args)
 	{
+		// Not left to the update below: the transport controls can play again before it runs, and it then no longer sees the pause of Stop()
+		if (sender.PlaybackState is MediaPlaybackState.Paused)
+		{
+			isStopSettling = false;
+		}
+
 		RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref sourceUpdateVersion), () =>
 		{
 			if (keepReportingFailed)

@@ -1198,6 +1198,52 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		}
 	}
 
+	// The user can play again with the transport controls before a busy UI thread has handled the pause of Stop(). The native player is played
+	// directly, as those controls do.
+	[Fact]
+	public async Task NativePlayBeforeTheQueuedPauseOfAStopIsHandledIsReported()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var clip = WinMediaAssets.NewPlaybackItem(new Uri(await FindClipThatPlaysAsync()));
+
+		// Registered before the manager's cleanup, so it runs after the player was disposed
+		RegisterCleanup(clip.Source.Dispose);
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+		var (view, manager, player) = await InvokeOnMainThreadAsync(() =>
+		{
+			var (createdView, createdManager, _) = CreateManagerWithDispatcher(dispatcher);
+			var createdPlayer = createdManager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			createdPlayer.IsVideoFrameServerEnabled = true;
+			createdPlayer.IsLoopingEnabled = true;
+			createdPlayer.AutoPlay = true;
+
+			// Given to the player directly: a source update of the manager would wait for the updates that the dispatcher holds back
+			createdPlayer.Source = clip;
+			return (createdView, createdManager, createdPlayer);
+		});
+		var session = player.PlaybackSession;
+		await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Playing, "The native player did not start playing.");
+
+		// Act
+		await InvokeOnMainThreadAsync(() => manager.Stop());
+		await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Paused, "The native player did not pause on Stop().");
+
+		// The player's own event of the pause can still be on its way, and would then arrive after the play below
+		WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
+
+		// Assert
+		Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+
+		// Act
+		player.Play();
+		await WaitUntilAsync(() => session.PlaybackState is MediaPlaybackState.Playing, "The native player did not play again after Stop().");
+		await InvokeOnMainThreadAsync(() => RunQueued(dispatcher));
+
+		// Assert
+		Assert.Equal(MediaElementState.Playing, view.CurrentState);
+	}
+
 	// A playlist app that already started its next media must not get the events of the previous one. The update is run once before that, to show
 	// that it raises the event.
 	[Theory]
