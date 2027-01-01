@@ -21,6 +21,30 @@ public partial class MauiDrawingViewTests
 		AssertPoint(50, 60, Assert.Single(recorder.Points));
 	});
 
+	// Higher than the largest texture of a GPU (16,384 pixels): Core Graphics paints and draws the image of the lines without the GPU
+	[Fact]
+	public Task LargeDrawingInAViewThatIsHigherThanATextureIsRendered() => WithViewAsync(async view =>
+	{
+		// Arrange
+		view.Paint = new SolidPaint(white);
+		view.Lines.Add(new MauiDrawingLine
+		{
+			LineColor = blue,
+			LineWidth = 10,
+			ShouldSmoothPathWhenDrawn = false,
+			Points = [.. Enumerable.Range(0, 1000).Select(index => new PointF(10, 100 + (index * 17.8f)))]
+		});
+
+		// Act
+		var image = await RenderAsync(view);
+
+		// Assert
+		Assert.True(GetLinesLayer(view).HasImage);
+		DrawingPixelAssert.ColorAtUnits(image, 10, 50, white, because: "the line starts below this point");
+		DrawingPixelAssert.ColorAtUnits(image, 10, 200, blue, because: "the top of the line is rendered");
+		DrawingPixelAssert.ColorAtUnits(image, 10, 17800, blue, because: "the bottom of the line is rendered");
+	}, width: 20, height: 18000);
+
 	[Fact]
 	public Task TouchesBeganDisablesParentScrollViewsAndTouchesEndedReEnablesThem() => WithScrollParents((view, outer, inner) =>
 	{
