@@ -34,7 +34,8 @@ namespace CommunityToolkit.Maui.Core;
 /// <see cref="Default"/>, <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> win over <see cref="MixWithOthers"/>, which wins over a
 /// silent <see cref="InterruptWhenAudible"/>. On iOS, a <see cref="Default"/> one stops other apps' audio when it is created, whatever modes the others use.
 /// A category that the app itself sets on that session after the <c>MediaElement</c> was created, for example to record audio, stays in place when the media
-/// plays. It then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again.
+/// plays. It then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again. Only a change between
+/// <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> leaves it in place, because both use the same category.
 /// </para>
 /// <para>
 /// On iOS and Mac Catalyst, the apps that were stopped are told that they can resume once the handler of every <c>MediaElement</c> that has played, or has used
