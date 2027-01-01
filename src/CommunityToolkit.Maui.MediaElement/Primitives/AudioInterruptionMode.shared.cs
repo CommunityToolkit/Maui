@@ -40,8 +40,8 @@ namespace CommunityToolkit.Maui.Core;
 /// doesn't do that.
 /// </para>
 /// <para>
-/// On Android, iOS and Mac Catalyst, audible media that plays is paused in every mode when the system reports that the headphones were unplugged or
-/// disconnected. It stays paused until it is played again. <c>MediaElement</c> doesn't pause silent media then.
+/// On Android, iOS and Mac Catalyst, audible media that plays is paused in every mode when the system reports that the headphones, or another device
+/// that played the sound, were unplugged or disconnected. It stays paused until it is played again. <c>MediaElement</c> doesn't pause silent media then.
 /// </para>
 /// <para>
 /// On Windows, the same applies to headphones that Windows lists as an output device of their own, unless the sound moves to other headphones. Windows
@@ -83,7 +83,7 @@ public enum AudioInterruptionMode
 	/// apps resume.
 	/// </para>
 	/// <para>
-	/// On iOS and Mac Catalyst, silent media can put the audio session of the whole app in Apple's Ambient category. On iOS, the Silent switch and locking
+	/// On iOS and Mac Catalyst, silent media can put the audio session of the whole app in Apple's Ambient category. On iOS, Silent mode and locking
 	/// the screen then silence all of the app's audio, not only this media. For background playback and picture-in-picture, prefer another mode: Apple
 	/// describes both for its Playback category, which the other modes use.
 	/// </para>
