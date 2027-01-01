@@ -47,7 +47,7 @@ namespace CommunityToolkit.Maui.Core;
 /// player may.
 /// </para>
 /// <para>
-/// When the sound moves to other headphones instead, the media pauses on iOS and Mac Catalyst and keeps playing on Windows. Android reports no disconnect
+/// When other headphones take over from the disconnected ones, the media pauses on iOS and Mac Catalyst and keeps playing on Windows. Android reports no disconnect
 /// while another kind of external output, such as a Bluetooth headset, a USB device or an HDMI display, is still connected: the media then keeps playing.
 /// </para>
 /// <para>
