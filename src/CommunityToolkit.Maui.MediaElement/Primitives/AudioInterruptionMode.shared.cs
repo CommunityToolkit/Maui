@@ -33,6 +33,8 @@ namespace CommunityToolkit.Maui.Core;
 /// On iOS and Mac Catalyst, all <c>MediaElement</c>s of an app share one audio session. When several play, the strongest mode applies to all of them:
 /// <see cref="Default"/>, <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> win over <see cref="MixWithOthers"/>, which wins over a
 /// silent <see cref="InterruptWhenAudible"/>. On iOS, a <see cref="Default"/> one stops other apps' audio when it is created, whatever modes the others use.
+/// A category that the app itself sets on that session after the <c>MediaElement</c> was created, for example to record audio, stays in place when the media
+/// plays. It then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again.
 /// </para>
 /// <para>
 /// On iOS and Mac Catalyst, the apps that were stopped are told that they can resume once the handler of every <c>MediaElement</c> that has played, or has used
@@ -40,13 +42,18 @@ namespace CommunityToolkit.Maui.Core;
 /// doesn't do that.
 /// </para>
 /// <para>
-/// On Android, iOS and Mac Catalyst, audible media that plays is paused in every mode when the system reports that the headphones, or another device
-/// that played the sound, were unplugged or disconnected. It stays paused until it is played again. <c>MediaElement</c> doesn't pause silent media then.
+/// In every mode, audible media that plays is paused when the system reports that the headphones, or another device that played the sound, were unplugged or
+/// disconnected. It stays paused until it is played again. <c>MediaElement</c> doesn't pause silent media then, but on iOS and Mac Catalyst the system's
+/// player may.
 /// </para>
 /// <para>
-/// On Windows, the same applies to headphones and other output devices that Windows lists as devices of their own, unless the sound moves to headphones. Windows
-/// doesn't tell apps about headphones in a jack that it doesn't list that way: the media then plays on.
-/// When the removed device was the only audio output, Windows ends the playback with an error instead: <c>MediaElement.MediaFailed</c> is raised.
+/// When the sound moves to other headphones instead, the media pauses on iOS and Mac Catalyst and keeps playing on Windows. Android reports no disconnect
+/// while another kind of external output, such as a Bluetooth headset, a USB device or an HDMI display, is still connected: the media then keeps playing.
+/// </para>
+/// <para>
+/// Windows doesn't report headphones in a jack that it doesn't list as a device of its own: the media then keeps playing. When the removed device was the
+/// only audio output, playback fails instead: <c>MediaElement.MediaFailed</c> is raised. The media can play on by itself once an output is connected again,
+/// while <see cref="IMediaElement.CurrentState"/> is still <see cref="MediaElementState.Failed"/>.
 /// </para>
 /// </remarks>
 public enum AudioInterruptionMode

@@ -47,14 +47,19 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// </summary>
 	/// <remarks>
 	/// The default is <see cref="Core.AudioInterruptionMode.Default"/>: on iOS, other apps' audio stops when the media element is created; on Android and
-	/// Windows, it keeps playing. The mode can be changed while media plays. See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each
-	/// platform, and for media elements that play at the same time.
+	/// Windows, it keeps playing. The mode can be changed while media plays. In every mode, audible media pauses when the headphones that play it are
+	/// disconnected. See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
 	/// </remarks>
 	AudioInterruptionMode AudioInterruptionMode { get; }
 
 	/// <summary>
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
+	/// <remarks>
+	/// The media can pause without the app calling <see cref="MediaElement.Pause"/>. In every mode, audible media pauses when the headphones, or another device
+	/// that plays it, are disconnected. It stays paused until it is played again. See <see cref="Core.AudioInterruptionMode"/> for the differences between the
+	/// platforms, and for phone calls on Android.
+	/// </remarks>
 	MediaElementState CurrentState { get; }
 
 	/// <summary>

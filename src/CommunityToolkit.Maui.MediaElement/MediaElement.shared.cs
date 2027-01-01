@@ -324,8 +324,8 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// </summary>
 	/// <remarks>
 	/// The default is <see cref="Core.AudioInterruptionMode.Default"/>: on iOS, other apps' audio stops when the media element is created; on Android and
-	/// Windows, it keeps playing. The mode can be changed while media plays. See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each
-	/// platform, and for media elements that play at the same time.
+	/// Windows, it keeps playing. The mode can be changed while media plays. In every mode, audible media pauses when the headphones that play it are
+	/// disconnected. See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
 	/// </remarks>
 	public AudioInterruptionMode AudioInterruptionMode
 	{
@@ -545,9 +545,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		}
 	}
 
-	/// <summary>
-	/// Gets or sets the <see cref="CurrentState"/> of the media.
-	/// </summary>
+	/// <inheritdoc cref="IMediaElement.CurrentState"/>
 	public MediaElementState CurrentState
 	{
 		get => (MediaElementState)GetValue(CurrentStateProperty);
