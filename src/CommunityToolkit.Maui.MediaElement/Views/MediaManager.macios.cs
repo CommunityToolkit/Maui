@@ -1350,7 +1350,6 @@ public partial class MediaManager : IDisposable
 		// Pausing a paused player still reports its state, which would turn a stopped MediaElement into a paused one
 		if (Player is null
 			|| Player.TimeControlStatus is AVPlayerTimeControlStatus.Paused
-			|| MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.Default
 			|| !IsAudible)
 		{
 			return;

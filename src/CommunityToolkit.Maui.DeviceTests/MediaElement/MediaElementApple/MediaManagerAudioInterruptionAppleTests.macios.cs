@@ -508,12 +508,16 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	[Fact]
-	public async Task HeadphoneDisconnectPausesAudibleMixWithOthersMedia()
+	[Theory]
+	[InlineData(AudioInterruptionMode.Default)]
+	[InlineData(AudioInterruptionMode.DoNotMix)]
+	[InlineData(AudioInterruptionMode.MixWithOthers)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
+	public async Task HeadphoneDisconnectPausesAudibleMediaInEveryMode(AudioInterruptionMode mode)
 	{
 		// Arrange
 		SetupApple();
-		var mediaElement = CreateMediaElement(AudioInterruptionMode.MixWithOthers);
+		var mediaElement = CreateMediaElement(mode);
 
 		await HostAsync(mediaElement, async handler =>
 		{
@@ -535,43 +539,18 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// The mode change at the end shows that the same notification does pause
-	[Fact]
-	public async Task HeadphoneDisconnectLeavesDefaultModeMediaPlaying()
-	{
-		// Arrange
-		SetupApple();
-		var mediaElement = CreateMediaElement();
-
-		await HostAsync(mediaElement, async handler =>
-		{
-			var player = handler.Manager!.NativePlayer!;
-			await PlayLongAudioAsync(mediaElement, handler);
-
-			// Act
-			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
-
-			// Assert
-			Assert.Equal(1f, player.Rate);
-			await WaitUntilPlayingOnAsync(player);
-
-			// Act
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
-			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
-
-			// Assert
-			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Paused, () => $"The media was not paused: {mediaElement.CurrentState}.");
-		});
-	}
-
 	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public async Task HeadphoneDisconnectPausesInterruptWhenAudibleOnlyOnceAudible(bool isSilencedByMuting)
+	[InlineData(AudioInterruptionMode.Default, true)]
+	[InlineData(AudioInterruptionMode.DoNotMix, true)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, true)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, true)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, false)]
+	[InlineData(AudioInterruptionMode.Default, false)]
+	public async Task HeadphoneDisconnectPausesSilentMediaOnlyOnceAudible(AudioInterruptionMode mode, bool isSilencedByMuting)
 	{
 		// Arrange
 		SetupApple();
-		var mediaElement = CreateMediaElement(AudioInterruptionMode.InterruptWhenAudible, shouldMute: isSilencedByMuting);
+		var mediaElement = CreateMediaElement(mode, shouldMute: isSilencedByMuting);
 		mediaElement.Volume = isSilencedByMuting ? 1 : 0;
 
 		await HostAsync(mediaElement, async handler =>
