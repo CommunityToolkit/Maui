@@ -288,12 +288,13 @@ public partial class MauiDrawingViewTests
 			Assert.IsType<CanvasVirtualControl>(GetCanvasControl(view));
 		}, view => view.DrawAction = (canvas, rect) =>
 		{
+			// A clip changes CanvasSize for a moment, so this also catches a clip that doesn't restore the limited size
 			canvas.ClipRectangle(rect);
 			canvas.SetShadow(new SizeF(4, 4), 4, Colors.Black);
 			canvas.FillColor = red;
 			canvas.FillRectangle(20, 20, 100, 40);
 
-			// .NET MAUI makes the bitmap of a shadow as large as CanvasSize. In software Win2D accepts any size, so only this number shows a wrong one.
+			// .NET MAUI makes the bitmap of a shadow as large as CanvasSize. Software rendering also accepts the size of this view, so only this number shows a wrong one.
 			var platformCanvas = (W2DCanvas)canvas;
 			shadowBitmapHeights.Add(platformCanvas.Session.ConvertDipsToPixels((float)platformCanvas.CanvasSize.Height, CanvasDpiRounding.Round));
 		}, height: LargestBitmapSize + 1000);
