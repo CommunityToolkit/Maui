@@ -1284,6 +1284,12 @@ public partial class MediaManager : IDisposable
 
 	void TimeControlStatusChanged(NSObservedChange obj)
 	{
+		// Before the checks below: media that failed while it played no longer does, and must let the audio of other apps come back up
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.DuckOthers && Player is not null)
+		{
+			ApplyAudioInterruptionMode();
+		}
+
 		if (Player is null || Player.Status is AVPlayerStatus.Unknown
 						   || Player.CurrentItem?.Error is not null)
 		{
@@ -1301,11 +1307,6 @@ public partial class MediaManager : IDisposable
 		metaData?.SetMetadata(PlayerItem, MediaElement);
 
 		MediaElement.CurrentStateChanged(newState);
-
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.DuckOthers && Player is not null)
-		{
-			ApplyAudioInterruptionMode();
-		}
 	}
 
 
