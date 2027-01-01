@@ -354,20 +354,22 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		// Arrange
 		SetupApple();
 
-		await InvokeOnMainThreadAsync(() =>
+		await InvokeOnMainThreadAsync(async () =>
 		{
+			AssertNoManagerHoldsTheAudioSession();
 			var session = ResetAudioSession();
-			var mediaElement = CreateMediaElement();
-			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
-			mediaElement.ShouldMute = true;
+			var mediaElement = CreateMediaElement(AudioInterruptionMode.InterruptWhenAudible, shouldMute: true);
+			mediaElement.Source = ResourceSource(longAudioResource);
 			using var manager = CreateManager(mediaElement);
 			manager.CreatePlatformView();
+			await manager.UpdateSource();
 			Assert.Equal(ambient, session.Category.ToString());
 
 			// Act
 			manager.Play();
 
 			// Assert
+			Assert.True(manager.NativePlayer!.TimeControlStatus is not AVPlayerTimeControlStatus.Paused, "Play() did not start the player.");
 			Assert.Equal(ambient, session.Category.ToString());
 		});
 	}
@@ -381,13 +383,16 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		// Arrange
 		SetupApple();
 
-		await InvokeOnMainThreadAsync(() =>
+		await InvokeOnMainThreadAsync(async () =>
 		{
-			var mediaElement = CreateMediaElement();
-			mediaElement.AudioInterruptionMode = mode;
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			var mediaElement = CreateMediaElement(mode);
+			mediaElement.Source = ResourceSource(longAudioResource);
 			using var manager = CreateManager(mediaElement);
 			manager.CreatePlatformView();
-			var session = ResetAudioSession();
+			await manager.UpdateSource();
+			session.SetCategory(AVAudioSessionCategory.PlayAndRecord, 0);
 
 			// Act
 			mediaElement.ShouldMute = true;
@@ -397,7 +402,8 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			manager.Play();
 
 			// Assert
-			Assert.Equal(soloAmbient, session.Category.ToString());
+			Assert.True(manager.NativePlayer!.TimeControlStatus is not AVPlayerTimeControlStatus.Paused, "Play() did not start the player.");
+			Assert.Equal(playAndRecord, session.Category.ToString());
 		});
 	}
 
