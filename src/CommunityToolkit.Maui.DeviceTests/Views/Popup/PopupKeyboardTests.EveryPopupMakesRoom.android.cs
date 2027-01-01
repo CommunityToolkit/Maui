@@ -49,7 +49,7 @@ public partial class PopupKeyboardTests
 
 			layout.Add(entry);
 			await ShowPopupAsync(page, popup);
-			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entry));
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(entry);
 
 			// Act
 			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
@@ -111,7 +111,7 @@ public partial class PopupKeyboardTests
 			layout.Add(entry);
 			await ShowPopupAsync(page, lowerPopup);
 			await ShowPopupAsync(page, upperPopup);
-			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entry));
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(entry);
 
 			// Act
 			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
@@ -147,11 +147,11 @@ public partial class PopupKeyboardTests
 			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(editor);
 
 			// Assert
-			await AssertShowsWhollyAboveTheKeyboardAsync(editText, "Editor", keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(GetPlatformView(editor), "Editor", keyboardTop);
 
 			// Arrange
 			var heightBeforeTyping = editText.Height;
-			var distanceToKeyboard = keyboardTop - GetBottomOnScreen(editText);
+			var distanceToKeyboard = keyboardTop - GetBottomOnScreen(editor);
 			var newLines = string.Concat(Enumerable.Repeat("\nLine", distanceToKeyboard / editText.LineHeight + 3));
 
 			// Act
@@ -160,7 +160,7 @@ public partial class PopupKeyboardTests
 
 			// Assert
 			await AssertEventually(() => editText.Height > heightBeforeTyping + distanceToKeyboard, timeout, message: $"The Editor did not grow by more than the {distanceToKeyboard} px between it and the keyboard, so the test cannot fail.");
-			await AssertShowsWhollyAboveTheKeyboardAsync(editText, "Editor", keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(GetPlatformView(editor), "Editor", keyboardTop);
 		});
 	}
 

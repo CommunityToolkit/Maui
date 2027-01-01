@@ -73,7 +73,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		await RunInMauiWindowAsync(page, page, async _ =>
 		{
 			await ShowPopupAsync(page, popup);
-			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entries[^1]));
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(entries[^1]);
 
 			// Act
 			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entries[^1]);
@@ -102,7 +102,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			layout.Add(new BoxView { HeightRequest = page.Height * 0.7, WidthRequest = 200 });
 			layout.Add(entry);
 			await ShowPopupAsync(page, popup);
-			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entry));
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(entry);
 
 			// Act
 			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
@@ -115,7 +115,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			await entry.HideKeyboardAsync();
 
 			// Assert
-			await AssertEventually(() => GetBottomOnScreen(GetEditText(entry)) == entryBottomWithoutKeyboard, timeout, message: $"The popup did not go back to its place, where its entry ends at {entryBottomWithoutKeyboard}.");
+			await AssertEventually(() => GetBottomOnScreen(entry) == entryBottomWithoutKeyboard, timeout, message: $"The popup did not go back to its place, where its entry ends at {entryBottomWithoutKeyboard}.");
 
 			// Act
 			// The popup keeps panning until it closes, so the keyboard that opens again must show the entry too
@@ -146,7 +146,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			layout.Add(new BoxView { HeightRequest = page.Height * 0.6, WidthRequest = 200 });
 			layout.Add(lowEntry);
 			await ShowPopupAsync(page, popup);
-			var lowEntryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(lowEntry));
+			var lowEntryBottomWithoutKeyboard = GetBottomOnScreen(lowEntry);
 
 			// Act
 			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(topEntry);
@@ -269,7 +269,8 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 
 	static Popup CreatePopupWithScrollableEntries(out Entry[] entries, out Button button)
 	{
-		entries = [.. Enumerable.Range(1, 12).Select(static number => new Entry { Text = $"Entry {number}" })];
+		// More than a screen can show, so that the last entry and the button are behind where the keyboard opens on every emulator
+		entries = [.. Enumerable.Range(1, 30).Select(static number => new Entry { Text = $"Entry {number}" })];
 		button = new Button { Text = "Button below the entries" };
 		var layout = new VerticalStackLayout { WidthRequest = 200 };
 		foreach (var entry in entries)
@@ -331,8 +332,9 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		}, timeout, interval: 300, message: "The popup was never laid out.");
 	}
 
+	// Not the EditText: with Material 3 its GetGlobalVisibleRect answers for the taller TextInputLayout around it
 	static Task AssertShowsWhollyAboveTheKeyboardAsync(Entry entry, int keyboardTop) =>
-		AssertShowsWhollyAboveTheKeyboardAsync(GetEditText(entry), $"entry \"{entry.Text}\"", keyboardTop);
+		AssertShowsWhollyAboveTheKeyboardAsync(GetPlatformView(entry), $"entry \"{entry.Text}\"", keyboardTop);
 
 	static Task AssertShowsWhollyAboveTheKeyboardAsync(Button button, int keyboardTop) =>
 		AssertShowsWhollyAboveTheKeyboardAsync(GetPlatformView(button), $"button \"{button.Text}\"", keyboardTop);
@@ -358,8 +360,6 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 	}
 
 	static AView GetPlatformView(VisualElement view) => view.Handler?.PlatformView as AView ?? throw new InvalidOperationException("The view has no platform view.");
-
-	static AView GetEditText(Entry entry) => EditTextHelpers.GetEditText(entry);
 
 	static SoftInput GetSoftInputMode(Activity activity) => activity.Window?.Attributes?.SoftInputMode ?? throw new InvalidOperationException("The activity has no window.");
 
