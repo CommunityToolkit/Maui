@@ -44,7 +44,7 @@ namespace CommunityToolkit.Maui.Core;
 /// that played the sound, were unplugged or disconnected. It stays paused until it is played again. <c>MediaElement</c> doesn't pause silent media then.
 /// </para>
 /// <para>
-/// On Windows, the same applies to headphones that Windows lists as an output device of their own, unless the sound moves to other headphones. Windows
+/// On Windows, the same applies to headphones and other output devices that Windows lists as devices of their own, unless the sound moves to headphones. Windows
 /// doesn't tell apps about headphones in a jack that it doesn't list that way: the media then plays on.
 /// </para>
 /// </remarks>
