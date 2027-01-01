@@ -16,7 +16,7 @@ partial class MediaManager
 	static readonly TimeSpan deviceListDelay = TimeSpan.FromSeconds(1);
 
 	// Kept, because only the delegate that was added can be removed. UI thread only, like defaultAudioDeviceId
-	TypedEventHandler<object, DefaultAudioRenderDeviceChangedEventArgs>? defaultAudioDeviceChangedHandler;
+	TypedEventHandler<object, DefaultAudioRenderDeviceChangedEventArgs>? handleDefaultAudioDeviceChange;
 	string defaultAudioDeviceId = string.Empty;
 
 	/// <summary>
@@ -24,12 +24,10 @@ partial class MediaManager
 	/// </summary>
 	internal static bool IsAudioMovingAwayFromARemovedDevice(string previousDeviceId, string newDeviceId, IReadOnlyList<AudioOutputDevice> availableDevices)
 	{
-		var isPreviousDeviceAvailable = availableDevices.Any(device => string.Equals(device.Id, previousDeviceId, StringComparison.OrdinalIgnoreCase));
-
-		// A driver may remove the speakers while headphones are plugged in: the previous device is gone then, but the user has headphones on
+		// No loudspeaker takes over then: one headset can replace another, and a driver may remove the speakers while headphones are plugged in
 		var isNewDeviceHeadphones = availableDevices.Any(device => device.IsHeadphones && string.Equals(device.Id, newDeviceId, StringComparison.OrdinalIgnoreCase));
 
-		return previousDeviceId.Length > 0 && !isPreviousDeviceAvailable && !isNewDeviceHeadphones;
+		return previousDeviceId.Length > 0 && !IsListed(previousDeviceId, availableDevices) && !isNewDeviceHeadphones;
 	}
 
 	// The event is static, so the delegate must not keep a manager alive that is never disposed
@@ -38,26 +36,25 @@ partial class MediaManager
 		var weakManager = new WeakReference<MediaManager>(manager);
 		return (_, args) =>
 		{
-			if (args.Role is AudioDeviceRole.Default && weakManager.TryGetTarget(out var target))
+			if (weakManager.TryGetTarget(out var target))
 			{
-				var newDeviceId = args.Id;
-				target.Dispatcher.Dispatch(() => target.OnDefaultAudioDeviceChanged(newDeviceId, GetAvailableAudioDevicesAsync));
+				target.OnDefaultAudioDeviceChanged(args.Role, args.Id, GetAvailableAudioDevicesAsync);
 			}
 		};
 	}
 
 	internal void FollowDefaultAudioDevice()
 	{
-		if (mediaPlayer is null || defaultAudioDeviceChangedHandler is not null)
+		if (mediaPlayer is null || handleDefaultAudioDeviceChange is not null)
 		{
 			return;
 		}
 
 		try
 		{
-			var handler = CreateDefaultAudioDeviceChangedHandler(this);
-			MediaDevice.DefaultAudioRenderDeviceChanged += handler;
-			defaultAudioDeviceChangedHandler = handler;
+			var handleDeviceChange = CreateDefaultAudioDeviceChangedHandler(this);
+			MediaDevice.DefaultAudioRenderDeviceChanged += handleDeviceChange;
+			handleDefaultAudioDeviceChange = handleDeviceChange;
 			defaultAudioDeviceId = MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default);
 		}
 		catch (Exception exception)
@@ -66,8 +63,13 @@ partial class MediaManager
 		}
 	}
 
-	internal void OnDefaultAudioDeviceChanged(string newDeviceId, Func<Task<IReadOnlyList<AudioOutputDevice>>> getAvailableDevices) =>
-		PauseIfAudioDeviceWasRemoved(newDeviceId, getAvailableDevices).SafeFireAndForget(LogAudioDeviceFailure);
+	internal void OnDefaultAudioDeviceChanged(AudioDeviceRole role, string newDeviceId, Func<Task<IReadOnlyList<AudioOutputDevice>>> getAvailableDevices)
+	{
+		if (role is AudioDeviceRole.Default)
+		{
+			Dispatcher.Dispatch(() => PauseIfAudioDeviceWasRemoved(newDeviceId, getAvailableDevices).SafeFireAndForget(LogAudioDeviceFailure));
+		}
+	}
 
 	internal async Task PauseIfAudioDeviceWasRemoved(string newDeviceId, Func<Task<IReadOnlyList<AudioOutputDevice>>> getAvailableDevices)
 	{
@@ -79,22 +81,22 @@ partial class MediaManager
 			return;
 		}
 
-		var isDeviceRemoved = IsAudioMovingAwayFromARemovedDevice(previousDeviceId, newDeviceId, await getAvailableDevices());
-		if (!isDeviceRemoved)
+		var availableDevices = await getAvailableDevices();
+		if (IsListed(previousDeviceId, availableDevices) || !IsListed(defaultAudioDeviceId, availableDevices))
 		{
-			// Windows doesn't document whether an unplugged device leaves the list before or after the default device changes
+			// Windows doesn't document in which order it updates its device list and the default device: the list can be a moment behind
 			await Task.Delay(deviceListDelay);
-			isDeviceRemoved = IsAudioMovingAwayFromARemovedDevice(previousDeviceId, newDeviceId, await getAvailableDevices());
+			availableDevices = await getAvailableDevices();
 		}
 
-		// The media can have been paused, muted or released while the devices were listed
-		if (isDeviceRemoved && IsPlayingAudibly())
+		// While the devices were listed, headphones can have taken over, or the media can have been paused, muted or released
+		if (IsAudioMovingAwayFromARemovedDevice(previousDeviceId, defaultAudioDeviceId, availableDevices) && IsPlayingAudibly())
 		{
 			Pause();
 		}
 	}
 
-	static async Task<IReadOnlyList<AudioOutputDevice>> GetAvailableAudioDevicesAsync()
+	internal static async Task<IReadOnlyList<AudioOutputDevice>> GetAvailableAudioDevicesAsync()
 	{
 		// The cast: under NativeAOT, CsWinRT can't pass Windows the list type that the compiler makes for a collection expression
 		var devices = await DeviceInformation.FindAllAsync(MediaDevice.GetAudioRenderSelector(), (string[])[formFactorProperty]);
@@ -104,14 +106,17 @@ partial class MediaManager
 			device.Properties.TryGetValue(formFactorProperty, out var formFactor) && formFactor is headphonesFormFactor or headsetFormFactor;
 	}
 
+	static bool IsListed(string deviceId, IReadOnlyList<AudioOutputDevice> availableDevices) =>
+		availableDevices.Any(device => string.Equals(device.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+
 	bool IsPlayingAudibly() => mediaPlayer is not null && IsAudible && MediaElement.CurrentState is MediaElementState.Playing or MediaElementState.Buffering;
 
 	void StopFollowingDefaultAudioDevice()
 	{
-		if (defaultAudioDeviceChangedHandler is not null)
+		if (handleDefaultAudioDeviceChange is not null)
 		{
-			MediaDevice.DefaultAudioRenderDeviceChanged -= defaultAudioDeviceChangedHandler;
-			defaultAudioDeviceChangedHandler = null;
+			MediaDevice.DefaultAudioRenderDeviceChanged -= handleDefaultAudioDeviceChange;
+			handleDefaultAudioDeviceChange = null;
 		}
 	}
 

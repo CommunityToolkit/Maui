@@ -10,7 +10,7 @@ using Windows.Media.Playback;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// No test needs an audio device: the tests name the devices and list them, in place of Windows.
+// No test needs an audio device: most name and list the devices in place of Windows, and the one that asks Windows passes without any.
 [Category(TestCategory.MediaManagerWindows)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
@@ -18,6 +18,7 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	static readonly MediaManager.AudioOutputDevice speakers = new("speakers", IsHeadphones: false);
 	static readonly MediaManager.AudioOutputDevice display = new("display", IsHeadphones: false);
 	static readonly MediaManager.AudioOutputDevice headphones = new("headphones", IsHeadphones: true);
+	static readonly MediaManager.AudioOutputDevice headset = new("headset", IsHeadphones: true);
 
 	[Theory]
 	[InlineData("headphones", "speakers", "speakers", true)]
@@ -25,13 +26,15 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	[InlineData("headphones", "", "", true)]
 	[InlineData("speakers", "headphones", "headphones", false)]
 	[InlineData("speakers", "headphones", "speakers,headphones", false)]
+	[InlineData("speakers", "HEADPHONES", "headphones", false)]
+	[InlineData("headphones", "headset", "headset,speakers", false)]
 	[InlineData("display", "speakers", "speakers", true)]
 	[InlineData("", "speakers", "speakers", false)]
 	[InlineData("HEADPHONES", "speakers", "headphones,speakers", false)]
 	public void AudioMovesAwayFromARemovedDeviceOnlyWhenItIsGoneAndNoHeadphonesTakeOver(string previousDeviceId, string newDeviceId, string listedDeviceIds, bool expected)
 	{
 		// Arrange
-		MediaManager.AudioOutputDevice[] availableDevices = [.. new[] { speakers, display, headphones }.Where(device => listedDeviceIds.Split(',').Contains(device.Id))];
+		MediaManager.AudioOutputDevice[] availableDevices = [.. new[] { speakers, display, headphones, headset }.Where(device => listedDeviceIds.Split(',').Contains(device.Id))];
 
 		// Act
 		var isMovingAway = MediaManager.IsAudioMovingAwayFromARemovedDevice(previousDeviceId, newDeviceId, availableDevices);
@@ -99,6 +102,98 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 
 		// Assert
 		AssertNotPausedByTheManager(fixture);
+	}
+
+	[Fact]
+	public async Task HeadphonesThatTakeOverWhileTheAudioDevicesAreListedLeaveTheMediaPlaying()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await PlayThroughHeadphonesAsync();
+		await ChangeDefaultDeviceAsync(fixture, speakers, ListDevices(speakers, headphones));
+		var listCount = 0;
+
+		// Act
+		await ChangeDefaultDeviceAsync(fixture, display, async () =>
+		{
+			if (++listCount > 1)
+			{
+				return [display, headphones];
+			}
+
+			// The headphones take over before the first list is back, and that list doesn't have them yet
+			await fixture.Manager.PauseIfAudioDeviceWasRemoved(headphones.Id, ListDevices(display, headphones));
+			return [display];
+		});
+
+		// Assert
+		AotSafeAssert.Equal(2, listCount);
+		AssertNotPausedByTheManager(fixture);
+	}
+
+	[Fact]
+	public async Task MediaPlayedAgainRightAfterTheNewHeadsetLeftTooIsNotPausedAgain()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await PlayThroughHeadphonesAsync();
+		var listCount = 0;
+		var listHeadset = ListDevices(speakers, headset);
+		var listSpeakers = ListDevices(speakers);
+
+		// Act
+		// The headset takes over from the headphones, which are gone, and leaves a moment later
+		var headsetTakeOverTask = ChangeDefaultDeviceAsync(fixture, headset, () => ++listCount is 1 ? listHeadset() : listSpeakers());
+		await ChangeDefaultDeviceAsync(fixture, speakers, listSpeakers);
+
+		// Assert
+		await WaitUntilPausedAsync(fixture);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Play());
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, () => $"MediaElement.CurrentState is {fixture.View.CurrentState}, not Playing.");
+		await headsetTakeOverTask;
+
+		// Assert
+		AotSafeAssert.Equal(1, listCount);
+		AssertNotPausedByTheManager(fixture);
+	}
+
+	[Fact]
+	public async Task ListedAudioOutputsContainTheDefaultOutputThatWindowsNames()
+	{
+		// Act
+		var (defaultDeviceId, availableDevices) = await InvokeOnMainThreadAsync(async () =>
+		{
+			var devices = await MediaManager.GetAvailableAudioDevicesAsync();
+			return (MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default), devices);
+		});
+
+		// Assert
+		// A machine without an audio output names none and lists none
+		AotSafeAssert.Equal(defaultDeviceId.Length > 0, availableDevices.Any(device => string.Equals(device.Id, defaultDeviceId, StringComparison.OrdinalIgnoreCase)));
+	}
+
+	[Fact]
+	public async Task OnlyADefaultDeviceChangeRaisedOnAnotherThreadPausesTheMedia()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		var fixture = await PlayThroughHeadphonesAsync();
+
+		// Act
+		// Windows raises the event on a thread of its own
+		await Task.Run(() => fixture.Manager.OnDefaultAudioDeviceChanged(AudioDeviceRole.Communications, speakers.Id, ListDevices(speakers)));
+		await FlushDispatcherAsync();
+
+		// Assert
+		AssertNotPausedByTheManager(fixture);
+
+		// Act
+		await Task.Run(() => fixture.Manager.OnDefaultAudioDeviceChanged(AudioDeviceRole.Default, speakers.Id, ListDevices(speakers)));
+
+		// Assert
+		await WaitUntilPausedAsync(fixture);
 	}
 
 	[Theory]
@@ -218,7 +313,7 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 		var failure = new InvalidOperationException("No devices");
 
 		// Act
-		await InvokeOnMainThreadAsync(() => fixture.Manager.OnDefaultAudioDeviceChanged(speakers.Id,
+		await InvokeOnMainThreadAsync(() => fixture.Manager.OnDefaultAudioDeviceChanged(AudioDeviceRole.Default, speakers.Id,
 			() => Task.FromException<IReadOnlyList<MediaManager.AudioOutputDevice>>(failure)));
 
 		// Assert
@@ -264,7 +359,7 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 		SetupWindowsBuilder();
 
 		// Act
-		var (handler, managerReference) = await InvokeOnMainThreadAsync(() => SubscribeNewManager());
+		var (handleDeviceChange, managerReference) = await InvokeOnMainThreadAsync(() => SubscribeNewManager());
 
 		// Assert
 		try
@@ -273,7 +368,7 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 		}
 		finally
 		{
-			MediaDevice.DefaultAudioRenderDeviceChanged -= handler;
+			MediaDevice.DefaultAudioRenderDeviceChanged -= handleDeviceChange;
 		}
 	}
 
@@ -295,7 +390,7 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 	}
 
 	static object? GetDeviceChangedHandler(WinMediaManagerFixture fixture) =>
-		WinMediaReflection.GetField<object?>(fixture.Manager, "defaultAudioDeviceChangedHandler");
+		WinMediaReflection.GetField<object?>(fixture.Manager, "handleDefaultAudioDeviceChange");
 
 	// Plays a looping clip quietly, with headphones as the default device whatever devices the machine has
 	async Task<WinMediaManagerFixture> PlayThroughHeadphonesAsync(Action<MediaElement>? configure = null)
@@ -330,11 +425,11 @@ public class MediaManagerAudioDeviceWindowsTests : WinMediaTestBase
 
 	// Not inlined into the test body: the manager must be unreachable when the collection starts.
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	(TypedEventHandler<object, DefaultAudioRenderDeviceChangedEventArgs> Handler, WeakReference ManagerReference) SubscribeNewManager()
+	(TypedEventHandler<object, DefaultAudioRenderDeviceChangedEventArgs> HandleDeviceChange, WeakReference ManagerReference) SubscribeNewManager()
 	{
 		var manager = new WinMediaManager(MauiContext, new MediaElement(), TestDispatcher.Current);
-		var handler = MediaManager.CreateDefaultAudioDeviceChangedHandler(manager);
-		MediaDevice.DefaultAudioRenderDeviceChanged += handler;
-		return (handler, new WeakReference(manager));
+		var handleDeviceChange = MediaManager.CreateDefaultAudioDeviceChangedHandler(manager);
+		MediaDevice.DefaultAudioRenderDeviceChanged += handleDeviceChange;
+		return (handleDeviceChange, new WeakReference(manager));
 	}
 }
