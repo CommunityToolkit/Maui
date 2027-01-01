@@ -289,7 +289,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		var (fixture, _) = await PublishSystemMediaSessionOfTheOtherAppAsync();
+		var (fixture, _) = await PublishPlayingSystemMediaSessionAsync();
 
 		// Act & Assert
 		await WaitUntilAskedToPauseAsync(fixture.View);
@@ -300,7 +300,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		var (fixture, session) = await PublishSystemMediaSessionOfTheOtherAppAsync();
+		var (fixture, session) = await PublishPlayingSystemMediaSessionAsync();
 		await WaitUntilAskedToPauseAsync(fixture.View);
 		fixture.Player!.SystemMediaTransportControls.PlaybackStatus = MediaPlaybackStatus.Paused;
 		await AssertionExtensions.AssertEventually(
@@ -332,7 +332,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 	{
 		// Arrange
 		SetupWindowsBuilder();
-		var (fixture, session) = await PublishSystemMediaSessionOfTheOtherAppAsync();
+		var (fixture, session) = await PublishPlayingSystemMediaSessionAsync();
 
 		// Shows that Windows finds the session, so that a session that nobody finds can't pass this test
 		await WaitUntilAskedToPauseAsync(fixture.View);
@@ -519,8 +519,8 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Playing, () => $"MediaElement.CurrentState is {fixture.View.CurrentState}, not Playing.");
 	}
 
-	// The media session of the test app stands for another app's media: Windows lists it as Playing, with a pause button
-	async Task<(WinMediaManagerFixture Fixture, GlobalSystemMediaTransportControlsSession Session)> PublishSystemMediaSessionOfTheOtherAppAsync()
+	// The only media session that a test can publish: this app's, which plays the role of another app's where IsThisApp is the condition to pause
+	async Task<(WinMediaManagerFixture Fixture, GlobalSystemMediaTransportControlsSession Session)> PublishPlayingSystemMediaSessionAsync()
 	{
 		await RequireMediaPlayerAsync();
 		var token = $"test-{Guid.NewGuid():N}";
@@ -536,7 +536,7 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 		return (fixture, session);
 	}
 
-	// Asks as for another app, which IsThisApp stands for here. Asked again and again, because a lookup can miss a new session (CommunityToolkit/Maui#3519)
+	// Asks this app's session to pause, as that of another app. Again and again, because a lookup can miss a new session (CommunityToolkit/Maui#3519)
 	static async Task WaitUntilAskedToPauseAsync(MediaElement view)
 	{
 		var pauseRequestedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
