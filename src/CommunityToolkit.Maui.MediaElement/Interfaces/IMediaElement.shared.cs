@@ -43,9 +43,13 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	Aspect Aspect { get; }
 
 	/// <summary>
-	/// Gets the audio interruption mode that controls how this media element
-	/// interacts with audio from other applications.
+	/// Gets whether this media element stops the audio of other apps, such as the user's music, or plays together with it.
 	/// </summary>
+	/// <remarks>
+	/// The default is <see cref="Core.AudioInterruptionMode.Default"/>: on iOS, other apps' audio stops when the media element is created; on Android and
+	/// Windows, it keeps playing. The mode can be changed while media plays. See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each
+	/// platform, and for media elements that play at the same time.
+	/// </remarks>
 	AudioInterruptionMode AudioInterruptionMode { get; }
 
 	/// <summary>
