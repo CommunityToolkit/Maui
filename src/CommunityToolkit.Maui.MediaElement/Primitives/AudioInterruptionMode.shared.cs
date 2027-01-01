@@ -14,8 +14,8 @@ namespace CommunityToolkit.Maui.Core;
 /// iOS: <see cref="Default"/> stops other apps' audio when the <c>MediaElement</c> is created. <see cref="DoNotMix"/> and an audible
 /// <see cref="InterruptWhenAudible"/> wait until their media starts to play. While media plays, a change of the mode,
 /// <see cref="IMediaElement.ShouldMute"/> or <see cref="IMediaElement.Volume"/> applies at once. While it is paused, such a change doesn't stop other apps'
-/// audio until the media plays, unless the new mode is <see cref="Default"/>. While the modes in use let other apps' audio play, iOS may not show the
-/// media's controls on the lock screen and in Control Center.
+/// audio until the media plays, unless the new mode is <see cref="Default"/>. While the media that plays lets other apps' audio play, iOS may not show
+/// media controls on the lock screen and in Control Center, also not for paused media in another mode.
 /// </description></item>
 /// <item><description>
 /// Mac Catalyst: <c>MediaElement</c> sets up the audio in the same way as on iOS. Whether that stops other apps' audio is up to macOS.
@@ -32,7 +32,7 @@ namespace CommunityToolkit.Maui.Core;
 /// <para>
 /// On iOS and Mac Catalyst, all <c>MediaElement</c>s of an app share one audio session. When several play, the strongest mode applies to all of them:
 /// <see cref="Default"/>, <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> win over <see cref="MixWithOthers"/>, which wins over a
-/// silent <see cref="InterruptWhenAudible"/>. On iOS, a <see cref="Default"/> one stops other apps' audio when it is created, whatever modes the others use.
+/// silent <see cref="InterruptWhenAudible"/>. When one pauses, ends or is closed, the strongest mode of those that still play applies. On iOS, a <see cref="Default"/> one stops other apps' audio when it is created, whatever modes the others use.
 /// A category that the app itself sets on that session after the <c>MediaElement</c> was created, for example to record audio, stays in place when the media
 /// plays. It then decides whether other apps' audio stops. Changing the mode replaces it, at the latest when the media plays again. Only a change between
 /// <see cref="DoNotMix"/> and an audible <see cref="InterruptWhenAudible"/> leaves it in place, because both use the same category.
