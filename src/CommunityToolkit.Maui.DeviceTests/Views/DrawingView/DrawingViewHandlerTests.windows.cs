@@ -95,7 +95,7 @@ public partial class DrawingViewHandlerTests
 				// Assert
 				await AssertionExtensions.AssertEventually(() => requestedRegions.Exists(IsAtTheBottom), timeout: 5000, message: "The bottom of the view was never requested.");
 				await DrawingViewTestPlatform.WaitForDrawsToSettleAsync(() => drawCount);
-				Assert.Equal(requestedRegions.Count, drawCount);
+				AotSafeAssert.Equal(requestedRegions.Count, drawCount);
 			}
 			finally
 			{

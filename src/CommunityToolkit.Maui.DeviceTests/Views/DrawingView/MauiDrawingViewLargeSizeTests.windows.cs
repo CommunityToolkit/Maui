@@ -179,7 +179,7 @@ public partial class MauiDrawingViewTests
 		var limit = softwareDevice.GetBitmapSizeLimitInPixels();
 
 		// Assert
-		Assert.Equal(16_384, limit);
+		AotSafeAssert.Equal(16_384, limit);
 	}
 
 	[Theory]
@@ -199,7 +199,7 @@ public partial class MauiDrawingViewTests
 			// Assert
 			var mirroredX = Vector2.Transform(new Vector2(20, 0), Assert.NotNull(drawnTransform)).X;
 			Assert.InRange(mirroredX, DrawingViewTestPlatform.DefaultWidth - 20.1, DrawingViewTestPlatform.DefaultWidth - 19.9);
-			Assert.Equal(isLargerThanABitmap, GetCanvasControl(view) is CanvasVirtualControl);
+			AotSafeAssert.Equal(isLargerThanABitmap, GetCanvasControl(view) is CanvasVirtualControl);
 		}, view =>
 		{
 			view.FlowDirection = Microsoft.UI.Xaml.FlowDirection.RightToLeft;
@@ -318,7 +318,7 @@ public partial class MauiDrawingViewTests
 		drawable.Draw(new W2DCanvas { Session = session }, new RectF(PointF.Zero, size));
 
 		// Assert
-		Assert.Equal(hasImage, GetLinesLayer(view).HasImage);
+		AotSafeAssert.Equal(hasImage, GetLinesLayer(view).HasImage);
 	});
 
 	[Fact]
@@ -356,7 +356,7 @@ public partial class MauiDrawingViewTests
 		// Assert
 		var line = Assert.Single(view.Lines);
 		Assert.Same(line, Assert.Single(recorder.Completed));
-		Assert.Equal(0, recorder.Cancelled);
+		AotSafeAssert.Equal(0, recorder.Cancelled);
 		AssertPoint(20, 20, line.Points[0]);
 		AssertPoint(100, 80, line.Points[^1]);
 	}));

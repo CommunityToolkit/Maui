@@ -73,7 +73,7 @@ public static partial class DrawingViewService
 		// "is not <=" also rejects NaN
 		if (imageSize.Width * imageSize.Height is not <= maximumImagePixels)
 		{
-			throw new ArgumentException($"An image of {imageSize.Width} x {imageSize.Height} pixels is too large. Use a smaller desired size.", nameof(desiredSize));
+			throw new ArgumentException(FormattableString.Invariant($"An image of {imageSize.Width} x {imageSize.Height} pixels is too large. Use a smaller desired size."), nameof(desiredSize));
 		}
 
 		if (IsLargerThanABitmap(device, drawing.Size) || IsLargerThanABitmap(device, imageSize))
