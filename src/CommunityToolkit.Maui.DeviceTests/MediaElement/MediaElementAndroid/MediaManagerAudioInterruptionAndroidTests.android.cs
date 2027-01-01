@@ -325,12 +325,12 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// Default keeps today's behavior, in which unplugging headphones doesn't pause playback
 	[Theory]
-	[InlineData(AudioInterruptionMode.DoNotMix, true)]
-	[InlineData(AudioInterruptionMode.MixWithOthers, true)]
-	[InlineData(AudioInterruptionMode.Default, false)]
-	public async Task UnpluggingHeadphonesPausesAudiblePlaybackInEveryModeExceptDefault(AudioInterruptionMode mode, bool shouldPause)
+	[InlineData(AudioInterruptionMode.Default)]
+	[InlineData(AudioInterruptionMode.DoNotMix)]
+	[InlineData(AudioInterruptionMode.MixWithOthers)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
+	public async Task UnpluggingHeadphonesPausesAudiblePlaybackInEveryMode(AudioInterruptionMode mode)
 	{
 		// Arrange
 		SetupProbeBuilder();
@@ -345,28 +345,32 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			SendAudioBecomingNoisy(player);
 
 			// Assert
-			if (shouldPause)
-			{
-				await WaitForStateAsync(mediaElement, MediaElementState.Paused);
-				Assert.False(player.PlayWhenReady);
-			}
-			else
-			{
-				await WaitUntilStillPlayingAsync(mediaElement);
-				Assert.True(player.PlayWhenReady);
-			}
+			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+			Assert.False(player.PlayWhenReady);
 		});
 	}
 
-	[Fact]
-	public async Task UnpluggingHeadphonesPausesMixWithOthersOnlyOnceUnmuted()
+	[Theory]
+	[InlineData(AudioInterruptionMode.Default, true)]
+	[InlineData(AudioInterruptionMode.DoNotMix, true)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, true)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, true)]
+	[InlineData(AudioInterruptionMode.Default, false)]
+	public async Task UnpluggingHeadphonesPausesSilentPlaybackOnlyOnceAudible(AudioInterruptionMode mode, bool isSilencedByMuting)
 	{
 		// Arrange
 		SetupProbeBuilder();
 		var mediaElement = await CreateAutoPlayingMediaElementAsync(element =>
 		{
-			element.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
-			element.ShouldMute = true;
+			element.AudioInterruptionMode = mode;
+			if (isSilencedByMuting)
+			{
+				element.ShouldMute = true;
+			}
+			else
+			{
+				element.Volume = 0;
+			}
 		});
 
 		await WithHandlerAsync(mediaElement, async _ =>
@@ -382,7 +386,15 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			Assert.True(player.PlayWhenReady);
 
 			// Act
-			mediaElement.ShouldMute = false;
+			if (isSilencedByMuting)
+			{
+				mediaElement.ShouldMute = false;
+			}
+			else
+			{
+				mediaElement.Volume = 1;
+			}
+
 			SendAudioBecomingNoisy(player);
 
 			// Assert
@@ -392,7 +404,29 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 	}
 
 	[Fact]
-	public async Task SettingTheModeBackToDefaultGivesUpAudioFocusAndHeadphoneHandling()
+	public async Task UnpluggingHeadphonesLeavesPlaybackAloneOnceMuted()
+	{
+		// Arrange
+		SetupProbeBuilder();
+		var mediaElement = await CreateAutoPlayingMediaElementAsync(element => element.AudioInterruptionMode = AudioInterruptionMode.Default);
+
+		await WithHandlerAsync(mediaElement, async _ =>
+		{
+			await WaitUntilPlayedLongEnoughAsync(mediaElement);
+			var player = GetPlayer(mediaElement);
+
+			// Act
+			mediaElement.ShouldMute = true;
+			SendAudioBecomingNoisy(player);
+
+			// Assert
+			await WaitUntilStillPlayingAsync(mediaElement);
+			Assert.True(player.PlayWhenReady);
+		});
+	}
+
+	[Fact]
+	public async Task SettingTheModeBackToDefaultGivesUpAudioFocusButNotHeadphoneHandling()
 	{
 		// Arrange
 		SetupProbeBuilder();
@@ -406,11 +440,17 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.Default;
 			using var otherPlayer = new AudioFocusHolder();
-			SendAudioBecomingNoisy(player);
 
 			// Assert
 			await WaitUntilStillPlayingAsync(mediaElement);
 			Assert.True(player.PlayWhenReady);
+
+			// Act
+			SendAudioBecomingNoisy(player);
+
+			// Assert
+			await WaitForStateAsync(mediaElement, MediaElementState.Paused);
+			Assert.False(player.PlayWhenReady);
 		});
 	}
 

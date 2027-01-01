@@ -74,7 +74,7 @@ public partial class MediaManager
 #endif
 
 #if ANDROID
-	// What IsAudible was when the mode was last applied: a mode that depends on it reapplies only when that changes, so dragging a volume
+	// What IsAudible was when the mode was last applied: InterruptWhenAudible reapplies it only when that changes, so dragging a volume
 	// slider doesn't set the audio attributes many times a second
 	bool? wasAudibleWhenApplied;
 #endif

@@ -957,7 +957,6 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			if (hasAppliedAudioAttributes)
 			{
 				Player.SetAudioAttributes(AudioAttributes.Default, false);
-				Player.SetHandleAudioBecomingNoisy(false);
 				hasAppliedAudioAttributes = false;
 			}
 
@@ -989,16 +988,16 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		if (audioAttributes is not null)
 		{
 			Player.SetAudioAttributes(audioAttributes, shouldHandleAudioFocus);
-
-			// Audible media must not carry on through the speaker when headphones are unplugged, also when it mixes with other apps' audio
-			Player.SetHandleAudioBecomingNoisy(shouldHandleAudioFocus || IsAudible);
 			hasAppliedAudioAttributes = true;
 		}
 	}
 
 	void UpdateAudioHandlingForAudibility()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible or Core.AudioInterruptionMode.MixWithOthers
+		// Audible media must not carry on through the speaker when headphones are unplugged
+		Player?.SetHandleAudioBecomingNoisy(IsAudible);
+
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible
 			&& IsAudible != wasAudibleWhenApplied)
 		{
 			PlatformUpdateAudioInterruptionMode();
