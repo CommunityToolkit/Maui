@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Android.Views;
 using Android.Widget;
 using AndroidX.Core.View;
 using AndroidRect = Android.Graphics.Rect;
@@ -23,7 +22,18 @@ sealed class PopupFocusedField(AndroidView popupView)
 
 	public static int GetBottomInWindow(AndroidView view) => GetTopInWindow(view) + view.Height;
 
-	public bool HasScrollingContent() => ContainsScrollingView(popupView);
+	public bool IsInsideScrollingContent()
+	{
+		for (var parent = popupView.FindFocus()?.Parent; parent is AndroidView parentView && parentView != popupView; parent = parentView.Parent)
+		{
+			if (parentView is IScrollingView or AbsListView)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	public bool IsTextFieldFocused() => TryGetTextField(out _);
 
@@ -110,27 +120,6 @@ sealed class PopupFocusedField(AndroidView popupView)
 		}
 
 		return true;
-	}
-
-	static bool ContainsScrollingView(AndroidView view)
-	{
-		if (view is IScrollingView or AbsListView)
-		{
-			return true;
-		}
-
-		if (view is ViewGroup viewGroup)
-		{
-			for (var index = 0; index < viewGroup.ChildCount; index++)
-			{
-				if (viewGroup.GetChildAt(index) is AndroidView child && ContainsScrollingView(child))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
 	}
 
 	static AndroidView? FindScrollContainerForCursor(AndroidView field, int keyboardTop)
