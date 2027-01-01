@@ -442,6 +442,42 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		Assert.Equal(MediaElementState.Stopped, fixture.View.CurrentState);
 	}
 
+	// A player that reaches the end without looping settles in Paused. Windows chooses whether that comes before or after MediaEnded, so this test
+	// sets the order that the test above cannot force.
+	[Fact]
+	public async Task PausedThatThePlayerReportsAfterTheEndOfTheMediaDoesNotOverwriteStopped()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var (paused, failure) = await WinMediaPlainPlayer.OpenAsync(WinMediaAssets.VideoUri, TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds));
+		await using var pausedPlayer = paused;
+		Assert.True(failure is null, $"A plain MediaPlayer did not open the clip: {failure}");
+		var pausedSession = pausedPlayer.Player.PlaybackSession;
+		await WaitUntilAsync(() => pausedSession.PlaybackState is MediaPlaybackState.Paused, "The plain player did not come to rest in Paused.");
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaEnded", player, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+
+			// Act
+			WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", pausedSession, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(MediaElementState.Stopped, view.CurrentState);
+		});
+	}
+
 	[Fact]
 	public async Task ShouldAutoPlayStartsPlaybackWhenTheMediaOpens()
 	{
@@ -2619,6 +2655,23 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	}
 
 	[Fact]
+	public async Task NextSourceAfterAFailedOneReportsItsStates()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireDecoderAsync();
+		var fixture = await CreateManagerAsync();
+		await SetSourceAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.CorruptPath), fixture.Manager);
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Failed, "The corrupt file was never reported as Failed.");
+
+		// Act
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+
+		// Assert
+		await WaitUntilAsync(() => fixture.View.CurrentState is MediaElementState.Paused, "The state of the next source was not reported after a failed one.");
+	}
+
+	[Fact]
 	public Task MediaFailedMessageContainsTheErrorMessageThePlatformDelivered() =>
 		AssertTheArmOfTheFirstFailureThatReachesItAsync(
 			observation => !string.IsNullOrWhiteSpace(observation.ErrorMessage),
@@ -2741,6 +2794,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	{
 		await RequireDecoderAsync();
 
+		string? clipThatPlays = null;
+
 		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
 		{
 			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
@@ -2754,12 +2809,17 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				plain.Player.Play();
 				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
 				{
-					return path;
+					clipThatPlays = path;
+					break;
 				}
 			}
 		}
 
-		throw new SkipException("This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
+		DeviceTestCapabilities.Require(
+			DeviceTestCapabilities.MediaPlayback,
+			clipThatPlays is not null,
+			"This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
+		return clipThatPlays;
 	}
 
 	// The seek raised PositionChanged, whose update copied the native position already. Taken back to the start in the same turn of the UI thread as

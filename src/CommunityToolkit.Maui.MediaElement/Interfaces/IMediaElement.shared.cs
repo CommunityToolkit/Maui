@@ -203,8 +203,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// these exceptions is reported through MediaFailed, without setting <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/> (see
 	/// <see cref="MediaFailed(MediaFailedEventArgs)"/>). The events that the player raises afterwards, for example MediaOpened once the media is
 	/// ready to play, are not part of the change. On Windows that includes <see cref="StateChanged"/> for <see cref="MediaElementState.Opening"/>,
-	/// which the player raises there. On Windows an exception that a handler throws for an event of the player can end the app, so catch it in the
-	/// handler: only an exception of a MediaOpened handler is caught and logged.
+	/// which the player raises there. An exception that a handler throws for an event of the player can end the app, so catch it in the handler:
+	/// only an exception of a MediaOpened handler is always caught and logged.
 	/// </para>
 	/// <para>
 	/// On Android, when the system refuses to start the foreground service of the media notification (see
