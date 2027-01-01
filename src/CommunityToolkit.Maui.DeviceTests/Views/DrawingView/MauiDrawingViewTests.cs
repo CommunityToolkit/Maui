@@ -614,6 +614,128 @@ public partial class MauiDrawingViewTests : CommunityToolkitHandlerTestBase
 		DrawingPixelAssert.ColorAtUnits(rawImage, probe.X, probe.Y, red, because: "the unsmoothed line follows the raw segment");
 	});
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public Task EditingARenderedLineChangesHowItIsRendered(bool hasLineWithManyPoints) => WithViewAsync(async view =>
+	{
+		// Arrange
+		view.Paint = new SolidPaint(white);
+		var line = CreateLine((20, 20), (180, 20));
+		view.Lines.Add(line);
+		if (hasLineWithManyPoints)
+		{
+			view.Lines.Add(CreateLineWithManyPoints(y: 95));
+		}
+
+		var image = await RenderAsync(view);
+		DrawingPixelAssert.SegmentHasColor(image, (30, 20), (170, 20), red, because: "the line is rendered before it is edited");
+
+		// Act
+		line.Points[0] = new(20, 60);
+		line.Points[1] = new(180, 60);
+		line.LineColor = blue;
+		line.LineWidth = 20;
+		view.Paint = new SolidPaint(white); // redraws the view
+		image = await RenderAsync(view);
+
+		// Assert
+		DrawingPixelAssert.SegmentHasColor(image, (30, 53), (170, 53), blue, because: "the line has its new points, color and width");
+		DrawingPixelAssert.DoesNotContainColor(image, red, because: "nothing is left of the line as it was");
+	});
+
+	[Fact]
+	public Task LinesAddedToAndRemovedFromALargeDrawingAreRendered() => WithViewAsync(async view =>
+	{
+		// Arrange
+		view.Paint = new SolidPaint(white);
+		view.LineColor = red;
+		view.LineWidth = 10;
+		view.IsMultiLineModeEnabled = true;
+		view.Lines.Add(CreateLineWithManyPoints(y: 90));
+		await RenderAsync(view);
+
+		// Act
+		Stroke(view, (20, 20), (180, 20));
+		Stroke(view, (20, 50), (180, 50));
+		var image = await RenderAsync(view);
+
+		// Assert
+		DrawingPixelAssert.SegmentHasColor(image, (30, 20), (170, 20), red, because: "the first drawn line is rendered");
+		DrawingPixelAssert.SegmentHasColor(image, (30, 50), (170, 50), red, because: "the second drawn line is rendered");
+		DrawingPixelAssert.SegmentHasColor(image, (30, 90), (170, 90), blue, because: "the line that was there before is still rendered");
+
+		// Act
+		view.Lines.RemoveAt(1);
+		image = await RenderAsync(view);
+
+		// Assert
+		DrawingPixelAssert.SegmentHasColor(image, (30, 20), (170, 20), white, because: "the first drawn line was removed");
+		DrawingPixelAssert.SegmentHasColor(image, (30, 50), (170, 50), red, because: "the second drawn line stays");
+		DrawingPixelAssert.SegmentHasColor(image, (30, 90), (170, 90), blue, because: "the line that was there before stays");
+	});
+
+	[Fact]
+	public Task LargeDrawingIsRenderedAboveTheCurrentBackgroundAndDrawAction() => WithViewAsync(async view =>
+	{
+		// Arrange
+		view.Lines.Add(CreateLineWithManyPoints(y: 50));
+		await RenderAsync(view);
+
+		// Act
+		view.Paint = new SolidPaint(white);
+		view.DrawAction = (canvas, _) =>
+		{
+			canvas.FillColor = red;
+			canvas.FillRectangle(0, 0, 100, 100);
+		};
+		var image = await RenderAsync(view);
+
+		// Assert
+		DrawingPixelAssert.ColorAtUnits(image, 50, 20, red, because: "the new DrawAction is rendered");
+		DrawingPixelAssert.ColorAtUnits(image, 150, 20, white, because: "the new background is rendered");
+		DrawingPixelAssert.SegmentHasColor(image, (30, 50), (170, 50), blue, because: "the line is above both");
+	});
+
+	[Fact]
+	public Task OnlyALargeDrawingKeepsAnImageOfItsLines() => WithViewAsync(async view =>
+	{
+		// Arrange
+		view.IsMultiLineModeEnabled = true;
+		view.Lines.Add(CreateLine((20, 20), (180, 20)));
+
+		// Act
+		await RenderAsync(view);
+
+		// Assert
+		Assert.False(GetLinesLayer(view).HasImage);
+
+		// Act
+		view.Lines.Add(CreateLineWithManyPoints(y: 50));
+		await RenderAsync(view);
+
+		// Assert
+		Assert.True(GetLinesLayer(view).HasImage);
+
+		// Act
+		view.Lines.Clear();
+		await RenderAsync(view);
+
+		// Assert
+		Assert.False(GetLinesLayer(view).HasImage);
+
+		// Arrange
+		view.Lines.Add(CreateLineWithManyPoints(y: 50));
+		await RenderAsync(view);
+		Assert.True(GetLinesLayer(view).HasImage);
+
+		// Act
+		view.CleanUp();
+
+		// Assert
+		Assert.False(GetLinesLayer(view).HasImage);
+	});
+
 	[Fact]
 	public Task InitializeAssignsTheNativeDrawable() => WithViewAsync(async view =>
 	{
@@ -833,6 +955,25 @@ public partial class MauiDrawingViewTests : CommunityToolkitHandlerTestBase
 
 		DrawingViewTestPlatform.TouchUp(view, points[^1].X, points[^1].Y);
 	}
+
+	static MauiDrawingLine CreateLine(params (float X, float Y)[] points) => new()
+	{
+		LineColor = red,
+		LineWidth = 10,
+		ShouldSmoothPathWhenDrawn = false,
+		Points = [.. points.Select(point => new PointF(point.X, point.Y))]
+	};
+
+	static MauiDrawingLine CreateLineWithManyPoints(float y) => new()
+	{
+		LineColor = blue,
+		LineWidth = 10,
+		ShouldSmoothPathWhenDrawn = false,
+		Points = [.. Enumerable.Range(0, 1000).Select(index => new PointF(20 + (index * 0.16f), y))]
+	};
+
+	static MauiDrawingLinesLayer GetLinesLayer(MauiDrawingView view) =>
+		(MauiDrawingLinesLayer)typeof(MauiDrawingView).GetField("linesLayer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
 
 	static double DistanceToPolyline(PointF point, IList<PointF> polyline)
 	{

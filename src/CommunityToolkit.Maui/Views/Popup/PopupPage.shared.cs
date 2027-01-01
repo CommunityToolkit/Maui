@@ -214,7 +214,7 @@ partial class PopupPage : ContentPage, IQueryAttributable
 
 		var popupConfirmedPoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-		await navigationSemaphoreSlim.WaitAsync(token);
+		await AcquireNavigationSemaphoreAsync(token);
 
 		// An earlier CloseAsync or navigation closed the popup, or started to remove it, while this CloseAsync waited for the semaphore: continuing would throw, because the popup is no longer on the ModalStack.
 		// The semaphore is released first, because waiting for the removal must not block the other popups of the app
@@ -434,6 +434,18 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// If either value is false, do not dismiss Popup
 	static bool GetCanBeDismissedByTappingOutsideOfPopup(in Popup popup, in IPopupOptions popupOptions) => popup.CanBeDismissedByTappingOutsideOfPopup & popupOptions.CanBeDismissedByTappingOutsideOfPopup;
 
+	static async Task AcquireNavigationSemaphoreAsync(CancellationToken token)
+	{
+		await navigationSemaphoreSlim.WaitAsync(token);
+
+		// SemaphoreSlim cancels a wait on the thread pool, so the semaphore can still be handed to this wait after the token is canceled
+		if (token.IsCancellationRequested)
+		{
+			navigationSemaphoreSlim.Release();
+			token.ThrowIfCancellationRequested();
+		}
+	}
+
 	void StartShowing(INavigation navigation)
 	{
 		lock (popupPagesBeingShownLock)
@@ -467,16 +479,9 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	{
 		try
 		{
-			var semaphoreTask = navigationSemaphoreSlim.WaitAsync(token);
+			var semaphoreTask = AcquireNavigationSemaphoreAsync(token);
 			navigationRequestedSource.TrySetResult();
 			await semaphoreTask;
-
-			// The semaphore can be handed to this wait at the same time as the token is canceled
-			if (token.IsCancellationRequested)
-			{
-				navigationSemaphoreSlim.Release();
-				token.ThrowIfCancellationRequested();
-			}
 		}
 		catch
 		{
