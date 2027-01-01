@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using Android.Content;
 using Android.OS;
 using Android.Views;
+using Android.Views.InputMethods;
 using CommunityToolkit.Maui.Core.Platform;
 using CommunityToolkit.Maui.Views;
+using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using Xunit.Sdk;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
@@ -19,6 +22,9 @@ public partial class PopupKeyboardTests
 	// Layout rounds each view to whole pixels, and Android's opening curve overshoots by a pixel or two
 	const int positionTolerance = 3;
 
+	// Less than the popup's bottom padding and margin, so a popup that shrinks for the keyboard would cut off an entry that ends this high above it
+	const int entryDistanceAboveKeyboardInDips = 20;
+
 	// So slow that a move with the keyboard cannot be mistaken for the 250 ms in which Android pans a window
 	const float keyboardAnimationSlowDown = 20;
 
@@ -30,6 +36,7 @@ public partial class PopupKeyboardTests
 	static readonly TimeSpan transitionTimeout = TimeSpan.FromSeconds(30);
 
 	static readonly int[] heldKeyboardPercentages = [75, 50, 25, 50, 75];
+	static readonly int[] openingKeyboardPercentages = [25, 50, 75, 100];
 
 	[Fact]
 	public async Task PopupWithScrollableEntriesEndsAboveTheKeyboardAtEveryHeightThatItIsHeldAt()
@@ -335,6 +342,171 @@ public partial class PopupKeyboardTests
 		});
 	}
 
+	[Fact]
+	public async Task TallPopupWhoseEntryEndsJustAboveTheKeyboardKeepsItsHeightAtEveryHeightThatTheKeyboardIsHeldAt()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), holdingTheKeyboardNeedsAndroid11);
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			var (popup, entry) = await ShowPopupWithEntryJustAboveTheKeyboardAsync(page);
+			var popupView = GetPlatformView(popup);
+			var border = GetPlatformView(GetBorder(popup));
+			var restingHeight = border.Height;
+			var editText = EditTextHelpers.GetEditText(entry);
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
+			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
+			entry.Focus();
+			await AssertEventually(() => editText.IsFocused, timeout, message: "The entry never got the focus.");
+			await WaitForFramesAsync(popupView, 2);
+			using var recorder = new DrawnFrameRecorder(popupView, () => border.Height);
+			recorder.StartRecording();
+
+			try
+			{
+				// Act
+				// Taken while the keyboard is hidden, so that the popup hears of it as of a keyboard that is about to open
+				using var keyboard = await HeldKeyboard.TakeAsync(popupView, activityTimeout);
+				foreach (var percent in openingKeyboardPercentages)
+				{
+					await keyboard.HoldAsync(percent);
+				}
+
+				await keyboard.FinishAsync(isShown: true);
+
+				// Assert
+				Assert.True(await visibleFrame.WaitUntilTheKeyboardShowsSteadilyAsync(timeout), $"The keyboard did not open: {visibleFrame}.");
+				await AssertShowsWhollyAboveTheKeyboardAsync(entry, GetVisibleBottom(popupView));
+			}
+			finally
+			{
+				recorder.StopRecording();
+			}
+
+			AssertKeptItsHeight(recorder.Frames, restingHeight);
+		});
+	}
+
+	[Fact]
+	public async Task TallPopupWhoseEntryEndsJustAboveTheKeyboardKeepsItsHeightWhileTheKeyboardOpens()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			var (popup, entry) = await ShowPopupWithEntryJustAboveTheKeyboardAsync(page);
+			var popupView = GetPlatformView(popup);
+			var border = GetPlatformView(GetBorder(popup));
+			var restingHeight = border.Height;
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
+			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
+			entry.Focus();
+			using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
+
+			async Task ShowTheKeyboardAsync() => Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
+
+			// Act
+			var opening = await RecordMoveAsync(popupView, () => border.Height, () => restingHeight, ShowTheKeyboardAsync);
+
+			// Assert
+			Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
+			AssertKeptItsHeight(opening, restingHeight);
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, GetVisibleBottom(popupView));
+		});
+	}
+
+	// AdjustPan did not move such a view, and what the user edits in it can be near its top
+	[Fact]
+	public async Task PopupStaysInPlaceWhenATallTextEditorWithoutACursorLineGetsTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder(static builder => builder.ConfigureMauiHandlers(static handlers => handlers.AddHandler<TallTextEditor, TallTextEditorHandler>()));
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			var (measuredKeyboardTop, _) = await MeasureKeyboardAsync(page);
+			var pageContext = GetPlatformView(page).Context ?? throw new InvalidOperationException("The page's view has no context.");
+			// As high as the keyboard's top is from the top of the screen, which is more than the popup has free above the keyboard
+			var textEditor = new TallTextEditor { WidthRequest = 200, HeightRequest = pageContext.FromPixels(measuredKeyboardTop) };
+			var popup = new Popup { Content = textEditor };
+			await ShowPopupAsync(page, popup);
+			var editorView = GetPlatformView(textEditor);
+			Assert.True(editorView.Height >= measuredKeyboardTop - positionTolerance, $"The text editor is {editorView.Height} px high instead of {measuredKeyboardTop} px.");
+			var restingTop = GetLocationOnScreen(editorView)[1];
+			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(editorView);
+
+			// Act
+			Assert.True(editorView.RequestFocus(), "The text editor did not take the focus.");
+			var inputMethodManager = editorView.Context?.GetSystemService(Context.InputMethodService) as InputMethodManager ?? throw new InvalidOperationException("There is no input method manager.");
+			await AssertEventually(() => inputMethodManager.ShowSoftInput(editorView, ShowFlags.Implicit), timeout, message: "The keyboard could not be asked for.");
+
+			// Assert
+			Assert.True(await visibleFrame.WaitUntilTheKeyboardShowsSteadilyAsync(timeout), $"The keyboard did not open: {visibleFrame}.");
+			var keyboardTop = GetVisibleBottom(editorView);
+			Assert.True(restingTop + editorView.Height > keyboardTop, $"The keyboard at {keyboardTop} does not reach the text editor, which ends at {restingTop + editorView.Height}, so the test cannot fail.");
+			await AssertComesToRestAtAsync(() => GetLocationOnScreen(editorView)[1], restingTop, "With the keyboard open the top of the text editor");
+		});
+	}
+
+	// The keyboard's height is only known while it is open
+	static async Task<(int KeyboardTop, int EntryBottom)> MeasureKeyboardAsync(Page page)
+	{
+		var popup = CreateFormPopup(0, out var entry);
+		await ShowPopupAsync(page, popup);
+		var entryBottom = GetBottomOnScreen(EditTextHelpers.GetEditText(entry));
+		var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+		await popup.CloseAsync().WaitAsync(activityTimeout);
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+
+		return (keyboardTop, entryBottom);
+	}
+
+	static async Task<(Popup Popup, Entry Entry)> ShowPopupWithEntryJustAboveTheKeyboardAsync(Page page)
+	{
+		var (keyboardTop, entryBottomWithoutSpaceAbove) = await MeasureKeyboardAsync(page);
+		var pageView = GetPlatformView(page);
+		var gap = ToPixels(pageView, entryDistanceAboveKeyboardInDips);
+		var spaceAbove = (pageView.Context ?? throw new InvalidOperationException("The view has no context.")).FromPixels(keyboardTop - gap - entryBottomWithoutSpaceAbove);
+		var popup = CreateFormPopup(spaceAbove, out var entry);
+		await ShowPopupAsync(page, popup);
+
+		var entryBottom = GetBottomOnScreen(EditTextHelpers.GetEditText(entry));
+		Assert.True(Math.Abs(keyboardTop - gap - entryBottom) <= positionTolerance, $"The entry should end {gap} px above the keyboard, which starts at {keyboardTop}, and it ends at {entryBottom}.");
+		var popupBottom = GetBottomOnScreen(GetPlatformView(GetBorder(popup)));
+		Assert.True(popupBottom > keyboardTop, $"The popup ends at {popupBottom}, above the keyboard at {keyboardTop}, so it does not have to shrink and the test cannot fail.");
+
+		return (popup, entry);
+	}
+
+	// A form with more below its entry, so that the popup has to shrink well before that would cut off the entry
+	static Popup CreateFormPopup(double spaceAboveEntry, out Entry entry)
+	{
+		entry = new Entry { Text = "Above the keyboard" };
+		var layout = new VerticalStackLayout { WidthRequest = 200 };
+		layout.Add(new BoxView { HeightRequest = spaceAboveEntry });
+		layout.Add(entry);
+		layout.Add(new BoxView { HeightRequest = 100 });
+
+		// At the start, so that the space above the entry alone decides where the entry is
+		return new Popup { VerticalOptions = LayoutOptions.Start, Content = layout };
+	}
+
+	static void AssertKeptItsHeight(IReadOnlyList<DrawnFrame> frames, int restingHeight) => Assert.True(
+		frames.All(frame => frame.Position == restingHeight),
+		$"The popup was {restingHeight} px high before the keyboard opened, and the heights that it was drawn with are {Describe(frames)}.");
+
 	static Popup CreateTallPopup(double pageHeight, out Entry entry)
 	{
 		entry = new Entry { Text = "Low" };
@@ -488,7 +660,7 @@ public partial class PopupKeyboardTests
 
 		IWindowInsetsAnimationController Controller => controller ?? throw new InvalidOperationException("The keyboard is not under control.");
 
-		// The keyboard must be open for a view of this window
+		// The keyboard must be open, or a text editor of this window must have the focus
 		public static async Task<HeldKeyboard> TakeAsync(AView view, TimeSpan timeout)
 		{
 			// The platform analyzer does not see the skip of the calling test
@@ -562,6 +734,33 @@ public partial class PopupKeyboardTests
 			}
 
 			base.Dispose(disposing);
+		}
+	}
+
+	sealed class TallTextEditor : Microsoft.Maui.Controls.View;
+
+	sealed class TallTextEditorHandler() : ViewHandler<TallTextEditor, AView>(ViewMapper)
+	{
+		protected override AView CreatePlatformView() => new TextEditorWithoutCursorView(Context)
+		{
+			Focusable = true,
+			FocusableInTouchMode = true
+		};
+	}
+
+	// Like a WebView while one of its inputs has the focus: Android takes it for a text editor, and its focused rectangle is all of it
+	sealed class TextEditorWithoutCursorView(Context context) : AView(context)
+	{
+		public override bool OnCheckIsTextEditor() => true;
+
+		public override IInputConnection OnCreateInputConnection(EditorInfo? outAttrs)
+		{
+			if (outAttrs is not null)
+			{
+				outAttrs.InputType = Android.Text.InputTypes.ClassText;
+			}
+
+			return new BaseInputConnection(this, false);
 		}
 	}
 
