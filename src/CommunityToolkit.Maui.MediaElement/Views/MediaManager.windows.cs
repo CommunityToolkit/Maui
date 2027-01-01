@@ -523,6 +523,8 @@ partial class MediaManager : IDisposable
 	{
 		if (disposing)
 		{
+			StopFollowingDefaultAudioDevice();
+
 			lock (sourceUpdateLock)
 			{
 				// A source update that is still opening its source must not apply it any more
@@ -1101,6 +1103,12 @@ partial class MediaManager : IDisposable
 
 		// An update that came while the media opened or buffered was dropped, and a player at rest raises no other
 		Dispatcher.Dispatch(PlatformUpdatePosition);
+
+		// Not from Play(): the transport controls, for example, start the native player directly
+		if (sender.PlaybackState is MediaPlaybackState.Playing)
+		{
+			Dispatcher.Dispatch(FollowDefaultAudioDevice);
+		}
 
 		if (sender.PlaybackState == MediaPlaybackState.Playing && IsZero<double>(sender.PlaybackRate))
 		{

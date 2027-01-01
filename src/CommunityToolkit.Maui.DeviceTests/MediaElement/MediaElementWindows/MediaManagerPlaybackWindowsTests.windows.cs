@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Windows.Media.Playback;
@@ -838,7 +839,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				Assert.Empty(capture.Exceptions);
 			}
 
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotStateChangeUpdate);
 
 			manager.Dispose();
 			platformView.Dispose();
@@ -898,7 +899,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 			// Act
 			var seek = manager.Seek(TimeSpan.FromSeconds(1));
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotStateChangeUpdate);
 
 			// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 			manager.Dispose();
@@ -944,7 +945,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 				// Act
 				WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
-				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
+				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotStateChangeUpdate);
 
 				// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 				manager.Dispose();
@@ -1588,8 +1589,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	static bool IsNear(TimeSpan actual, double expectedSeconds, double toleranceSeconds = 0.35) =>
 		Math.Abs(actual.TotalSeconds - expectedSeconds) <= toleranceSeconds;
 
-	// The player's state changes queue position updates of their own, at any time
-	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
+	// The player's state changes queue updates of their own, at any time
+	static bool IsNotStateChangeUpdate(Action action) => action.Method.Name is not ("PlatformUpdatePosition" or nameof(MediaManager.FollowDefaultAudioDevice));
 
 	static async Task PlayAsync(WinMediaManagerFixture fixture)
 	{
