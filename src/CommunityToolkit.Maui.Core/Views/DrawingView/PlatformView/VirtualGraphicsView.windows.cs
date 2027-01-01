@@ -1,7 +1,7 @@
 using System.Numerics;
 using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.UI;
 using Microsoft.Graphics.Canvas.UI.Xaml;
-using Microsoft.Maui.Graphics.Win2D;
 using Microsoft.UI.Xaml;
 using WSize = Windows.Foundation.Size;
 
@@ -13,6 +13,7 @@ namespace CommunityToolkit.Maui.Core.Views;
 sealed partial class VirtualGraphicsView : Microsoft.UI.Xaml.Controls.UserControl
 {
 	CanvasVirtualControl? virtualControl;
+	LargeViewCanvas? canvas;
 
 	public VirtualGraphicsView(IDrawable drawable)
 	{
@@ -20,6 +21,9 @@ sealed partial class VirtualGraphicsView : Microsoft.UI.Xaml.Controls.UserContro
 
 		Loaded += OnLoaded;
 		Unloaded += OnUnloaded;
+
+		// A CanvasVirtualControl keeps its old content when its size changes, but the background and the DrawAction depend on the size
+		SizeChanged += (_, _) => Invalidate();
 	}
 
 	public IDrawable Drawable { get; }
@@ -31,6 +35,7 @@ sealed partial class VirtualGraphicsView : Microsoft.UI.Xaml.Controls.UserContro
 		ReleaseVirtualControl();
 
 		virtualControl = new CanvasVirtualControl();
+		virtualControl.CreateResources += OnCreateResources;
 		virtualControl.RegionsInvalidated += OnRegionsInvalidated;
 		Content = virtualControl;
 	}
@@ -49,22 +54,27 @@ sealed partial class VirtualGraphicsView : Microsoft.UI.Xaml.Controls.UserContro
 	{
 		if (virtualControl is not null)
 		{
+			virtualControl.CreateResources -= OnCreateResources;
 			virtualControl.RegionsInvalidated -= OnRegionsInvalidated;
 			virtualControl.RemoveFromVisualTree();
 			virtualControl = null;
+			canvas = null;
 		}
 	}
+
+	// The canvas keeps its bitmap for shadows and blurs, which Win2D can only draw with the device that made it
+	void OnCreateResources(CanvasVirtualControl sender, CanvasCreateResourcesEventArgs args) => canvas = null;
 
 	void OnRegionsInvalidated(CanvasVirtualControl sender, CanvasRegionsInvalidatedEventArgs args)
 	{
 		var size = new SizeF((float)sender.ActualWidth, (float)sender.ActualHeight);
 
-		// The canvas makes a bitmap of its size for shadows and blurs
-		var maximumBitmapSize = sender.ConvertPixelsToDips(sender.Device.GetLargestUsefulBitmapSize());
-		using var canvas = new W2DCanvas
-		{
-			CanvasSize = new WSize(Math.Min(size.Width, maximumBitmapSize), Math.Min(size.Height, maximumBitmapSize))
-		};
+		var maximumBitmapSize = sender.ConvertPixelsToDips(sender.Device.GetBitmapSizeLimitInPixels());
+
+		// Reused, because only the garbage collector frees the bitmap that a canvas makes for shadows and blurs
+		canvas ??= new LargeViewCanvas();
+		canvas.ViewSize = new WSize(size.Width, size.Height);
+		canvas.CanvasSize = new WSize(Math.Min(size.Width, maximumBitmapSize), Math.Min(size.Height, maximumBitmapSize));
 
 		foreach (var region in args.InvalidatedRegions)
 		{

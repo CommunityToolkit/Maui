@@ -39,9 +39,16 @@ public interface IDrawingView : IView
 	/// Allows drawing on the <see cref="IDrawingView"/>.
 	/// </summary>
 	/// <remarks>
+	/// <para>
 	/// The action draws above the background and below the lines, in a canvas state of its own: the fill paint of the background is not set on
 	/// the canvas that the action receives, and the canvas state is restored after the action, so the fill paint, stroke settings, transforms and
 	/// other canvas state that the action sets do not apply to the lines.
+	/// </para>
+	/// <para>
+	/// The action runs each time the view is drawn, so it should only draw and not change any state. On Windows, a view that is higher or wider
+	/// than the largest bitmap of the graphics device (16,384 pixels at most) is drawn in parts: the action can run several times for one redraw,
+	/// and again when scrolling shows a new part. Each time, it receives the rectangle of the whole view.
+	/// </para>
 	/// </remarks>
 	Action<ICanvas, RectF>? DrawAction { get; }
 
