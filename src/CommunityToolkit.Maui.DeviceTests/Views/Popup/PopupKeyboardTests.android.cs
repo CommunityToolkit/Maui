@@ -7,6 +7,7 @@ using Microsoft.Maui.Platform;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using Application = Microsoft.Maui.Controls.Application;
 using AView = Android.Views.View;
+using Button = Microsoft.Maui.Controls.Button;
 using SoftInput = Android.Views.SoftInput;
 using Window = Microsoft.Maui.Controls.Window;
 
@@ -15,38 +16,72 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // https://github.com/CommunityToolkit/Maui/issues/3239
 [Category(TestCategory.Popup)]
 [Collection(TestCollections.DisableParallelization)]
-public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
+public partial class PopupKeyboardTests : PopupWindowHostTestBase
 {
 	const int timeout = 10000;
+	const int pollInterval = 50;
+	const int pollsBeforeAStateCounts = 10;
 	static readonly TimeSpan activityTimeout = TimeSpan.FromSeconds(10);
 
-	[Fact]
-	public async Task PopupWithScrollableEntriesFitsAboveTheKeyboardAndGoesBackWhenTheKeyboardCloses()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PopupWithScrollableEntriesFitsAboveTheKeyboardAndGoesBackWhenTheKeyboardCloses(bool isShellRoot)
 	{
 		// Arrange
 		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
 		SetupBuilder();
 		await SoftKeyboardHelpers.EnsureHiddenAsync();
 		var popup = CreatePopupWithScrollableEntries(out var entries, out var button);
+		var page = CreatePage();
+		Page root = page;
+		if (isShellRoot)
+		{
+			root = PopupDismissedByNavigationScenarios.CreateShell(out page);
+		}
 
-		await RunInMauiActivityAsync(async (page, _) =>
+		await RunInMauiWindowAsync(root, page, async _ =>
 		{
 			await ShowPopupAsync(page, popup);
 			var buttonBottomWithoutKeyboard = GetBottomOnScreen(button);
 
 			// Act
-			var keyboardTop = await ShowKeyboardAsync(entries[0]);
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entries[0]);
 
 			// Assert
 			Assert.True(buttonBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the popup's button, which ends at {buttonBottomWithoutKeyboard}, so the test cannot fail.");
-			await AssertEventually(() => GetBottomOnScreen(button) <= keyboardTop, timeout, message: $"The button below the entries of the popup stayed behind the keyboard at {keyboardTop}.");
-			Assert.True(GetBottomOnScreen(entries[0]) <= keyboardTop, "The focused entry is behind the keyboard.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(button, keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(entries[0], keyboardTop);
 
 			// Act
 			await entries[0].HideKeyboardAsync();
 
 			// Assert
 			await AssertEventually(() => GetBottomOnScreen(button) == buttonBottomWithoutKeyboard, timeout, message: $"The popup did not go back to its place, where its button ends at {buttonBottomWithoutKeyboard}.");
+		});
+	}
+
+	[Fact]
+	public async Task FocusedLastEntryOfAScrollablePopupIsScrolledAboveTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var popup = CreatePopupWithScrollableEntries(out var entries, out _);
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			await ShowPopupAsync(page, popup);
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entries[^1]));
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entries[^1]);
+
+			// Assert
+			Assert.True(entryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the last entry, which ends at {entryBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(entries[^1], keyboardTop);
 		});
 	}
 
@@ -61,20 +96,129 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 		var layout = new VerticalStackLayout();
 		var entry = new Entry { Text = "Low" };
 		var popup = new Popup { Content = layout };
+		var page = CreatePage();
 
-		await RunInMauiActivityAsync(async (page, _) =>
+		await RunInMauiWindowAsync(page, page, async _ =>
 		{
 			layout.Add(new BoxView { HeightRequest = page.Height * 0.7, WidthRequest = 200 });
 			layout.Add(entry);
 			await ShowPopupAsync(page, popup);
+			var entryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(entry));
 
 			// Act
-			var keyboardTop = await ShowKeyboardAsync(entry);
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
 
 			// Assert
-			await AssertEventually(() => GetBottomOnScreen(entry) <= keyboardTop, timeout, message: $"The focused entry stayed behind the keyboard at {keyboardTop}.");
-			Assert.True(GetEditText(entry).Height > 0 && GetEditText(entry).GetGlobalVisibleRect(new Android.Graphics.Rect()), "The popup cut the focused entry off.");
+			Assert.True(entryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the entry, which ends at {entryBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
 		});
+	}
+
+	// The keyboard is already open when the low entry gets the focus, so its animation cannot decide the result
+	[Fact]
+	public async Task LowEntryOfATallPopupThatCannotScrollShowsAboveTheKeyboardWhenTheFocusMovesToIt()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var layout = new VerticalStackLayout();
+		var topEntry = new Entry { Text = "Top" };
+		var lowEntry = new Entry { Text = "Low" };
+		var popup = new Popup { Content = layout };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			layout.Add(topEntry);
+			layout.Add(new BoxView { HeightRequest = page.Height * 0.6, WidthRequest = 200 });
+			layout.Add(lowEntry);
+			await ShowPopupAsync(page, popup);
+			var lowEntryBottomWithoutKeyboard = GetBottomOnScreen(GetEditText(lowEntry));
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(topEntry);
+
+			// Assert
+			Assert.True(lowEntryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the low entry, which ends at {lowEntryBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(topEntry, keyboardTop);
+
+			// Act
+			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(lowEntry);
+			lowEntry.Focus();
+
+			// Assert
+			await AssertShowsWhollyAboveTheKeyboardAsync(lowEntry, keyboardTop);
+		});
+	}
+
+	[Fact]
+	public async Task PopupWithAListShrinksToShowItsEntryAndButtonAboveTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var entry = new Entry { Text = "Entry below the list" };
+		var button = new Button { Text = "Button below the entry" };
+		var grid = new Grid
+		{
+			WidthRequest = 200,
+			RowDefinitions = [new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)]
+		};
+		grid.Add(new CollectionView { ItemsSource = Enumerable.Range(1, 50).Select(static number => $"Item {number}").ToArray() });
+		grid.Add(entry, 0, 1);
+		grid.Add(button, 0, 2);
+		var popup = new Popup { Content = grid };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			await ShowPopupAsync(page, popup);
+			var buttonBottomWithoutKeyboard = GetBottomOnScreen(button);
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+			// Assert
+			Assert.True(buttonBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the popup's button, which ends at {buttonBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(button, keyboardTop);
+		});
+	}
+
+	// The first page of an app appears before its Window has a handler, so the popup has no platform view yet when it is told that it opened
+	[Fact]
+	public async Task PopupShownFromOnAppearingOfTheFirstPageMakesRoomForTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var popup = CreatePopupWithScrollableEntries(out var entries, out var button);
+		var openedTask = GetOpenedTask(popup);
+		var page = CreatePage();
+		page.Appearing += HandleAppearing;
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			await WaitUntilShownAsync(popup, openedTask);
+			var buttonBottomWithoutKeyboard = GetBottomOnScreen(button);
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entries[0]);
+
+			// Assert
+			Assert.True(buttonBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the popup's button, which ends at {buttonBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(button, keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(entries[0], keyboardTop);
+		});
+
+		void HandleAppearing(object? sender, EventArgs e)
+		{
+			page.Appearing -= HandleAppearing;
+			page.ShowPopup(popup);
+		}
 	}
 
 	[Fact]
@@ -86,19 +230,20 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 		await SoftKeyboardHelpers.EnsureHiddenAsync();
 		var firstPopup = CreatePopupWithScrollableEntries(out var entries, out var firstButton);
 		var secondPopup = CreatePopupWithScrollableEntries(out _, out var secondButton);
+		var page = CreatePage();
 
-		await RunInMauiActivityAsync(async (page, activity) =>
+		await RunInMauiWindowAsync(page, page, async activity =>
 		{
 			var softInputModeOfThePage = GetSoftInputMode(activity);
 			await ShowPopupAsync(page, firstPopup);
 			var buttonBottomWithoutKeyboard = GetBottomOnScreen(firstButton);
-			await ShowKeyboardAsync(entries[0]);
+			await ShowKeyboardAndGetTopOnScreenAsync(entries[0]);
 
 			// Act
-			await firstPopup.CloseAsync();
+			await firstPopup.CloseAsync().WaitAsync(activityTimeout);
 
 			// Assert
-			Assert.Equal(softInputModeOfThePage, GetSoftInputMode(activity));
+			AotSafeAssert.Equal(softInputModeOfThePage, GetSoftInputMode(activity));
 
 			// Act
 			await ShowPopupAsync(page, secondPopup);
@@ -107,6 +252,8 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 			await AssertEventually(() => GetBottomOnScreen(secondButton) == buttonBottomWithoutKeyboard, timeout, message: $"The second popup is not in its place, where its button ends at {buttonBottomWithoutKeyboard}.");
 		});
 	}
+
+	static ContentPage CreatePage() => new() { Content = new Label { Text = nameof(PopupKeyboardTests) } };
 
 	static Popup CreatePopupWithScrollableEntries(out Entry[] entries, out Button button)
 	{
@@ -125,34 +272,39 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 		return new Popup { Content = grid };
 	}
 
-	static async Task ShowPopupAsync(Page page, Popup popup)
+	static Task GetOpenedTask(Popup popup)
 	{
 		var openedSource = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		popup.Opened += (_, _) => openedSource.TrySetResult();
+
+		return openedSource.Task;
+	}
+
+	static async Task ShowPopupAsync(Page page, Popup popup)
+	{
+		var openedTask = GetOpenedTask(popup);
 		page.ShowPopup(popup);
-		await openedSource.Task.WaitAsync(activityTimeout);
+		await WaitUntilShownAsync(popup, openedTask);
+	}
+
+	static async Task WaitUntilShownAsync(Popup popup, Task openedTask)
+	{
+		await openedTask.WaitAsync(activityTimeout);
+		await AssertEventually(() => popup.Handler?.PlatformView is AView { IsAttachedToWindow: true }, timeout, message: "The popup never got a platform view in a window.");
 		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(GetPlatformView(popup));
 		await WaitUntilSteadyAsync(popup);
 	}
 
-	// Returns where the keyboard starts on the screen
-	static async Task<int> ShowKeyboardAsync(Entry entry)
+	static async Task<int> ShowKeyboardAndGetTopOnScreenAsync(Entry entry)
 	{
+		var view = GetPlatformView(entry);
 		SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
+		var frame = await VisibleFrame.RecordWithoutKeyboardAsync(view);
 		entry.Focus();
 		Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
+		Assert.True(await frame.WaitUntilTheKeyboardShowsSteadilyAsync(timeout), $"The keyboard did not open: {frame}.");
 
-		var view = GetPlatformView(entry);
-		var previousBottom = 0;
-		await AssertEventually(() =>
-		{
-			var bottom = GetVisibleBottom(view);
-			var isSteady = bottom == previousBottom;
-			previousBottom = bottom;
-			return isSteady && SoftKeyboardHelpers.InsetsShowKeyboard(view);
-		}, timeout, interval: 300, message: "The keyboard did not open.");
-
-		return previousBottom;
+		return GetVisibleBottom(view);
 	}
 
 	static async Task WaitUntilSteadyAsync(Popup popup)
@@ -165,6 +317,32 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 			previousBottom = bottom;
 			return isSteady;
 		}, timeout, interval: 300, message: "The popup was never laid out.");
+	}
+
+	static Task AssertShowsWhollyAboveTheKeyboardAsync(Entry entry, int keyboardTop) =>
+		AssertShowsWhollyAboveTheKeyboardAsync(GetEditText(entry), $"entry \"{entry.Text}\"", keyboardTop);
+
+	static Task AssertShowsWhollyAboveTheKeyboardAsync(Button button, int keyboardTop) =>
+		AssertShowsWhollyAboveTheKeyboardAsync(GetPlatformView(button), $"button \"{button.Text}\"", keyboardTop);
+
+	// Both at once: a popup can keep a view above the keyboard and still cut it off
+	static async Task AssertShowsWhollyAboveTheKeyboardAsync(AView view, string description, int keyboardTop)
+	{
+		var isWhollyShown = await WaitUntilItStaysTrueAsync(() => view.Height > 0 && GetVisibleHeight(view) == view.Height && GetBottomOnScreen(view) <= keyboardTop);
+
+		Assert.True(isWhollyShown, $"The {description} does not show wholly above the keyboard, which starts at {keyboardTop}: {GetVisibleHeight(view)} of its {view.Height} px are visible, and its bounds on the screen are {DescribeBoundsOnScreen(view)}.");
+	}
+
+	// The keyboard padding and a pan of the window arrive at different moments, so a state only counts once it has lasted
+	static Task<bool> WaitUntilItStaysTrueAsync(Func<bool> isStateReached)
+	{
+		var pollsInTheState = 0;
+
+		return Wait(() =>
+		{
+			pollsInTheState = isStateReached() ? pollsInTheState + 1 : 0;
+			return pollsInTheState >= pollsBeforeAStateCounts;
+		}, timeout, pollInterval);
 	}
 
 	static AView GetPlatformView(VisualElement view) => view.Handler?.PlatformView as AView ?? throw new InvalidOperationException("The view has no platform view.");
@@ -180,48 +358,104 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 		return frame.Bottom;
 	}
 
-	static int GetBottomOnScreen(VisualElement view)
+	static int GetVisibleHeight(AView view)
 	{
-		var platformView = GetPlatformView(view);
-		var location = new int[2];
-		platformView.GetLocationOnScreen(location);
-		return location[1] + platformView.Height;
+		using var visibleBounds = new Android.Graphics.Rect();
+		return view.GetGlobalVisibleRect(visibleBounds) ? visibleBounds.Height() : 0;
 	}
 
-	async Task RunInMauiActivityAsync(Func<ContentPage, Activity, Task> runTest)
+	static int GetBottomOnScreen(VisualElement view) => GetBottomOnScreen(GetPlatformView(view));
+
+	static int GetBottomOnScreen(AView view) => GetLocationOnScreen(view)[1] + view.Height;
+
+	static int[] GetLocationOnScreen(AView view)
 	{
-		await InvokeOnMainThreadAsync(async () =>
+		var location = new int[2];
+		view.GetLocationOnScreen(location);
+		return location;
+	}
+
+	static string DescribeBoundsOnScreen(AView view)
+	{
+		var location = GetLocationOnScreen(view);
+		return $"left {location[0]}, top {location[1]}, right {location[0] + view.Width}, bottom {location[1] + view.Height}";
+	}
+
+	static async Task CloseModalPagesAsync(Window window)
+	{
+		while (window.Navigation.ModalStack.Count > 0)
 		{
-			var previousApplication = Application.Current;
-			var activity = await PopupHostActivity.StartAsync(SoftKeyboardHelpers.RunnerActivity, activityTimeout);
-			var page = new ContentPage { Content = new Label { Text = nameof(PopupKeyboardTests) } };
-			IWindow? window = null;
-			try
-			{
-				var application = new SinglePageApplication(page);
-				application.Handler = new StubApplicationHandler(MauiContext);
-				window = ((IApplication)application).CreateWindow(null);
-				var handler = new WindowHandler();
-				handler.SetMauiContext(new ActivityMauiContext(MauiContext, activity));
-				window.Handler = handler;
-				handler.SetVirtualView(window);
-				window.Created();
-				window.Activated();
-				await page.OnLoadedAsync(activityTimeout);
+			await window.Navigation.PopModalAsync(false).WaitAsync(activityTimeout);
+		}
+	}
 
-				await runTest(page, activity);
-			}
-			finally
+	// page is root or, with a Shell as root, the page that it shows first
+	async Task RunInMauiWindowAsync(Page root, ContentPage page, Func<Activity, Task> runTest)
+	{
+		try
+		{
+			await InvokeOnMainThreadAsync(async () =>
 			{
-				window?.Deactivated();
-				window?.Destroying();
-				activity.Finish();
-				await activity.DestroyedTask.WaitAsync(activityTimeout);
-				Application.Current = previousApplication;
-			}
-		});
+				var previousApplication = Application.Current;
+				PopupHostActivity? activity = null;
+				Window? window = null;
+				var isActivated = false;
+				try
+				{
+					activity = await PopupHostActivity.StartAsync(SoftKeyboardHelpers.RunnerActivity, activityTimeout);
+					var application = new SinglePageApplication(root);
+					application.Handler = new StubApplicationHandler(MauiContext);
+					window = (Window)((IApplication)application).CreateWindow(null);
+					var handler = new WindowHandler();
+					handler.SetMauiContext(new ActivityMauiContext(MauiContext, activity));
+					window.Handler = handler;
+					handler.SetVirtualView(window);
+					((IWindow)window).Created();
+					((IWindow)window).Activated();
+					isActivated = true;
+					await page.OnLoadedAsync(activityTimeout);
 
-		await SoftKeyboardHelpers.EnsureHiddenAsync();
+					await runTest(activity);
+				}
+				finally
+				{
+					try
+					{
+						// A failed test leaves its popups open
+						if (window is not null)
+						{
+							await CloseModalPagesAsync(window);
+						}
+					}
+					finally
+					{
+						try
+						{
+							if (window is not null && isActivated)
+							{
+								((IWindow)window).Deactivated();
+								((IWindow)window).Destroying();
+							}
+
+							if (activity is not null)
+							{
+								activity.Finish();
+								await activity.DestroyedTask.WaitAsync(activityTimeout);
+							}
+						}
+						finally
+						{
+							Application.Current = previousApplication;
+						}
+					}
+				}
+			});
+		}
+		finally
+		{
+			// Not asserted: a failure here would replace the failure of the test, and every test asserts it before it starts
+			await SoftKeyboardHelpers.HideAsync();
+		}
 	}
 
 	sealed class SinglePageApplication(Page page) : Application

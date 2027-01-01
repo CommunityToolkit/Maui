@@ -1,3 +1,4 @@
+using Android.App;
 using Android.OS;
 
 namespace CommunityToolkit.Maui.DeviceTests;
@@ -6,13 +7,17 @@ namespace CommunityToolkit.Maui.DeviceTests;
 // the way MauiAppCompatActivity does, or the Material 3 leg would run the Material 3 handlers in the default theme.
 public partial class TestActivity
 {
-	protected override void OnCreate(Bundle? savedInstanceState)
+	internal static void UseMaterial3ThemeWhenEnabled(Activity activity)
 	{
 		if (AppContext.TryGetSwitch("Microsoft.Maui.RuntimeFeature.IsMaterial3Enabled", out var isMaterial3Enabled) && isMaterial3Enabled)
 		{
-			SetTheme(Resource.Style.Maui_Material3_Theme_NoActionBar);
+			activity.SetTheme(Resource.Style.Maui_Material3_Theme_NoActionBar);
 		}
+	}
 
+	protected override void OnCreate(Bundle? savedInstanceState)
+	{
+		UseMaterial3ThemeWhenEnabled(this);
 		base.OnCreate(savedInstanceState);
 	}
 }
