@@ -14,7 +14,7 @@ static class SharedAudioSession
 
 	static AudioSessionNeed? lastWrittenNeed;
 
-	// The session as MediaElement last wrote or found it. Read back, because it can hold other options than were written: Ambient adds MixWithOthers
+	// The session as MediaElement last wrote or found it. Read back, because it can hold other options than were written: some OS versions add MixWithOthers to Ambient
 	static (string Category, AVAudioSessionCategoryOptions Options) lastKnownSession;
 
 	// Ambient doesn't activate the session, so MediaElements that only used Ambient leave a session that the app may have activated itself alone
