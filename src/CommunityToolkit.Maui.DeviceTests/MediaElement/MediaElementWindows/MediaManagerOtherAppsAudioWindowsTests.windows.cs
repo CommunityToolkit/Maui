@@ -344,7 +344,9 @@ public class MediaManagerOtherAppsAudioWindowsTests : WinMediaTestBase
 					.Where(toolkitSession => toolkitSession.SourceAppUserModelId == appId)
 					.Select(static toolkitSession => toolkitSession.GetPlaybackInfo().PlaybackStatus)
 					.ToArray();
-				return statuses.Length > 0 && statuses.All(static status => status is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused);
+				// Windows can still list sessions of earlier players as Closed, under the same app id
+				return statuses.Any(static status => status is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
+					&& statuses.All(static status => status is not GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
 			},
 			15000,
 			250,
