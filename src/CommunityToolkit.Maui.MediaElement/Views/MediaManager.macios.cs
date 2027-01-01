@@ -656,7 +656,10 @@ public partial class MediaManager : IDisposable
 
 		// A player that buffers starts by itself, so it counts as playing; one whose media failed can keep waiting, and never will
 		var isPlaying = Player.TimeControlStatus is not AVPlayerTimeControlStatus.Paused && !hasMediaFailed;
-		SharedAudioSession.UpdateIsPlaying(participant, isPlaying, Logger);
+
+		// A looping player reports Paused while it restarts, but keeps its rate: giving the session back then would switch the category twice per loop
+		var hasStopped = !isPlaying && (Player.Rate is 0 || hasMediaFailed);
+		SharedAudioSession.UpdateIsPlaying(participant, isPlaying, hasStopped, Logger);
 	}
 
 	static TimeSpan ConvertTime(CMTime cmTime) => TimeSpan.FromSeconds(double.IsNaN(cmTime.Seconds) ? 0 : cmTime.Seconds);
@@ -1369,7 +1372,7 @@ public partial class MediaManager : IDisposable
 		// AVPlayer can activate the audio session, with the category that is there, before its observer reports the start
 		if (audioSessionParticipant is AudioSessionParticipant participant && !hasMediaFailed)
 		{
-			SharedAudioSession.UpdateIsPlaying(participant, isPlaying: true, Logger);
+			SharedAudioSession.UpdateIsPlaying(participant, isPlaying: true, hasStopped: false, Logger);
 		}
 
 		// AVPlayer.Play() starts playback at its default rate (1 unless PlatformUpdateSpeed set it), setting the rate starts playback at the requested Speed

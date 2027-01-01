@@ -87,7 +87,7 @@ static class SharedAudioSession
 		}
 	}
 
-	internal static void UpdateIsPlaying(AudioSessionParticipant participant, bool isPlaying, ILogger logger)
+	internal static void UpdateIsPlaying(AudioSessionParticipant participant, bool isPlaying, bool hasStopped, ILogger logger)
 	{
 		lock (sessionLock)
 		{
@@ -98,10 +98,14 @@ static class SharedAudioSession
 
 			participant.IsPlaying = isPlaying;
 
-			// A pause writes nothing: a looping media pauses and plays again at each end, which would switch the category twice each time
 			if (isPlaying)
 			{
 				TakeTheSessionForPlayback(participant, logger);
+			}
+			// Under a stopped media's exclusive category, music that the user starts again would interrupt the media that still plays and should mix
+			else if (hasStopped)
+			{
+				ApplyStrongestPlayingNeed(logger);
 			}
 		}
 	}

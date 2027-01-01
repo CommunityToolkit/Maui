@@ -740,6 +740,189 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// The surviving element reports nothing: the one that pauses or plays decides for both
+	[Theory]
+	[InlineData(AudioInterruptionMode.MixWithOthers, false, AudioInterruptionMode.DoNotMix, false, AVAudioSessionCategoryOptions.MixWithOthers)]
+	[InlineData(AudioInterruptionMode.InterruptWhenAudible, true, AudioInterruptionMode.DoNotMix, true, (AVAudioSessionCategoryOptions)0)]
+	[InlineData(AudioInterruptionMode.MixWithOthers, false, AudioInterruptionMode.Default, false, AVAudioSessionCategoryOptions.MixWithOthers)]
+	public async Task PausingAnExclusiveMediaElementGivesTheAudioSessionToTheOneThatStillPlaysUntilItPlaysAgain(AudioInterruptionMode survivorMode, bool isSurvivorMuted, AudioInterruptionMode pausingMode, bool isAmbient, AVAudioSessionCategoryOptions expectedOptions)
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var survivor = CreateManager(CreateMediaElement(survivorMode, isSurvivorMuted));
+			survivor.CreatePlatformView();
+			ReportTimeControlStatus(survivor, AVPlayerTimeControlStatus.Playing);
+			using var pausing = CreateManager(CreateMediaElement(pausingMode));
+			pausing.CreatePlatformView();
+			ReportTimeControlStatus(pausing, AVPlayerTimeControlStatus.Playing);
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+
+			// Act
+			ReportTimeControlStatus(pausing, AVPlayerTimeControlStatus.Paused);
+
+			// Assert
+			Assert.Equal(isAmbient ? ambient : playback, session.Category.ToString());
+
+			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set
+			var comparedOptions = isAmbient ? AVAudioSessionCategoryOptions.DuckOthers : mixingOptions;
+			Assert.Equal(expectedOptions, session.CategoryOptions & comparedOptions);
+
+			// Act
+			ReportTimeControlStatus(pausing, AVPlayerTimeControlStatus.Playing);
+
+			// Assert
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+		});
+	}
+
+	// Uses the real player: AVPlayer reports a pause and the end of its media with a rate of 0
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ExclusiveMediaThatStopsPlayingGivesTheAudioSessionToTheOneThatStillPlays(bool playsToTheEnd)
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var survivor = CreateManager(CreateMediaElement(AudioInterruptionMode.MixWithOthers));
+			survivor.CreatePlatformView();
+			ReportTimeControlStatus(survivor, AVPlayerTimeControlStatus.Playing);
+			var mediaElement = CreateMediaElement(AudioInterruptionMode.DoNotMix);
+			mediaElement.Source = ResourceSource(playsToTheEnd ? AudioResource : longAudioResource);
+			using var stopping = CreateManager(mediaElement);
+			stopping.CreatePlatformView();
+			await stopping.UpdateSource();
+			stopping.Play();
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+
+			// Act
+			if (!playsToTheEnd)
+			{
+				await WaitUntilAsync(() => stopping.NativePlayer!.TimeControlStatus is AVPlayerTimeControlStatus.Playing, "The media did not start playing.");
+				stopping.Pause();
+			}
+
+			// Assert
+			await WaitUntilAsync(() => (session.CategoryOptions & mixingOptions) is AVAudioSessionCategoryOptions.MixWithOthers, "The media that stopped did not give the audio session back.");
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal(0f, stopping.NativePlayer!.Rate);
+		});
+	}
+
+	// Uses the real player: at each restart it reports Paused, with its rate still set
+	[Fact]
+	public async Task LoopingExclusiveMediaThatRestartsNextToAMixingOneWritesNothing()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			ResetAudioSession();
+			using var survivor = CreateManager(CreateMediaElement(AudioInterruptionMode.MixWithOthers));
+			survivor.CreatePlatformView();
+			ReportTimeControlStatus(survivor, AVPlayerTimeControlStatus.Playing);
+			var mediaElement = CreateMediaElement(AudioInterruptionMode.DoNotMix);
+			mediaElement.ShouldLoopPlayback = true;
+			mediaElement.Source = ResourceSource(AudioResource);
+			using var looping = CreateManager(mediaElement);
+			looping.CreatePlatformView();
+			await looping.UpdateSource();
+			var player = looping.NativePlayer!;
+			var playsToTheEnd = 0;
+			using var playedToEndObserver = AVPlayerItem.Notifications.ObserveDidPlayToEndTime(looping.NativePlayerItem!, (_, _) => Interlocked.Increment(ref playsToTheEnd));
+			using var recorder = AppleAudioSessionRecorder.Install();
+
+			// Act
+			looping.Play();
+			await WaitUntilAsync(
+				() => Volatile.Read(ref playsToTheEnd) >= 2 && player.TimeControlStatus is AVPlayerTimeControlStatus.Playing && player.CurrentTime.Seconds > 0.3,
+				() => $"The media did not restart twice: it played to its end {playsToTheEnd} times.",
+				timeout: 10000);
+
+			// Assert
+			AotSafeAssert.SequenceEqual([(playback, (AVAudioSessionCategoryOptions?)0)], recorder.CategoryCalls);
+		});
+	}
+
+	// A failed item can leave its player waiting for good, with its rate still set
+	[Fact]
+	public async Task ExclusiveMediaThatFailsWhileThePlayerWaitsGivesTheAudioSessionToTheOneThatStillPlays()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var survivor = CreateManager(CreateMediaElement(AudioInterruptionMode.MixWithOthers));
+			survivor.CreatePlatformView();
+			ReportTimeControlStatus(survivor, AVPlayerTimeControlStatus.Playing);
+			using var failing = CreateManager(CreateMediaElement(AudioInterruptionMode.DoNotMix));
+			failing.CreatePlatformView();
+			ReportTimeControlStatus(failing, AVPlayerTimeControlStatus.Playing);
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+			var player = failing.NativePlayer;
+			var waitingPlayer = new AppleFakeAVPlayer { TimeControlStatusOverride = AVPlayerTimeControlStatus.WaitingToPlayAtSpecifiedRate, Rate = 1 };
+			Assert.Equal(1f, waitingPlayer.Rate);
+			failing.NativePlayer = waitingPlayer;
+			using var item = new AppleFakeAVPlayerItem(AVAsset.FromUrl(NSUrl.FromFilename(BundlePath("video", "mp4")))) { StatusOverride = AVPlayerItemStatus.Failed };
+
+			// Act
+			try
+			{
+				await failing.RunItemStatusHandler(item, CancellationToken.None);
+			}
+			finally
+			{
+				failing.NativePlayer = player;
+			}
+
+			// Assert
+			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
+		});
+	}
+
+	// Default writes its category when it is created, so one that never plays has it too while it is there
+	[Fact]
+	public async Task ClosingADefaultMediaElementThatNeverPlayedGivesTheAudioSessionToTheOneThatStillPlays()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var survivor = CreateManager(CreateMediaElement(AudioInterruptionMode.MixWithOthers));
+			survivor.CreatePlatformView();
+			ReportTimeControlStatus(survivor, AVPlayerTimeControlStatus.Playing);
+			using var closing = CreateManager(CreateMediaElement());
+			closing.CreatePlatformView();
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+
+			// Act
+			closing.Dispose();
+
+			// Assert
+			Assert.Equal(playback, session.Category.ToString());
+			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
+		});
+	}
+
 	[Fact]
 	public async Task PausedExclusiveMediaElementDoesNotDecideForAMutedOneThatStartsPlaying()
 	{
