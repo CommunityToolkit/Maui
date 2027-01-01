@@ -1289,6 +1289,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 				ReportTimeControlStatus(manager, AVPlayerTimeControlStatus.Paused);
 			}
 
+			Assert.Equal(playback, session.Category.ToString());
 			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
 
 			// Act
