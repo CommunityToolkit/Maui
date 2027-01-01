@@ -14,6 +14,7 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 
 	AndroidView? lastFocusedView;
 	int lastAvailableHeight = int.MaxValue;
+	int lastFieldBottom = int.MaxValue;
 	bool wasLaidOutSinceLastCheck;
 
 	// Android replaces the ViewTreeObserver when it attaches the window, so it is never stored
@@ -44,7 +45,16 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 		var focusedView = popupView.FindFocus();
 
 		var didPopupShrinkOrFocusMove = availableHeight < lastAvailableHeight || focusedView != lastFocusedView;
-		var mustFieldBeChecked = didPopupShrinkOrFocusMove || wasLaidOutSinceLastCheck;
+		var didFieldMoveDown = false;
+		if (focusedView is not null && (didPopupShrinkOrFocusMove || wasLaidOutSinceLastCheck))
+		{
+			var fieldBottom = GetBottomInPopup(focusedView);
+			didFieldMoveDown = fieldBottom > lastFieldBottom;
+			lastFieldBottom = fieldBottom;
+		}
+
+		// A layout pass can also clip a field that stays in place, for example while the app collapses the section around it
+		var mustFieldBeChecked = didPopupShrinkOrFocusMove || didFieldMoveDown;
 		lastAvailableHeight = availableHeight;
 		lastFocusedView = focusedView;
 		wasLaidOutSinceLastCheck = false;
@@ -105,6 +115,13 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 		field.RequestRectangleOnScreen(areaToShow, false);
 	}
 
+	static int GetTopInWindow(AndroidView view)
+	{
+		var location = new int[2];
+		view.GetLocationInWindow(location);
+		return location[1];
+	}
+
 	static bool CanScrollVertically(AndroidView view) => view.CanScrollVertically(1) || view.CanScrollVertically(-1);
 
 	static bool IsWhollyVisible(AndroidView view)
@@ -112,6 +129,8 @@ sealed class PopupFocusedFieldListener(AndroidView decorView, AndroidView popupP
 		using var visibleArea = new AndroidRect();
 		return view.GetLocalVisibleRect(visibleArea) && visibleArea.Height() >= view.Height - roundingTolerance;
 	}
+
+	int GetBottomInPopup(AndroidView field) => GetTopInWindow(field) - GetTopInWindow(popupView) + field.Height;
 
 	bool IsKeyboardVisible() => ViewCompat.GetRootWindowInsets(popupView)?.IsVisible(WindowInsetsCompat.Type.Ime()) is true;
 }

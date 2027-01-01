@@ -164,6 +164,42 @@ public partial class PopupKeyboardTests
 		});
 	}
 
+	// The entry stays in its place, so the keyboard hides nothing of it that a pan of the window could show
+	[Fact]
+	public async Task PopupKeepsResizingWhenTheAppClipsTheAreaAroundTheFocusedEntry()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var entry = new Entry { Text = "Entry" };
+		// An automatic row keeps the height of the entry when the Grid gets smaller than it
+		var grid = new Grid { WidthRequest = 200, IsClippedToBounds = true, RowDefinitions = [new RowDefinition(GridLength.Auto)] };
+		grid.Add(entry);
+		var popup = new Popup { Content = grid };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async activity =>
+		{
+			await ShowPopupAsync(page, popup);
+			var popupWindow = GetDialogWindow(activity, GetPlatformView(popup));
+			var entryView = GetPlatformView(entry);
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+			// Assert
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+
+			// Act
+			grid.HeightRequest = entry.Height / 2;
+
+			// Assert
+			await AssertEventually(() => GetVisibleHeight(entryView) < entryView.Height, timeout, message: "The Grid never clipped the entry, so the test cannot fail.");
+			Assert.True(await WaitUntilItStaysTrueAsync(() => GetAdjustMode(popupWindow) == SoftInput.AdjustResize), $"The window of the popup no longer resizes for the keyboard, its adjust mode is {GetAdjustMode(popupWindow)}.");
+		});
+	}
+
 	[Fact]
 	public async Task PopupOverAModalPageResizesItsWindowAndNotTheWindowOfTheModalPage()
 	{
