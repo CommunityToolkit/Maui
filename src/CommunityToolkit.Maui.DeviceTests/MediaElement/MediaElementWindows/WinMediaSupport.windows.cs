@@ -37,10 +37,10 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the player's VolumeChanged and IsMutedChanged events queue, and the position updates and the follows of the default
-	/// audio device that its session's events queue (<see cref="PlayerEventDispatchCount"/>): the player raises those events on a worker thread,
-	/// also for a volume or mute that the manager wrote inline or applied when it connected, and for seeks and state changes, so they
-	/// arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
+	/// Excludes the updates that the events of the player and of its session queue, the follow of the default audio device included
+	/// (<see cref="PlayerEventDispatchCount"/>). The player raises those events on a worker thread, also for a volume or mute that the manager
+	/// wrote inline or applied when it connected, and for seeks, state changes and media that opened, so they arrive at any time (one arrived
+	/// between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
 	public int DispatchCount => Volatile.Read(ref dispatchCount);
 
@@ -73,12 +73,15 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
-	// player's VolumeChanged and IsMutedChanged events each queue one. The handlers of the session's events queue PlatformUpdatePosition
-	// itself, and a Playing state queues FollowDefaultAudioDevice too. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart
-	// and MediaManagerPlaybackWindowsTests.SeekOnTheUiThreadMovesTheNativePositionWithoutDispatching fail if the names written as strings stop matching.
-	static bool IsPlayerEventUpdate(Action action) =>
+	// player's VolumeChanged and IsMutedChanged events each queue one, as does that of the session's rate. Its other handlers queue
+	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent, and a Playing state
+	// queues FollowDefaultAudioDevice too. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// SessionEventsAreCountedApart fail if the names written as strings stop matching.
+	public static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
+		|| action.Method.Name.Contains("OnPlaybackSessionPlaybackRateChanged", StringComparison.Ordinal)
+		|| action.Method.Name.Contains("RunOnUiThreadIfSourceUpdateIsCurrent", StringComparison.Ordinal)
 		|| action.Method.Name is "PlatformUpdatePosition" or nameof(MediaManager.FollowDefaultAudioDevice);
 }
 
@@ -119,9 +122,8 @@ public sealed class WinMediaCapturingDispatcher(bool isDispatchRequired = false)
 /// <summary>
 /// Create it after the manager created the platform view: the manager subscribed first, so its handler for an event has run when this one
 /// counts it. A test that applies a source the platform can open, and does not wait for the open itself, awaits
-/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the manager's MediaOpened handler, which runs on a worker thread, can queue
-/// SetDuration behind the test's cleanup; the cleanup disposes the player, and the queued read of the closed player then throws on the UI
-/// thread, which ends the app and with it every later test of the launch.
+/// <see cref="UntilOpensEndedAsync"/> before it ends. Otherwise the cleanup disposes the manager and the player while
+/// the player still opens the media, and an event handler that already runs on a worker thread can go on into the next test.
 /// </summary>
 public sealed class WinMediaOpenWatcher
 {
@@ -852,7 +854,8 @@ sealed class WinMediaNonSeekableStream(byte[] content) : Stream
 /// <summary>
 /// An async void method posts its exception to the SynchronizationContext that was current when it started; on the UI thread that would
 /// crash the test app, so tests call such methods inside this scope.
-/// Only valid for async void methods that finish synchronously (no await that really yields) or throw before their first await.
+/// It gets what the method throws while the scope is open. After an await that yields it gets the exception later, also when the scope is closed by
+/// then: check <see cref="Exceptions"/> only once the awaited work, such as a queued update that the test runs, has ended.
 /// </summary>
 sealed class WinMediaAsyncVoidCapture : SynchronizationContext, IDisposable
 {

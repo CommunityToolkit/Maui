@@ -79,10 +79,8 @@ public partial class MediaManager
 	bool? wasAudibleWhenApplied;
 #endif
 
-	// A change of the artwork that nothing has read yet. Volatile: on Windows MediaOpened reads the artwork on the player's thread
-	volatile bool hasUnreadMetadataArtworkChange;
+	bool hasUnreadMetadataArtworkChange;
 
-	// Exchanged atomically: on Windows MediaOpened replaces it on the player's thread while the UI thread can cancel it
 	CancellationTokenSource? metadataArtworkCancellationTokenSource;
 
 	/// <summary>
