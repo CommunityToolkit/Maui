@@ -2,7 +2,6 @@ using Android.App;
 using CommunityToolkit.Maui.Core.Platform;
 using CommunityToolkit.Maui.Extensions;
 using CommunityToolkit.Maui.Views;
-using Microsoft.Maui.Handlers;
 using Microsoft.Maui.Platform;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
 using Application = Microsoft.Maui.Controls.Application;
@@ -405,11 +404,8 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 					activity = await PopupHostActivity.StartAsync(SoftKeyboardHelpers.RunnerActivity, activityTimeout);
 					var application = new SinglePageApplication(root);
 					application.Handler = new StubApplicationHandler(MauiContext);
-					window = (Window)((IApplication)application).CreateWindow(null);
-					var handler = new WindowHandler();
-					handler.SetMauiContext(new ActivityMauiContext(MauiContext, activity));
-					window.Handler = handler;
-					handler.SetVirtualView(window);
+					activity.CreatePlatformWindow(application);
+					window = application.Windows[0];
 					((IWindow)window).Created();
 					((IWindow)window).Activated();
 					isActivated = true;
@@ -461,36 +457,5 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 	sealed class SinglePageApplication(Page page) : Application
 	{
 		protected override Window CreateWindow(IActivationState? activationState) => new(page);
-	}
-
-	// What .NET MAUI adds to the services of an app for each of its activities
-	sealed class ActivityMauiContext : IMauiContext, IServiceProvider
-	{
-		readonly IMauiContext context;
-		readonly Activity activity;
-		readonly NavigationRootManager navigationRootManager;
-
-		public ActivityMauiContext(IMauiContext context, Activity activity)
-		{
-			this.context = context;
-			this.activity = activity;
-			navigationRootManager = new NavigationRootManager(this);
-		}
-
-		public IServiceProvider Services => this;
-
-		public IMauiHandlersFactory Handlers => context.Handlers;
-
-		public Android.Content.Context Context => activity;
-
-		public object? GetService(Type serviceType)
-		{
-			if (serviceType == typeof(Activity) || serviceType == typeof(Android.Content.Context))
-			{
-				return activity;
-			}
-
-			return serviceType == typeof(NavigationRootManager) ? navigationRootManager : context.Services.GetService(serviceType);
-		}
 	}
 }
