@@ -1,4 +1,3 @@
-using CommunityToolkit.Maui.Core.Primitives;
 using CommunityToolkit.Maui.Media.Services;
 using Microsoft.Extensions.Logging;
 
