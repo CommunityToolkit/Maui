@@ -1,9 +1,13 @@
 namespace CommunityToolkit.Maui.Core;
 
 /// <summary>
-/// Defines whether a <see cref="IMediaElement"/> stops the audio of other apps, such as the user's music, or plays together with it.
+/// Defines whether a <see cref="IMediaElement"/> stops the audio of other apps, such as the user's music, or plays together with it on iOS and Android.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Desktop apps behave differently than mobile apps. On Windows and Mac Catalyst (desktop), other apps keep playing in every mode: no mode changes what
+/// they do. On iOS and Android (mobile), the mode decides whether other apps' audio stops.
+/// </para>
 /// <para>
 /// Media is audible while it is unmuted and its <see cref="IMediaElement.Volume"/> is above 0. Otherwise it is silent. Media without a sound track
 /// counts as audible too, so mute it.
@@ -18,19 +22,11 @@ namespace CommunityToolkit.Maui.Core;
 /// paused before, as soon as its <c>MediaElement</c> is created. This lasts until media that stops other apps' audio plays.
 /// </description></item>
 /// <item><description>
-/// Mac Catalyst: other apps' audio keeps playing in every mode, although <c>MediaElement</c> makes the same audio session calls there as on iOS.
-/// </description></item>
-/// <item><description>
 /// Android: <see cref="DoNotMix"/> takes Android's audio focus when its media starts to play, <see cref="InterruptWhenAudible"/> once its media plays and is
 /// audible. Android then tells the app that had the focus to stop. That app doesn't resume by itself when the media ends. The media pauses when
 /// another app or another <c>MediaElement</c> takes the focus for good. During a short interruption, such as a phone call,
 /// <see cref="IMediaElement.CurrentState"/> is <see cref="MediaElementState.Paused"/>, then <see cref="MediaElementState.Playing"/> again. The other modes
 /// don't take the focus.
-/// </description></item>
-/// <item><description>
-/// Windows: <see cref="DoNotMix"/> asks other apps to pause each time its media starts to play, <see cref="InterruptWhenAudible"/> once its media plays and
-/// is audible. This reaches only apps that Windows shows media controls for, such as web browsers. Other apps, such as most games, keep playing. The
-/// paused apps don't resume by themselves. When another app starts to play later, both play.
 /// </description></item>
 /// </list>
 /// <para>
@@ -63,7 +59,7 @@ namespace CommunityToolkit.Maui.Core;
 public enum AudioInterruptionMode
 {
 	/// <summary>
-	/// Plays the media together with other apps' audio, such as the user's music, which keeps playing. This is the default.
+	/// Plays the media together with other apps' audio, such as the user's music, which keeps playing on every platform. This is the default.
 	/// </summary>
 	/// <remarks>
 	/// <para>
@@ -77,23 +73,22 @@ public enum AudioInterruptionMode
 	MixWithOthers = 0,
 
 	/// <summary>
-	/// Stops other apps' audio on iOS and Android when the media starts to play, even if it is muted. On Windows, it pauses the apps that Windows shows media
-	/// controls for.
+	/// Stops other apps' audio on iOS and Android when the media starts to play, even if it is muted. On Windows and Mac Catalyst, other apps keep playing.
 	/// </summary>
 	/// <remarks>
-	/// Choose it for music, podcasts and films that need media controls on the iOS lock screen. On Android and Windows, the other apps don't resume by
-	/// themselves when the media ends.
+	/// Choose it for music, podcasts and films that need media controls on the iOS lock screen. On Android, the other apps don't resume by themselves when
+	/// the media ends.
 	/// </remarks>
 	DoNotMix = 1,
 
 	/// <summary>
 	/// Lets other apps' audio play while this media is muted or its volume is 0. On iOS and Android, other apps' audio stops as soon as the media plays
-	/// while it is unmuted and its volume is above 0. On Windows, it then pauses the apps that Windows shows media controls for.
+	/// while it is unmuted and its volume is above 0. On Windows and Mac Catalyst, other apps keep playing.
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// A <c>MediaElement</c> is unmuted at full volume by default: mute it before it plays to leave the user's music alone. Muting it again doesn't make other
-	/// apps resume.
+	/// A <c>MediaElement</c> is unmuted at full volume by default: on iOS and Android, mute it before it plays to leave the user's music alone. Muting it again
+	/// doesn't make other apps resume.
 	/// </para>
 	/// <para>
 	/// On iOS and Mac Catalyst, silent media can put the audio session of the whole app in Apple's Ambient category. On iOS, Silent mode and locking
