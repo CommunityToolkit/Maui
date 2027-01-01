@@ -68,6 +68,7 @@ public partial class MauiDrawingView : PlatformTouchGraphicsView, IDisposable
 			if (disposing)
 			{
 				currentPath.Dispose();
+				linesLayer.Dispose();
 			}
 
 			isDisposed = true;
