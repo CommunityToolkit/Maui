@@ -449,7 +449,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		}
 		finally
 		{
-			// Not asserted: a failure here would replace the failure of the test, and every test asserts it before it starts
+			// Not asserted: a failure here would replace the failure of the test, and the next keyboard test asserts it before it starts
 			await SoftKeyboardHelpers.HideAsync();
 		}
 	}
