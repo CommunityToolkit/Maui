@@ -300,10 +300,10 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		}
 	}
 
-	// The keyboard's window can be gone for a moment and come back without an animation, so a drawn popup waits before it follows a lower height
+	// Right after it opened, the keyboard's window can be gone for a moment and come back without an animation, so a drawn popup then waits
 	void FollowKeyboardWithoutAnimation(int height)
 	{
-		if (height >= keyboardHeight || !popupPageLayoutView.IsLaidOut)
+		if (height > 0 || keyboardHeight is 0 || !popupPageLayoutView.IsLaidOut)
 		{
 			CancelLoweringKeyboardHeight();
 			FollowKeyboard(height);
@@ -311,13 +311,28 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		else if (!isLoweringKeyboardHeight)
 		{
 			isLoweringKeyboardHeight = true;
-			startLoweringRunnable ??= new Java.Lang.Runnable(StartLoweringKeyboardHeight);
-			decorView.PostDelayed(startLoweringRunnable, loweringDelayMilliseconds);
+
+			// Only an animation that opened the keyboard leaves a target height behind
+			if (keyboardAnimationTargetHeight is 0)
+			{
+				StartLoweringKeyboardHeight();
+			}
+			else
+			{
+				startLoweringRunnable ??= new Java.Lang.Runnable(StartLoweringKeyboardHeight);
+				decorView.PostDelayed(startLoweringRunnable, loweringDelayMilliseconds);
+			}
 		}
 	}
 
 	void StartLoweringKeyboardHeight()
 	{
+		// A detached view keeps its posted message, so canceling cannot always remove it
+		if (!isLoweringKeyboardHeight)
+		{
+			return;
+		}
+
 		keyboardHeightBeforeLowering = keyboardHeight;
 		keyboardHeightAnimator ??= CreateAnimator();
 		keyboardHeightAnimator?.Start();
@@ -412,7 +427,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		}
 
 		var availableHeight = popupPageLayoutView.Height - popupPageLayoutView.PaddingTop - popupPageLayoutView.PaddingBottom - roomForKeyboard;
-		var canFieldBeShown = focusedField.TryKeepVisible(KeyboardTop, availableHeight, wasPopupLaidOut, settledKeyboardHeight > 0, IsKeyboardMoving);
+		var canFieldBeShown = focusedField.TryKeepVisible(KeyboardTop, availableHeight, wasPopupLaidOut, settledKeyboardHeight > 0, IsKeyboardMoving || isLoweringKeyboardHeight);
 		wasPopupLaidOut = false;
 
 		if (!canFieldBeShown)
