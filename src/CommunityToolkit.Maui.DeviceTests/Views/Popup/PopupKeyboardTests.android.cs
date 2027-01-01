@@ -50,7 +50,7 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 		});
 	}
 
-	// Only a pan of the window shows this entry: the popup cannot get small enough, and has nothing to scroll
+	// Only a pan of the window shows this entry: the popup cannot get small enough, and has nothing to scroll. A popup that also resizes cuts the entry off
 	[Fact]
 	public async Task FocusedEntryOfATallPopupThatCannotScrollStaysAboveTheKeyboard()
 	{
@@ -67,12 +67,14 @@ public class PopupKeyboardTests : CommunityToolkitHandlerTestBase
 			layout.Add(new BoxView { HeightRequest = page.Height * 0.7, WidthRequest = 200 });
 			layout.Add(entry);
 			await ShowPopupAsync(page, popup);
+			var popupHeightWithoutKeyboard = GetPlatformView(popup).Height;
 
 			// Act
 			var keyboardTop = await ShowKeyboardAsync(entry);
 
 			// Assert
 			await AssertEventually(() => GetBottomOnScreen(entry) <= keyboardTop, timeout, message: $"The focused entry stayed behind the keyboard at {keyboardTop}.");
+			Assert.Equal(popupHeightWithoutKeyboard, GetPlatformView(popup).Height);
 			Assert.True(GetEditText(entry).Height > 0 && GetEditText(entry).GetGlobalVisibleRect(new Android.Graphics.Rect()), "The popup cut the focused entry off.");
 		});
 	}

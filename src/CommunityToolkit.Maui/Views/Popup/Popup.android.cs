@@ -30,6 +30,7 @@ public partial class Popup
 		if (ContainsScrollContainer(platformView))
 		{
 			ResizeForKeyboard(GetDialogWindow(activity, platformView));
+			KeepKeyboardSpaceFree();
 		}
 	}
 
@@ -69,6 +70,16 @@ public partial class Popup
 	{
 		var dialogWindows = activity.GetFragmentManager()?.Fragments.OfType<AndroidX.Fragment.App.DialogFragment>().Select(static dialogFragment => dialogFragment.Dialog?.Window);
 		return dialogWindows?.FirstOrDefault(window => window?.DecorView.Equals(platformView.RootView) is true);
+	}
+
+	// From Android 15 on, apps are edge to edge and the keyboard covers their windows instead of resizing them, so the layout keeps the space of the keyboard free itself.
+	// Never for a window that pans: .NET MAUI only checks whether the window of the activity pans, so the popup would get smaller and move up
+	void KeepKeyboardSpaceFree()
+	{
+		if (Parent?.Parent is PopupPage.PopupPageLayout popupPageLayout)
+		{
+			popupPageLayout.SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container | SafeAreaRegions.SoftInput);
+		}
 	}
 
 	void ResizeForKeyboard(AndroidWindow? window)
