@@ -324,6 +324,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 
 			// Assert
 			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
+			AotSafeAssert.DoesNotContain(MediaElementState.Playing, recorder.States);
 		});
 	}
 
