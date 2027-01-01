@@ -7,6 +7,12 @@ sealed partial class MauiDrawingLinesLayer
 {
 	LinesImage? image;
 
+	static (double X, double Y) GetScale(CGContext context)
+	{
+		var transform = context.GetCTM();
+		return (Math.Abs(transform.A), Math.Abs(transform.D));
+	}
+
 	bool TryPrepareImage(MauiDrawingView drawingView, ICanvas canvas, RectF dirtyRect)
 	{
 		if (canvas is not PlatformCanvas { Context: CGContext context })
@@ -30,12 +36,6 @@ sealed partial class MauiDrawingLinesLayer
 		}
 
 		return true;
-	}
-
-	static (double X, double Y) GetScale(CGContext context)
-	{
-		var transform = context.GetCTM();
-		return (Math.Abs(transform.A), Math.Abs(transform.D));
 	}
 
 	void PaintImage(ICanvas canvas, RectF dirtyRect, bool clearsImage, Action<ICanvas> draw)

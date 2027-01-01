@@ -434,6 +434,18 @@ partial class PopupPage : ContentPage, IQueryAttributable
 	// If either value is false, do not dismiss Popup
 	static bool GetCanBeDismissedByTappingOutsideOfPopup(in Popup popup, in IPopupOptions popupOptions) => popup.CanBeDismissedByTappingOutsideOfPopup & popupOptions.CanBeDismissedByTappingOutsideOfPopup;
 
+	static async Task AcquireNavigationSemaphoreAsync(CancellationToken token)
+	{
+		await navigationSemaphoreSlim.WaitAsync(token);
+
+		// SemaphoreSlim cancels a wait on the thread pool, so the semaphore can still be handed to this wait after the token is canceled
+		if (token.IsCancellationRequested)
+		{
+			navigationSemaphoreSlim.Release();
+			token.ThrowIfCancellationRequested();
+		}
+	}
+
 	void StartShowing(INavigation navigation)
 	{
 		lock (popupPagesBeingShownLock)
@@ -461,18 +473,6 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		StopShowing();
 		navigationRequestedSource.TrySetResult();
 		ReleasePopupResources();
-	}
-
-	static async Task AcquireNavigationSemaphoreAsync(CancellationToken token)
-	{
-		await navigationSemaphoreSlim.WaitAsync(token);
-
-		// SemaphoreSlim cancels a wait on the thread pool, so the semaphore can still be handed to this wait after the token is canceled
-		if (token.IsCancellationRequested)
-		{
-			navigationSemaphoreSlim.Release();
-			token.ThrowIfCancellationRequested();
-		}
 	}
 
 	async Task WaitForNavigationSemaphoreAsync(CancellationToken token)
