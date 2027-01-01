@@ -950,7 +950,7 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		appliedAudibility = IsAudible;
+		wasAudibleWhenApplied = IsAudible;
 
 		// Default keeps ExoPlayer's own default of not handling audio focus, which MediaElement has always had on Android: requesting
 		// focus by default would start pausing other apps' audio in apps that never asked for it
@@ -966,17 +966,17 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 			return;
 		}
 
-		var handleAudioFocus = MediaElement.AudioInterruptionMode switch
+		var shouldHandleAudioFocus = MediaElement.AudioInterruptionMode switch
 		{
 			Core.AudioInterruptionMode.InterruptWhenAudible => IsAudible,
 			Core.AudioInterruptionMode.MixWithOthers or Core.AudioInterruptionMode.NonInterrupting => false,
 			_ => true,
 		};
 
-		ApplyAudioAttributes(handleAudioFocus);
+		ApplyAudioAttributes(shouldHandleAudioFocus);
 	}
 
-	void ApplyAudioAttributes(bool handleAudioFocus)
+	void ApplyAudioAttributes(bool shouldHandleAudioFocus)
 	{
 		if (Player is null)
 		{
@@ -990,18 +990,18 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 
 		if (audioAttributes is not null)
 		{
-			Player.SetAudioAttributes(audioAttributes, handleAudioFocus);
+			Player.SetAudioAttributes(audioAttributes, shouldHandleAudioFocus);
 
 			// Android asks a media app that takes the audio focus to also pause when headphones are unplugged
 			// (https://developer.android.com/media/platform/output#becoming-noisy)
-			Player.SetHandleAudioBecomingNoisy(handleAudioFocus);
+			Player.SetHandleAudioBecomingNoisy(shouldHandleAudioFocus);
 			hasAppliedAudioAttributes = true;
 		}
 	}
 
 	void UpdateAudioFocusForAudibility()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != wasAudibleWhenApplied)
 		{
 			PlatformUpdateAudioInterruptionMode();
 		}

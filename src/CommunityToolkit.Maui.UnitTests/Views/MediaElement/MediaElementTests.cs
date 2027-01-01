@@ -423,11 +423,13 @@ public class MediaElementTests : BaseViewTest
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
 	public void AudioInterruptionModeCanBeSetAndRetrieved(AudioInterruptionMode mode)
 	{
+		// Act
 		MediaElement mediaElement = new()
 		{
 			AudioInterruptionMode = mode
 		};
 
+		// Assert
 		Assert.Equal(mode, mediaElement.AudioInterruptionMode);
 	}
 

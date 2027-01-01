@@ -6,8 +6,8 @@ using CommunityToolkit.Maui.Views;
 
 namespace CommunityToolkit.Maui.DeviceTests;
 
-// AVAudioSession is process-wide, so each test first moves it to SoloAmbient, a category that no mode uses: whatever a test then reads was
-// set by the manager, not left behind by an earlier test.
+// AVAudioSession is process-wide, so a test first moves it to SoloAmbient, a category that no mode uses, or checks the category that it
+// starts from: whatever it then reads was set by the manager, not left behind by an earlier test.
 [Category(TestCategory.MediaElementApple)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
@@ -51,6 +51,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible, false, (AVAudioSessionCategoryOptions)0)]
 	public async Task CreatePlatformViewAppliesTheModeToTheAudioSession(AudioInterruptionMode mode, bool isAmbient, AVAudioSessionCategoryOptions expectedOptions)
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -60,8 +61,10 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			mediaElement.AudioInterruptionMode = mode;
 			using var manager = CreateManager(mediaElement);
 
+			// Act
 			manager.CreatePlatformView();
 
+			// Assert
 			Assert.Equal(isAmbient ? ambient : playback, session.Category.ToString());
 
 			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set
@@ -75,6 +78,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[InlineData(false, 0.0)]
 	public async Task InterruptWhenAudibleStartsAmbientWhileMutedOrSilent(bool shouldMute, double volume)
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -86,8 +90,10 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			mediaElement.Volume = volume;
 			using var manager = CreateManager(mediaElement);
 
+			// Act
 			manager.CreatePlatformView();
 
+			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
 		});
 	}
@@ -97,6 +103,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task DefaultModeKeepsTheAudioSessionOptionsAsBeforeAudioInterruptionModeExisted()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -109,8 +116,10 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			session.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers);
 			var mediaElement = CreateMediaElement();
 			using var manager = CreateManager(mediaElement);
+			// Act
 			manager.CreatePlatformView();
 
+			// Assert
 			Assert.Equal(AudioInterruptionMode.Default, mediaElement.AudioInterruptionMode);
 			Assert.Equal(playback, session.Category.ToString());
 			Assert.Equal(expectedOptions, session.CategoryOptions);
@@ -120,6 +129,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task VolumeOfZeroSilencesThePlayerEvenWithinTheVolumeTolerance()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -131,9 +141,11 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			using var manager = CreateManager(mediaElement);
 			var (player, _) = manager.CreatePlatformView();
 
+			// Act
 			mediaElement.Volume = 0;
 			manager.UpdateVolume();
 
+			// Assert
 			Assert.Equal(0f, player.Volume);
 			Assert.Equal(ambient, session.Category.ToString());
 		});
@@ -142,6 +154,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task VolumeLeavingZeroReachesThePlayerEvenWithinTheVolumeTolerance()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -154,11 +167,66 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			var (player, _) = manager.CreatePlatformView();
 			Assert.Equal(ambient, session.Category.ToString());
 
+			// Act
 			mediaElement.Volume = 0.005;
 			manager.UpdateVolume();
 
+			// Assert
 			Assert.Equal(0.005f, player.Volume);
 			Assert.Equal(playback, session.Category.ToString());
+		});
+	}
+
+	[Theory]
+	[InlineData(0f, 0.005f, true)]
+	[InlineData(0.005f, 0f, false)]
+	public async Task NativeVolumeChangeToOrFromZeroUpdatesTheAudioSessionEvenWithinTheVolumeTolerance(float startingVolume, float newVolume, bool isAudible)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+		mediaElement.Volume = startingVolume;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+			var session = AVAudioSession.SharedInstance();
+			Assert.Equal(isAudible ? ambient : playback, session.Category.ToString());
+
+			// Act
+			handler.Manager.NativePlayer!.Volume = newVolume;
+
+			// Assert
+			Assert.Equal(newVolume, mediaElement.Volume, precision: 4);
+			Assert.Equal(isAudible ? playback : ambient, session.Category.ToString());
+		});
+	}
+
+	// The user unmutes a video with the player's own controls
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task NativeMutedChangeUpdatesTheAudioSession(bool isMuted)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+		mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+		mediaElement.ShouldMute = !isMuted;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await handler.Manager!.TakeSourceUpdates();
+			var session = AVAudioSession.SharedInstance();
+			Assert.Equal(isMuted ? playback : ambient, session.Category.ToString());
+
+			// Act
+			handler.Manager.NativePlayer!.Muted = isMuted;
+
+			// Assert
+			Assert.Equal(isMuted, mediaElement.ShouldMute);
+			Assert.Equal(isMuted ? ambient : playback, session.Category.ToString());
 		});
 	}
 
@@ -166,6 +234,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task AudioInterruptionModeChangeWithoutAPlayerLeavesTheAudioSessionAlone()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -174,9 +243,11 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			var mediaElement = CreateMediaElement();
 			using var manager = CreateManager(mediaElement);
 
+			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
 			manager.UpdateAudioInterruptionMode();
 
+			// Assert
 			Assert.Equal(soloAmbient, session.Category.ToString());
 		});
 	}
@@ -184,6 +255,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task InterruptWhenAudibleFollowsMuteAndVolume()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -196,16 +268,22 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			manager.CreatePlatformView();
 			Assert.Equal(ambient, session.Category.ToString());
 
+			// Act
 			mediaElement.ShouldMute = false;
 			manager.UpdateShouldMute();
+			// Assert
 			Assert.Equal(playback, session.Category.ToString());
 
+			// Act
 			mediaElement.Volume = 0;
 			manager.UpdateVolume();
+			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
 
+			// Act
 			mediaElement.Volume = 0.5;
 			manager.UpdateVolume();
+			// Assert
 			Assert.Equal(playback, session.Category.ToString());
 		});
 	}
@@ -214,6 +292,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task InterruptWhenAudibleSetsTheAudioSessionOnlyWhenAudibilityChanges()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -226,14 +305,18 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			Assert.Equal(playback, session.Category.ToString());
 			ResetAudioSession();
 
+			// Act
 			mediaElement.Volume = 0.5;
 			manager.UpdateVolume();
 			mediaElement.ShouldMute = false;
 			manager.UpdateShouldMute();
+			// Assert
 			Assert.Equal(soloAmbient, session.Category.ToString());
 
+			// Act
 			mediaElement.Volume = 0;
 			manager.UpdateVolume();
+			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
 		});
 	}
@@ -242,6 +325,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task PlayLeavesInterruptWhenAudibleAmbientWhileMuted()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -254,8 +338,10 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			manager.CreatePlatformView();
 			Assert.Equal(ambient, session.Category.ToString());
 
+			// Act
 			manager.Play();
 
+			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
 		});
 	}
@@ -268,6 +354,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[InlineData(AudioInterruptionMode.NonInterrupting)]
 	public async Task MuteVolumeAndPlayLeaveTheAudioSessionOfOtherModesAlone(AudioInterruptionMode mode)
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -278,12 +365,14 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			manager.CreatePlatformView();
 			var session = ResetAudioSession();
 
+			// Act
 			mediaElement.ShouldMute = true;
 			manager.UpdateShouldMute();
 			mediaElement.Volume = 0.5;
 			manager.UpdateVolume();
 			manager.Play();
 
+			// Assert
 			Assert.Equal(soloAmbient, session.Category.ToString());
 		});
 	}
@@ -291,6 +380,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task ChangingTheModeOfAHostedMediaElementUpdatesTheAudioSession()
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
 		mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
@@ -302,10 +392,14 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			Assert.Equal(playback, session.Category.ToString());
 			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
 
+			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.NonInterrupting;
+			// Assert
 			Assert.Equal(ambient, session.Category.ToString());
 
+			// Act
 			mediaElement.AudioInterruptionMode = AudioInterruptionMode.DoNotMix;
+			// Assert
 			Assert.Equal(playback, session.Category.ToString());
 			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
 		});

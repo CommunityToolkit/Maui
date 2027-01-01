@@ -21,9 +21,12 @@ public partial class MediaManager : IDisposable
 	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
 	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
 
-	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
-	// let the app that it interrupted resume while another MediaElement still uses the session
+	// AVAudioSession is shared by the whole app, so only the last manager that uses it may deactivate it: deactivating it earlier would stop
+	// another MediaElement that still plays, and let the app that it interrupted resume. A manager whose category is Ambient also uses it.
 	static int managersHoldingTheAudioSession;
+
+	// Ambient doesn't activate the session, so managers that only used Ambient leave a session that the app may have activated itself alone
+	static bool hasActivatedTheAudioSession;
 
 	Metadata? metaData;
 	StreamAssetResourceLoader? streamResourceLoader;
@@ -630,7 +633,7 @@ public partial class MediaManager : IDisposable
 
 	void UpdateAudioSessionForAudibility()
 	{
-		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != appliedAudibility)
+		if (MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.InterruptWhenAudible && IsAudible != wasAudibleWhenApplied)
 		{
 			ApplyAudioInterruptionMode();
 		}
@@ -638,12 +641,12 @@ public partial class MediaManager : IDisposable
 
 	void ApplyAudioInterruptionMode()
 	{
-		appliedAudibility = IsAudible;
+		wasAudibleWhenApplied = IsAudible;
 
 		AVAudioSessionCategoryOptions? options;
 		(var category, options) = MediaElement.AudioInterruptionMode switch
 		{
-			// Default makes MediaElement's call from before AudioInterruptionMode existed, which passes no options: on Mac Catalyst and older iOS
+			// Default makes MediaElement's call from before AudioInterruptionMode existed, which passes no options: on Mac Catalyst
 			// that keeps options the app set itself, such as MixWithOthers, and passing them would change what existing apps hear
 			Core.AudioInterruptionMode.Default => (AVAudioSessionCategory.Playback, null),
 			Core.AudioInterruptionMode.MixWithOthers => (AVAudioSessionCategory.Playback, AVAudioSessionCategoryOptions.MixWithOthers),
@@ -656,7 +659,7 @@ public partial class MediaManager : IDisposable
 		SetAudioSessionCategory(category, options);
 	}
 
-	// Every mode but Default passes its options: SetCategory without them keeps the previous call's options on Mac Catalyst and older iOS
+	// Every mode but Default passes its options: SetCategory without them keeps the previous call's options on Mac Catalyst
 	void SetAudioSessionCategory(AVAudioSessionCategory category, AVAudioSessionCategoryOptions? options)
 	{
 		var avSession = AVAudioSession.SharedInstance();
@@ -667,18 +670,20 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
-		if (category is not AVAudioSessionCategory.Playback)
+		if (category is AVAudioSessionCategory.Playback)
 		{
-			return;
+			var activationError = avSession.SetActive(true);
+			if (activationError is not null)
+			{
+				// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
+				Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
+				return;
+			}
+
+			hasActivatedTheAudioSession = true;
 		}
 
-		var activationError = avSession.SetActive(true);
-		if (activationError is not null)
-		{
-			// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
-			Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
-		}
-		else if (!isHoldingTheAudioSession)
+		if (!isHoldingTheAudioSession)
 		{
 			isHoldingTheAudioSession = true;
 			Interlocked.Increment(ref managersHoldingTheAudioSession);
@@ -898,12 +903,14 @@ public partial class MediaManager : IDisposable
 		}
 
 		isHoldingTheAudioSession = false;
-		if (Interlocked.Decrement(ref managersHoldingTheAudioSession) > 0)
+		if (Interlocked.Decrement(ref managersHoldingTheAudioSession) > 0 || !hasActivatedTheAudioSession)
 		{
 			return;
 		}
 
-		// The session interrupted other apps' audio when it was activated (CreatePlatformView): NotifyOthersOnDeactivation lets an app
+		hasActivatedTheAudioSession = false;
+
+		// The session interrupted other apps' audio when it was activated (SetAudioSessionCategory): NotifyOthersOnDeactivation lets an app
 		// that paused for it, such as a music app, resume
 		var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
 		if (deactivationError is not null)
@@ -1039,8 +1046,9 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// Like PlatformUpdateVolume, a change to or from 0 is always applied: InterruptWhenAudible follows it
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01)
+		if (volumeDiff > 0.01 || (Player.Volume is 0f) != (MediaElement.Volume is 0.0))
 		{
 			MediaElement.Volume = Player.Volume;
 		}
