@@ -46,6 +46,7 @@ namespace CommunityToolkit.Maui.Core;
 /// <para>
 /// On Windows, the same applies to headphones and other output devices that Windows lists as devices of their own, unless the sound moves to headphones. Windows
 /// doesn't tell apps about headphones in a jack that it doesn't list that way: the media then plays on.
+/// When the removed device was the only audio output, Windows ends the playback with an error instead: <c>MediaElement.MediaFailed</c> is raised.
 /// </para>
 /// </remarks>
 public enum AudioInterruptionMode
