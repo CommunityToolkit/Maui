@@ -35,13 +35,6 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		this.fileSystem = fileSystem;
 		MediaElement.PropertyChanged += MediaElement_PropertyChanged;
 		MediaElement.MediaOpened += HandleMediaOpened;
-
-		foreach (var mode in Enum.GetValues<AudioInterruptionMode>())
-		{
-			AudioInterruptionPicker.Items.Add(mode.ToString());
-		}
-
-		AudioInterruptionPicker.SelectedIndex = (int)MediaElement.AudioInterruptionMode;
 	}
 
 	protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
@@ -438,14 +431,6 @@ public partial class MediaElementPage : BasePage<MediaElementViewModel>
 		}
 
 		MediaElement.Aspect = (Aspect)aspectEnum;
-	}
-
-	void OnAudioInterruptionModeChanged(object? sender, EventArgs e)
-	{
-		if (AudioInterruptionPicker.SelectedIndex >= 0)
-		{
-			MediaElement.AudioInterruptionMode = (AudioInterruptionMode)AudioInterruptionPicker.SelectedIndex;
-		}
 	}
 
 	async void DisplayPopup(object? sender, EventArgs? e)
