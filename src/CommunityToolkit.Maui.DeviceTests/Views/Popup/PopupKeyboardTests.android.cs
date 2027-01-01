@@ -110,6 +110,19 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			// Assert
 			Assert.True(entryBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the entry, which ends at {entryBottomWithoutKeyboard}, so the test cannot fail.");
 			await AssertShowsWhollyAboveTheKeyboardAsync(entry, keyboardTop);
+
+			// Act
+			await entry.HideKeyboardAsync();
+
+			// Assert
+			await AssertEventually(() => GetBottomOnScreen(GetEditText(entry)) == entryBottomWithoutKeyboard, timeout, message: $"The popup did not go back to its place, where its entry ends at {entryBottomWithoutKeyboard}.");
+
+			// Act
+			// The popup keeps panning until it closes, so the keyboard that opens again must show the entry too
+			var reopenedKeyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+			// Assert
+			await AssertShowsWhollyAboveTheKeyboardAsync(entry, reopenedKeyboardTop);
 		});
 	}
 
@@ -197,7 +210,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		var popup = CreatePopupWithScrollableEntries(out var entries, out var button);
 		var openedTask = GetOpenedTask(popup);
 		var page = CreatePage();
-		page.Appearing += HandleAppearing;
+		page.Appearing += OnPageAppearing;
 
 		await RunInMauiWindowAsync(page, page, async _ =>
 		{
@@ -213,9 +226,9 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 			await AssertShowsWhollyAboveTheKeyboardAsync(entries[0], keyboardTop);
 		});
 
-		void HandleAppearing(object? sender, EventArgs e)
+		void OnPageAppearing(object? sender, EventArgs e)
 		{
-			page.Appearing -= HandleAppearing;
+			page.Appearing -= OnPageAppearing;
 			page.ShowPopup(popup);
 		}
 	}
@@ -294,13 +307,13 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		await WaitUntilSteadyAsync(popup);
 	}
 
-	static async Task<int> ShowKeyboardAndGetTopOnScreenAsync(Entry entry)
+	static async Task<int> ShowKeyboardAndGetTopOnScreenAsync(InputView input)
 	{
-		var view = GetPlatformView(entry);
-		SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
+		var view = GetPlatformView(input);
+		SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
 		var frame = await VisibleFrame.RecordWithoutKeyboardAsync(view);
-		entry.Focus();
-		Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
+		input.Focus();
+		Assert.True(await SoftKeyboardHelpers.TryShowAsync(input), "The keyboard could not be asked for.");
 		Assert.True(await frame.WaitUntilTheKeyboardShowsSteadilyAsync(timeout), $"The keyboard did not open: {frame}.");
 
 		return GetVisibleBottom(view);
@@ -413,11 +426,28 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 
 					await runTest(activity);
 				}
-				finally
+				catch (Exception testException)
 				{
 					try
 					{
-						// A failed test leaves its popups open
+						await CleanUpAsync();
+					}
+					catch (Exception cleanupException)
+					{
+						// On its own, the failure of the cleanup would replace the failure of the test
+						throw new AggregateException(testException, cleanupException);
+					}
+
+					throw;
+				}
+
+				await CleanUpAsync();
+
+				async Task CleanUpAsync()
+				{
+					try
+					{
+						// Most tests end with their popup open
 						if (window is not null)
 						{
 							await CloseModalPagesAsync(window);

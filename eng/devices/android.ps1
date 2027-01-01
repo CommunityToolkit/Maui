@@ -824,6 +824,11 @@ try {
                 Disable-AndroidFullScreenMessage -Adb $adbPath -Serial $serial
             }
 
+            $isCi = $env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true'
+            if ($serial -like 'emulator-*' -and $isCi) {
+                Enable-AndroidSoftKeyboard -Adb $adbPath -Serial $serial
+            }
+
             if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 33) {
                 Initialize-AndroidSystemUiTheme -Adb $adbPath -Serial $serial
             }
@@ -831,11 +836,6 @@ try {
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
             # emulator's features itself, so only a local run is told.
             $isEmulatorStartedHere = $null -ne $emulatorInstance -and $emulatorInstance.Started
-            $isCi = $env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true'
-            if ($serial -like 'emulator-*' -and $isCi) {
-                Enable-AndroidSoftKeyboard -Adb $adbPath -Serial $serial
-            }
-
             if ($serial -like 'emulator-*' -and -not $isEmulatorStartedHere -and -not $isCi -and (Invoke-AndroidShell -Adb $adbPath -Serial $serial -Command @('getprop', 'ro.boot.qemu.hwcodec.avcdec'))) {
                 Write-Warning "$serial decodes H.264 with the emulator's hardware decoder (ro.boot.qemu.hwcodec.avcdec is set). On some hosts it never returns a frame, and the MediaElement video tests then time out with 'the video decoder never produced a frame' in their message. Start the emulator with '-feature -HardwareDecoder', or let the scripts boot the AVD, which they do with it: android.ps1 -Avd <name>, or run.ps1 -Avd <name> or -ApiLevel <level>."
             }

@@ -122,8 +122,50 @@ public partial class PopupKeyboardTests
 		});
 	}
 
+	// Growing changes neither the height of the popup nor the focus, and Android never pans a window that resizes by itself
 	[Fact]
-	public async Task PopupOverAModalPageResizesOnlyItsOwnWindow()
+	public async Task EditorOfAPopupWithoutScrollViewStaysAboveTheKeyboardWhenItGrows()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var layout = new VerticalStackLayout { WidthRequest = 200 };
+		var editor = new Editor { AutoSize = EditorAutoSizeOption.TextChanges, Text = "Line" };
+		// At the start, so that each new line moves the bottom of the popup down by the whole height of the line
+		var popup = new Popup { VerticalOptions = LayoutOptions.Start, Content = layout };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			layout.Add(new BoxView { HeightRequest = page.Height * 0.2 });
+			layout.Add(editor);
+			await ShowPopupAsync(page, popup);
+			var editText = EditTextHelpers.GetEditText(editor);
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(editor);
+
+			// Assert
+			await AssertShowsWhollyAboveTheKeyboardAsync(editText, "Editor", keyboardTop);
+
+			// Arrange
+			var heightBeforeTyping = editText.Height;
+			var distanceToKeyboard = keyboardTop - GetBottomOnScreen(editText);
+			var newLines = string.Concat(Enumerable.Repeat("\nLine", distanceToKeyboard / editText.LineHeight + 3));
+
+			// Act
+			editText.Append(newLines);
+			editText.SetSelection(editText.Length());
+
+			// Assert
+			await AssertEventually(() => editText.Height > heightBeforeTyping + distanceToKeyboard, timeout, message: $"The Editor did not grow by more than the {distanceToKeyboard} px between it and the keyboard, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(editText, "Editor", keyboardTop);
+		});
+	}
+
+	[Fact]
+	public async Task PopupOverAModalPageResizesItsWindowAndNotTheWindowOfTheModalPage()
 	{
 		// Arrange
 		SetupBuilder();
@@ -138,6 +180,7 @@ public partial class PopupKeyboardTests
 			var modalWindow = GetDialogWindow(activity, GetPlatformView(modalPage));
 			var adjustModeOfTheModalPage = GetAdjustMode(modalWindow);
 			Assert.True(adjustModeOfTheModalPage != SoftInput.AdjustResize, "The window of the modal page already resizes, so this test cannot fail.");
+			var activitySoftInputModeBeforeThePopup = GetSoftInputMode(activity);
 
 			// Act
 			await ShowPopupAsync(modalPage, popup);
@@ -151,6 +194,7 @@ public partial class PopupKeyboardTests
 
 			// Assert
 			AotSafeAssert.Equal(adjustModeOfTheModalPage, GetAdjustMode(modalWindow));
+			AotSafeAssert.Equal(activitySoftInputModeBeforeThePopup, GetSoftInputMode(activity));
 		});
 	}
 
