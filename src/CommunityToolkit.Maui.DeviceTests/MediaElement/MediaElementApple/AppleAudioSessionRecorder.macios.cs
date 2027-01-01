@@ -62,6 +62,9 @@ sealed class AppleAudioSessionRecorder : IDisposable
 	// The next category is refused with this error and not set; later ones are set.
 	public NSError? NextCategoryError { get; set; }
 
+	// Runs inside each category call, so that a test can read what else is true at that moment
+	public Action? ObserveCategoryCall { get; set; }
+
 	public static AppleAudioSessionRecorder Install()
 	{
 		if (current is not null)
@@ -140,6 +143,7 @@ sealed class AppleAudioSessionRecorder : IDisposable
 		{
 			recorder.selectors.Add(selector);
 			recorder.categoryCalls.Add((Runtime.GetNSObject<NSString>(category)?.ToString() ?? "(null)", options));
+			recorder.ObserveCategoryCall?.Invoke();
 			if (recorder.NextCategoryError is not NSError error)
 			{
 				return setOriginal(recorder);

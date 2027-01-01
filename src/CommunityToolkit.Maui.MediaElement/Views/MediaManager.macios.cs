@@ -1366,6 +1366,12 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// AVPlayer can activate the audio session, with the category that is there, before its observer reports the start
+		if (audioSessionParticipant is AudioSessionParticipant participant && !hasMediaFailed)
+		{
+			SharedAudioSession.UpdateIsPlaying(participant, isPlaying: true, Logger);
+		}
+
 		// AVPlayer.Play() starts playback at its default rate (1 unless PlatformUpdateSpeed set it), setting the rate starts playback at the requested Speed
 		if (MediaElement.Speed is 0)
 		{
@@ -1375,6 +1381,9 @@ public partial class MediaManager : IDisposable
 		{
 			Player.Rate = (float)MediaElement.Speed;
 		}
+
+		// The player can refuse the start
+		UpdateAudioSessionPlayback();
 	}
 
 	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)

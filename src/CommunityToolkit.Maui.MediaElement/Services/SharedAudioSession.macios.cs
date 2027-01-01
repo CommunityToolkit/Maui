@@ -42,7 +42,6 @@ static class SharedAudioSession
 
 			participant.Need = need;
 			participant.IsPlaying = false;
-			participant.IsWaitingToActivateTheSession = need.IsActivatedByPlayback;
 
 			if (FindDecidingParticipant(participant) != participant)
 			{
@@ -70,11 +69,6 @@ static class SharedAudioSession
 			}
 
 			participant.Need = need;
-			if (!participant.IsPlaying)
-			{
-				participant.IsWaitingToActivateTheSession = need.IsActivatedByPlayback;
-			}
-
 			var decidingParticipant = FindDecidingParticipant(participant);
 			if (!decidingParticipant.IsPlaying && !decidingParticipant.Need.IsWrittenBeforePlayback)
 			{
@@ -150,7 +144,10 @@ static class SharedAudioSession
 
 	static void TakeTheSessionForPlayback(AudioSessionParticipant participant, ILogger logger)
 	{
-		var isNeedApplied = !participant.IsWaitingToActivateTheSession && participant.Need.Strength == lastWrittenNeed?.Strength;
+		// A need that playback activates isn't applied until the session is active, so that a refused activation is tried again
+		var isNeedApplied = participant.Need.IsActivatedByPlayback
+			? participant.Need == lastWrittenNeed && hasActivatedTheSession
+			: participant.Need.Strength == lastWrittenNeed?.Strength;
 		if (!isNeedApplied && FindDecidingParticipant(participant) == participant && IsSessionUnchanged())
 		{
 			WriteNeed(participant, logger);
@@ -230,7 +227,6 @@ static class SharedAudioSession
 			}
 
 			hasActivatedTheSession = true;
-			decidingParticipant.IsWaitingToActivateTheSession = false;
 		}
 
 		decidingParticipant.IsHoldingTheSession = true;
@@ -243,8 +239,6 @@ sealed class AudioSessionParticipant(AudioSessionNeed need)
 	internal AudioSessionNeed Need { get; set; } = need;
 
 	internal bool IsPlaying { get; set; }
-
-	internal bool IsWaitingToActivateTheSession { get; set; }
 
 	internal bool IsHoldingTheSession { get; set; }
 }
