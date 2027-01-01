@@ -97,6 +97,17 @@ public partial class DrawingViewHandlerTests
 				await AssertionExtensions.AssertEventually(() => requestedRegions.Exists(IsAtTheBottom), timeout: 5000, message: "The bottom of the view was never requested.");
 				await DrawingViewTestPlatform.WaitForDrawsToSettleAsync(() => drawCount);
 				AotSafeAssert.Equal(requestedRegions.Count, drawCount);
+
+				// Act
+				requestedRegions.Clear();
+				drawCount = 0;
+				// Two separate parts in one turn, so that one event asks for more than one region
+				virtualControl.Invalidate(new WRect(0, drawingView.Height - 200, 50, 50));
+				virtualControl.Invalidate(new WRect(0, drawingView.Height - 100, 50, 50));
+
+				// Assert
+				await AssertionExtensions.AssertEventually(() => requestedRegions.Count >= 2, timeout: 5000, message: "Win2D did not request both parts.");
+				AotSafeAssert.Equal(requestedRegions.Count, drawCount);
 			}
 			finally
 			{
