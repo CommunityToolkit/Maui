@@ -418,8 +418,6 @@ public class MediaElementTests : BaseViewTest
 	[InlineData(AudioInterruptionMode.Default)]
 	[InlineData(AudioInterruptionMode.DoNotMix)]
 	[InlineData(AudioInterruptionMode.MixWithOthers)]
-	[InlineData(AudioInterruptionMode.DuckOthers)]
-	[InlineData(AudioInterruptionMode.NonInterrupting)]
 	[InlineData(AudioInterruptionMode.InterruptWhenAudible)]
 	public void AudioInterruptionModeCanBeSetAndRetrieved(AudioInterruptionMode mode)
 	{

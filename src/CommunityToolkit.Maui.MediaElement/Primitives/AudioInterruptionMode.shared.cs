@@ -28,22 +28,9 @@ public enum AudioInterruptionMode
 	MixWithOthers = 2,
 
 	/// <summary>
-	/// Other applications reduce their audio volume, for short clips. On iOS and Mac Catalyst they stay ducked from when the mode is applied
-	/// until every <see cref="IMediaElement"/> of the app is disposed, even while paused. On Windows they are ducked while the media plays, by as
-	/// much as the user chose in the Communications tab of the Windows sound settings, but not on a Bluetooth device, which would lose its stereo
-	/// sound. On Android this behaves like <see cref="DoNotMix"/>, because ExoPlayer only requests full audio focus.
+	/// While the media is muted or at volume 0, other applications' audio keeps playing, and on iOS and Mac Catalyst Silent mode and the screen
+	/// lock silence this app's audio. While it is audible, this behaves like <see cref="DoNotMix"/>, including from the start with the default
+	/// <c>Volume</c> and <c>ShouldMute</c>. Muting again doesn't resume audio that other apps paused.
 	/// </summary>
-	DuckOthers = 3,
-
-	/// <summary>
-	/// Never interrupts audio from other applications. On iOS and Mac Catalyst this uses the Ambient category, which the Ring/Silent switch and
-	/// the screen lock silence. On Android and Windows this behaves like <see cref="MixWithOthers"/>.
-	/// </summary>
-	NonInterrupting = 4,
-
-	/// <summary>
-	/// Behaves like <see cref="NonInterrupting"/> while the media is muted or at volume 0, and like <see cref="DoNotMix"/> while it is audible,
-	/// including from the start with the default <c>Volume</c> and <c>ShouldMute</c>. Muting again doesn't resume audio that other apps paused.
-	/// </summary>
-	InterruptWhenAudible = 5,
+	InterruptWhenAudible = 3,
 }

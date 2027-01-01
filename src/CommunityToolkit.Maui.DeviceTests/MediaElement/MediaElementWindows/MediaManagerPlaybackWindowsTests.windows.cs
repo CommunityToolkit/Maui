@@ -838,7 +838,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 				Assert.Empty(capture.Exceptions);
 			}
 
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotStateChangeUpdate);
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
 
 			manager.Dispose();
 			platformView.Dispose();
@@ -898,7 +898,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 			// Act
 			var seek = manager.Seek(TimeSpan.FromSeconds(1));
-			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotStateChangeUpdate);
+			var queuedUpdate = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
 
 			// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 			manager.Dispose();
@@ -944,7 +944,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 
 				// Act
 				WinMediaReflection.Invoke(manager, "OnPlaybackSessionPlaybackStateChanged", session, null);
-				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotStateChangeUpdate);
+				var queuedWrite = Assert.Single(dispatcher.TakeQueued(), IsNotPositionUpdate);
 
 				// MediaElementHandler.DisconnectHandler disposes the manager and the unloaded platform view.
 				manager.Dispose();
@@ -1588,8 +1588,8 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	static bool IsNear(TimeSpan actual, double expectedSeconds, double toleranceSeconds = 0.35) =>
 		Math.Abs(actual.TotalSeconds - expectedSeconds) <= toleranceSeconds;
 
-	// The player's state changes queue updates of the position and of other apps' audio, at any time
-	static bool IsNotStateChangeUpdate(Action action) => action.Method.Name is not ("PlatformUpdatePosition" or "UpdateOtherAppsAudio");
+	// The player's state changes queue position updates of their own, at any time
+	static bool IsNotPositionUpdate(Action action) => action.Method.Name is not "PlatformUpdatePosition";
 
 	static async Task PlayAsync(WinMediaManagerFixture fixture)
 	{

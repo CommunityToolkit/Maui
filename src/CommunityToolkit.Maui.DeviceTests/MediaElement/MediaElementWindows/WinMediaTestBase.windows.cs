@@ -4,12 +4,10 @@ using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Handlers;
 using CommunityToolkit.Maui.Core.Views;
 using CommunityToolkit.Maui.DeviceTests.Runners;
-using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Extensions.Logging;
 using Windows.Media;
 using Windows.Media.Control;
-using Windows.Media.Devices;
 using Windows.Media.Playback;
 using FrameworkElement = Microsoft.UI.Xaml.FrameworkElement;
 using MediaPlayerElement = Microsoft.UI.Xaml.Controls.MediaPlayerElement;
@@ -200,14 +198,6 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 		DeviceTestCapabilities.SkipIfDeclaredMissing(DeviceTestCapabilities.VideoRendering);
 		await RequireDecoderAsync();
 		SkipFor(await WinMediaProbe.PlayAtZeroRateUnavailableReason, "This machine's MediaPlayer does not report Playing while its playback rate is 0");
-	}
-
-	// The runners of GitHub Actions have no playback device: media plays there without an audio session
-	protected static async Task RequireAudioOutputAsync()
-	{
-		await RequireMediaPlayerAsync();
-		SkipFor(string.IsNullOrEmpty(MediaDevice.GetDefaultAudioRenderId(AudioDeviceRole.Default)) ? "Windows has no default playback device" : null, "The audio of other apps cannot be lowered on this machine");
-		SkipFor(await OtherAppsAudioDucker.IsBluetoothDeviceAsync(await OtherAppsAudioDucker.GetDefaultPlaybackDeviceAsync()) ? "the default playback device is a Bluetooth device" : null, "The audio of other apps is not lowered on this machine");
 	}
 
 	protected static async Task RequireEventSubscriptionControlAsync()
@@ -480,7 +470,7 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 	// A probe that needs a MediaPlayer (or the decoder) answers with the player (or decoder) reason when there is none, so each Require*Async that
 	// wraps such a probe first asks RequireMediaPlayerAsync or RequireDecoderAsync: that reason fails a run that requires MediaPlayback instead of
 	// becoming a skip, whatever order a test calls the requirements in.
-	protected static void SkipFor(string? environmentReason, string consequence)
+	static void SkipFor(string? environmentReason, string consequence)
 	{
 		if (environmentReason is not null)
 		{
