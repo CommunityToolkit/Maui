@@ -509,6 +509,136 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 	}
 
 	[Fact]
+	public async Task HeadphoneDisconnectPausesAudibleMixWithOthersMedia()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement(AudioInterruptionMode.MixWithOthers);
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var player = handler.Manager!.NativePlayer!;
+			await PlayLongAudioAsync(mediaElement, handler);
+
+			// Act
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.NewDeviceAvailable);
+
+			// Assert
+			await WaitUntilPlayingOnAsync(player);
+
+			// Act
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Paused, () => $"The media was not paused: {mediaElement.CurrentState}.");
+			Assert.Equal(AVPlayerTimeControlStatus.Paused, player.TimeControlStatus);
+		});
+	}
+
+	// The mode change at the end shows that the same notification does pause
+	[Fact]
+	public async Task HeadphoneDisconnectLeavesDefaultModeMediaPlaying()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement();
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var player = handler.Manager!.NativePlayer!;
+			await PlayLongAudioAsync(mediaElement, handler);
+
+			// Act
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
+
+			// Assert
+			Assert.Equal(1f, player.Rate);
+			await WaitUntilPlayingOnAsync(player);
+
+			// Act
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.MixWithOthers;
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Paused, () => $"The media was not paused: {mediaElement.CurrentState}.");
+		});
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task HeadphoneDisconnectPausesInterruptWhenAudibleOnlyOnceAudible(bool isSilencedByMuting)
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement(AudioInterruptionMode.InterruptWhenAudible, shouldMute: isSilencedByMuting);
+		mediaElement.Volume = isSilencedByMuting ? 1 : 0;
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			var player = handler.Manager!.NativePlayer!;
+			await PlayLongAudioAsync(mediaElement, handler);
+
+			// Act
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
+
+			// Assert
+			Assert.Equal(1f, player.Rate);
+			await WaitUntilPlayingOnAsync(player);
+
+			// Act
+			mediaElement.ShouldMute = false;
+			mediaElement.Volume = 1;
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
+
+			// Assert
+			await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Paused, () => $"The media was not paused: {mediaElement.CurrentState}.");
+		});
+	}
+
+	[Fact]
+	public async Task HeadphoneDisconnectLeavesStoppedMediaStopped()
+	{
+		// Arrange
+		SetupApple();
+		var mediaElement = CreateMediaElement(AudioInterruptionMode.MixWithOthers);
+
+		await HostAsync(mediaElement, async handler =>
+		{
+			await PlayLongAudioAsync(mediaElement, handler);
+			mediaElement.Stop();
+			Assert.Equal(MediaElementState.Stopped, mediaElement.CurrentState);
+
+			// Act
+			await PostRouteChangeAsync(AVAudioSessionRouteChangeReason.OldDeviceUnavailable);
+
+			// Assert
+			Assert.Equal(MediaElementState.Stopped, mediaElement.CurrentState);
+		});
+	}
+
+	// Posted as the system does when headphones are plugged in or unplugged: by the session, with the reason, on a secondary thread. The
+	// manager's dispatch to the main thread is queued before this task's continuation, so it has run once the caller's await returns.
+	static Task PostRouteChangeAsync(AVAudioSessionRouteChangeReason reason) => Task.Run(() =>
+	{
+		using var userInfo = NSDictionary.FromObjectAndKey(NSNumber.FromUInt64((ulong)reason), new NSString("AVAudioSessionRouteChangeReasonKey"));
+		NSNotificationCenter.DefaultCenter.PostNotificationName(AVAudioSession.RouteChangeNotification, AVAudioSession.SharedInstance(), userInfo);
+	});
+
+	static async Task PlayLongAudioAsync(MediaElement mediaElement, AppleMediaElementHandler handler)
+	{
+		await LoadAsync(mediaElement, handler, ResourceSource(longAudioResource));
+		mediaElement.Play();
+		await WaitUntilAsync(() => mediaElement.CurrentState is MediaElementState.Playing && handler.Manager!.NativePlayer!.CurrentTime.Seconds > 0.2, "The media did not start playing.");
+	}
+
+	static Task WaitUntilPlayingOnAsync(AVPlayer player)
+	{
+		var startingSeconds = player.CurrentTime.Seconds;
+		return WaitUntilAsync(() => player.CurrentTime.Seconds > startingSeconds + 0.5, "The media stopped playing.");
+	}
+
+	[Fact]
 	public async Task MutingOneMediaElementKeepsTheAudioSessionOfAnAudibleOneThatPlays()
 	{
 		// Arrange

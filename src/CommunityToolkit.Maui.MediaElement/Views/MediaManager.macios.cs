@@ -37,6 +37,8 @@ public partial class MediaManager : IDisposable
 	// Null without a player: Dispose releases the session only when there is a player, so one taken without a player would be held for good
 	AudioSessionParticipant? audioSessionParticipant;
 
+	NSObject? audioRouteChangeObserver;
+
 	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
 	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
 
@@ -157,6 +159,7 @@ public partial class MediaManager : IDisposable
 		RateObserver = AVPlayer.Notifications.ObserveRateDidChange(RateChanged);
 		AddPlayedToEndObserver();
 		AddErrorObservers();
+		audioRouteChangeObserver = AVAudioSession.Notifications.ObserveRouteChange(AudioRouteChanged);
 
 		return (Player, PlayerViewController);
 	}
@@ -542,6 +545,8 @@ public partial class MediaManager : IDisposable
 
 				RateObserver?.Dispose();
 				RateObserver = null;
+				audioRouteChangeObserver?.Dispose();
+				audioRouteChangeObserver = null;
 
 				DestroyPlayerItemStatusObserver();
 
@@ -863,6 +868,8 @@ public partial class MediaManager : IDisposable
 	{
 		RateObserver?.Dispose();
 		RateObserver = null;
+		audioRouteChangeObserver?.Dispose();
+		audioRouteChangeObserver = null;
 		RemovePlayerObservers();
 
 		// Its remote command handlers target the player that is released below
@@ -1318,6 +1325,38 @@ public partial class MediaManager : IDisposable
 		}
 
 		metaData?.PublishPlaybackRate(MediaElement.Speed);
+	}
+
+	// AVPlayer pauses by itself on a disconnect, but since iOS 17 the system interrupts only Now Playing sessions, so mixed audio could play on
+	void AudioRouteChanged(object? sender, AVAudioSessionRouteChangeEventArgs args)
+	{
+		if (args.Reason is not AVAudioSessionRouteChangeReason.OldDeviceUnavailable)
+		{
+			return;
+		}
+
+		// The system posts this notification on a secondary thread
+		if (Dispatcher.IsDispatchRequired)
+		{
+			Dispatcher.Dispatch(PauseAudibleMediaAfterDisconnect);
+			return;
+		}
+
+		PauseAudibleMediaAfterDisconnect();
+	}
+
+	void PauseAudibleMediaAfterDisconnect()
+	{
+		// Pausing a paused player still reports its state, which would turn a stopped MediaElement into a paused one
+		if (Player is null
+			|| Player.TimeControlStatus is AVPlayerTimeControlStatus.Paused
+			|| MediaElement.AudioInterruptionMode is Core.AudioInterruptionMode.Default
+			|| !IsAudible)
+		{
+			return;
+		}
+
+		Pause();
 	}
 
 	void PlayAtSpeed()
