@@ -1120,6 +1120,44 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		});
 	}
 
+	// The previous media stays in the player while a newer source loads (a file, a source with HTTP headers): it can open or end before that source
+	// is applied
+	[Theory]
+	[InlineData("OnMediaElementMediaOpened")]
+	[InlineData("OnMediaElementMediaEnded")]
+	public async Task EventOfThePreviousMediaThatArrivesWhileANewerSourceLoadsIsNotReported(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			var raisedCount = 0;
+			view.MediaOpened += (_, _) => raisedCount++;
+			view.MediaEnded += (_, _) => raisedCount++;
+			var newerSourceUpdateTask = manager.UpdateSource();
+			var queuedSourceUpdates = dispatcher.TakeQueued();
+
+			// Act
+			WinMediaReflection.Invoke(manager, handlerName, player, null);
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(0, raisedCount);
+
+			foreach (var runQueuedUpdate in queuedSourceUpdates)
+			{
+				runQueuedUpdate();
+			}
+
+			await newerSourceUpdateTask;
+		});
+	}
+
 	// The user leaves the page while the media opens, seeks or ends
 	[Theory]
 	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
@@ -1155,6 +1193,42 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			Assert.All(exceptions, Assert.Null);
 			Assert.Equal(MediaElementState.Playing, view.CurrentState);
 			Assert.Equal(0, seeksCompleted);
+		});
+	}
+
+	// The player can have called the handler on its worker thread just before Dispose removes it, so the handler runs on after Dispose
+	[Theory]
+	[InlineData("OnPlaybackSessionPlaybackStateChanged")]
+	[InlineData("OnPlaybackSessionSeekCompleted")]
+	[InlineData("OnNaturalVideoSizeChanged")]
+	[InlineData("OnMediaElementMediaOpened")]
+	[InlineData("OnMediaElementMediaEnded")]
+	public async Task PlayerEventThatIsHandledWhileTheManagerIsDisposedDoesNothing(string handlerName)
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireMediaPlayerAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, platformView) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			((IMediaElement)view).CurrentStateChanged(MediaElementState.Playing);
+			var eventSender = handlerName.StartsWith("OnMediaElement", StringComparison.Ordinal) ? (object)player : player.PlaybackSession;
+			manager.Dispose();
+			_ = dispatcher.TakeQueued();
+
+			// Act
+			WinMediaReflection.Invoke(manager, handlerName, eventSender, null);
+			var queuedUpdates = dispatcher.TakeQueued();
+			platformView.Dispose();
+			var exceptions = queuedUpdates.Select(static runQueuedUpdate => Record.Exception(runQueuedUpdate)).ToArray();
+
+			// Assert
+			Assert.NotEmpty(queuedUpdates);
+			Assert.All(exceptions, Assert.Null);
+			Assert.Equal(MediaElementState.Playing, view.CurrentState);
 		});
 	}
 
