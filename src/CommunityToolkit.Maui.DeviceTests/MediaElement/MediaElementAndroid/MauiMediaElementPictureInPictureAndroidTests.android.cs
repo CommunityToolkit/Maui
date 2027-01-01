@@ -180,12 +180,15 @@ public class MauiMediaElementPictureInPictureAndroidTests : MediaElementAndroidT
 			var relativeLayout = GetLayout(platformView);
 			platformView.UpdatePlayerBackground(hasBackground: true);
 			AotSafeAssert.Equal(AColor.Transparent, GetPlayerBackgroundColor(playerView));
+			List<FullScreenStateChangedEventArgs> changes = [];
+			platformView.FullScreenStateChanged += (_, e) => changes.Add(e);
 
 			// Act
 			GetPictureInPictureButton(playerView).PerformClick();
 
 			// Assert
-			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode, "Picture-in-picture never started.", videoWaitTimeout);
+			// IsInPictureInPictureMode is true before Android reports the start, and Android never reports the end of a window that closes before that
+			await WaitUntilAsync(() => hostActivity.IsInPictureInPictureMode && changes.Count > 0, "Picture-in-picture never started.", videoWaitTimeout);
 			AotSafeAssert.Equal(AColor.Black, GetPlayerBackgroundColor(playerView));
 
 			// Arrange
