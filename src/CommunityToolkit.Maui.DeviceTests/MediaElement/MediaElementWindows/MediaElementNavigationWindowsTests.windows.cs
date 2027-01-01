@@ -160,6 +160,40 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 		await StaysTrueAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video that opened on the covered page played on.");
 	});
 
+	// The size of the previous video must not pass for that of the audio, which keeps playing on a covered page
+	[Fact]
+	public Task AudioThatOpensAfterAVideoOnACoveredPageKeepsPlaying() => RunWithPlayingVideoAsync(async (_, shell, mediaElement) =>
+	{
+		// Arrange
+		await NavigateAsync(shell, Navigation.Push);
+		await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Paused, "The video did not pause.");
+		var pauseCount = 0;
+		mediaElement.PauseRequested += (_, _) => pauseCount++;
+
+		// Act
+		mediaElement.Source = MediaSource.FromResource("exoplayer/tone.wav");
+		mediaElement.Play();
+
+		// Assert
+		await AssertEventuallyAsync(() => mediaElement is { MediaWidth: 0, CurrentState: MediaElementState.Playing }, "The audio never played.");
+		await StaysTrueAsync(() => pauseCount is 0, "The covered page paused the audio.");
+	});
+
+	[Fact]
+	public Task NextVideoOfTheSameSizeReportsItsSize() => RunWithPlayingVideoAsync(async (_, _, mediaElement) =>
+	{
+		// Arrange
+		var (width, height) = (mediaElement.MediaWidth, mediaElement.MediaHeight);
+		var wasReset = false;
+		mediaElement.PropertyChanged += (_, e) => wasReset |= e.PropertyName is nameof(MediaElement.MediaWidth) && mediaElement.MediaWidth is 0;
+
+		// Act
+		mediaElement.Source = MediaSource.FromResource("mediaplayer/video.mp4");
+
+		// Assert
+		await AssertEventuallyAsync(() => wasReset && mediaElement.MediaWidth == width && mediaElement.MediaHeight == height, "The size of the next video was never reported.");
+	});
+
 	// Runs in CI too: it needs no video that renders
 	[Fact]
 	public Task CoveringThePageLeavesFullScreenWithoutMedia()
@@ -296,12 +330,6 @@ public class MediaElementNavigationWindowsTests : PopupWindowHostTestBase
 	static Task AssertEventuallyAsync(Func<bool> isExpected, string message) => AssertionExtensions.AssertEventually(isExpected, timeout, 50, message);
 
 	// There is no event to wait for when nothing happens: a wrong change gets this long to arrive
-	static async Task StaysTrueAsync(Func<bool> isExpected, string message)
-	{
-		for (var check = 0; check < 10; check++)
-		{
-			Assert.True(isExpected(), message);
-			await Task.Delay(100);
-		}
-	}
+	static Task StaysTrueAsync(Func<bool> isExpected, string message) =>
+		VisualBehaviorHelpers.AssertStaysFalseAsync(() => !isExpected(), message, windowMilliseconds: 1000, intervalMilliseconds: 100);
 }

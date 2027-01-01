@@ -17,6 +17,8 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 	readonly HashSet<Page> coveredOrHiddenPages = [];
 
 	Shell? observedShell;
+	Page? observedPopup;
+	Page? pageBelowPopup;
 	bool shouldPauseWhenVideoStarts;
 	bool isVideoPausedByNavigation;
 	bool isPopHandled;
@@ -41,6 +43,11 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 				page.NavigatedTo -= OnPageShown;
 				page.Appearing -= OnPageShown;
 				coveredOrHiddenPages.Remove(page);
+
+				if (ReferenceEquals(page, pageBelowPopup))
+				{
+					StopObservingPopup();
+				}
 			}
 
 			foreach (var page in pages.Except(observedPages).ToList())
@@ -85,7 +92,16 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 		}
 	}
 
-	public void OnPlayRequested() => isVideoPausedByNavigation = false;
+	public void OnPlayRequested()
+	{
+		isVideoPausedByNavigation = false;
+
+		// The app plays media that has already opened on a covered page, without ShouldAutoPlay. Media that is still opening pauses once it plays.
+		if (mediaElement.CurrentState is MediaElementState.Paused or MediaElementState.Stopped)
+		{
+			shouldPauseWhenVideoStarts = false;
+		}
+	}
 
 	public void OnSourceChanged() => isVideoPausedByNavigation = false;
 
@@ -217,13 +233,60 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 	void OnPageNavigatedFrom(object? sender, NavigatedFromEventArgs e)
 	{
 		// Shell also raises NavigatedFrom on the page that stays on top when a page below it is inserted or removed
-		if (sender is not Page page || ReferenceEquals(e.DestinationPage, page) || IsToolkitPopup(e.DestinationPage))
+		if (sender is not Page page || ReferenceEquals(e.DestinationPage, page))
 		{
+			return;
+		}
+
+		if (e.DestinationPage is Page popup && IsToolkitPopup(popup))
+		{
+			ObservePopup(popup, page);
 			return;
 		}
 
 		OnPageCoveredOrHidden(page);
 	}
+
+	// MAUI raises the NavigatedFrom of a page that opens over a popup on the popup, and nothing on the page below the popup
+	void ObservePopup(Page popup, Page pageBelow)
+	{
+		StopObservingPopup();
+
+		popup.NavigatedFrom += OnPopupNavigatedFrom;
+		popup.NavigatedTo += OnPopupShown;
+		observedPopup = popup;
+		pageBelowPopup = pageBelow;
+	}
+
+	void StopObservingPopup()
+	{
+		observedPopup?.NavigatedFrom -= OnPopupNavigatedFrom;
+		observedPopup?.NavigatedTo -= OnPopupShown;
+		observedPopup = pageBelowPopup = null;
+	}
+
+	void OnPopupNavigatedFrom(object? sender, NavigatedFromEventArgs e)
+	{
+		if (pageBelowPopup is not Page page)
+		{
+			return;
+		}
+
+		if (e.DestinationPage is Page popup && IsToolkitPopup(popup))
+		{
+			ObservePopup(popup, page);
+		}
+		else if (e.NavigationType is NavigationType.Push)
+		{
+			OnPageCoveredOrHidden(page);
+		}
+		else
+		{
+			StopObservingPopup();
+		}
+	}
+
+	void OnPopupShown(object? sender, NavigatedToEventArgs e) => OnPageShown(pageBelowPopup, e);
 
 	void OnPageCoveredOrHidden(Page page)
 	{
@@ -268,7 +331,7 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 
 		if (MediaElementOptions.ShouldPauseOnNavigation)
 		{
-			// Whether media that is still opening has video isn't known yet: on Windows it can still have the size of the previous media.
+			// Whether media that is still opening has video isn't known yet.
 			// Stopped media has nothing to open, and Android gives it no size.
 			shouldPauseWhenVideoStarts = mediaElement.CurrentState is MediaElementState.Opening
 				|| (!HasVideo && mediaElement.CurrentState is not MediaElementState.Stopped);

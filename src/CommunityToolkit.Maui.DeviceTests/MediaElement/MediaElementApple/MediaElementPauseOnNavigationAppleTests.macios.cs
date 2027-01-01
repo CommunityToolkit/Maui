@@ -108,12 +108,17 @@ public class MediaElementPauseOnNavigationAppleTests : MauiWindowHostTestBase
 		try
 		{
 			await WaitUntilPlayingAsync(mediaElement);
+			await AssertEventuallyAsync(() => mediaElement.Position > TimeSpan.FromSeconds(0.3), "The video did not advance.");
+			var wasStopped = false;
+			mediaElement.StateChanged += (_, e) => wasStopped |= e.NewState is MediaElementState.Stopped;
 
 			// Act
 			await navigationPage.PopAsync(false);
 
 			// Assert
-			await AssertEventuallyAsync(() => mediaElement.CurrentState is MediaElementState.Stopped or MediaElementState.Paused, "The popped page did not stop its video.");
+			// The player reports the pause of Stop() after Stopped
+			await AssertEventuallyAsync(() => wasStopped && mediaElement.Position < TimeSpan.FromSeconds(0.1), "The popped page did not stop its video at the start.");
+			await VisualBehaviorHelpers.AssertStaysFalseAsync(() => mediaElement.CurrentState is MediaElementState.Playing, "The stopped video plays.", windowMilliseconds: 1000, intervalMilliseconds: 100);
 			Assert.NotNull(mediaElement.Handler);
 		}
 		finally
@@ -155,12 +160,6 @@ public class MediaElementPauseOnNavigationAppleTests : MauiWindowHostTestBase
 	static Task AssertEventuallyAsync(Func<bool> isExpected, string message) => AssertionExtensions.AssertEventually(isExpected, timeout, 50, message);
 
 	// There is no event to wait for when nothing happens: a wrong change gets this long to arrive
-	static async Task StaysPausedAsync(MediaElement mediaElement)
-	{
-		for (var check = 0; check < 10; check++)
-		{
-			Assert.Equal(MediaElementState.Paused, mediaElement.CurrentState);
-			await Task.Delay(100);
-		}
-	}
+	static Task StaysPausedAsync(MediaElement mediaElement) =>
+		VisualBehaviorHelpers.AssertStaysFalseAsync(() => mediaElement.CurrentState is not MediaElementState.Paused, "The video did not stay paused.", windowMilliseconds: 1000, intervalMilliseconds: 100);
 }

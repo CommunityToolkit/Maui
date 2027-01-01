@@ -241,21 +241,15 @@ public class MediaElementNavigationAndroidTests : PopupWindowHostTestBase
 	static AView GetFullscreenButton(MediaElement mediaElement)
 	{
 		var playerView = GetPlayerView(mediaElement);
-		var id = playerView.Context!.Resources!.GetIdentifier("exo_fullscreen", "id", playerView.Context.PackageName);
+		var id = playerView.Context?.Resources?.GetIdentifier("exo_fullscreen", "id", playerView.Context.PackageName) ?? throw new InvalidOperationException("The PlayerView has no resources.");
 		return playerView.FindViewById(id) ?? throw new InvalidOperationException("The PlayerView has no full-screen button.");
 	}
 
 	static Task AssertEventuallyAsync(Func<bool> isExpected, string message) => AssertionExtensions.AssertEventually(isExpected, timeout, 50, message);
 
 	// There is no event to wait for when nothing happens: a wrong change gets this long to arrive
-	static async Task StaysTrueAsync(Func<bool> isExpected, string message)
-	{
-		for (var check = 0; check < 10; check++)
-		{
-			Assert.True(isExpected(), message);
-			await Task.Delay(100);
-		}
-	}
+	static Task StaysTrueAsync(Func<bool> isExpected, string message) =>
+		VisualBehaviorHelpers.AssertStaysFalseAsync(() => !isExpected(), message, windowMilliseconds: 1000, intervalMilliseconds: 100);
 
 	static class UnsafeAccessors
 	{

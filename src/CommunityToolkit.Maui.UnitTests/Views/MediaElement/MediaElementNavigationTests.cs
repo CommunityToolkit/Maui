@@ -95,6 +95,60 @@ public class MediaElementNavigationTests : BaseViewTest
 		player.AssertUntouched();
 	}
 
+	// .NET MAUI raises NavigatedFrom on the popup then, not on the page of the video
+	[Theory]
+	[InlineData(RootPageType.ContentPage)]
+	[InlineData(RootPageType.NavigationPage)]
+	[InlineData(RootPageType.Shell)]
+	public async Task ModalPageOverAToolkitPopup_PausesVideoOnceAndLeavesFullScreen(RootPageType rootPageType)
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		ShowAsRoot(player.Page, rootPageType);
+		player.ReportScreenState(MediaElementScreenState.FullScreen);
+		await player.Page.Navigation.PushModalAsync(new PopupPage(new Popup(), PopupOptions.Empty), false);
+		player.AssertUntouched();
+
+		// Act
+		await player.Page.Navigation.PushModalAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(1, player.ReturnToPageCount);
+
+		// Act
+		await player.Page.Navigation.PopModalAsync(false);
+		player.MediaElement.Play();
+		player.ReportState(MediaElementState.Playing);
+		await player.Page.Navigation.PopModalAsync(false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+		Assert.Equal(0, player.StopCount);
+	}
+
+	[Fact]
+	public async Task ToolkitPopupOverAToolkitPopup_KeepsVideoPlayingUntilAModalPageOpens()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: true);
+		ShowAsRoot(player.Page, RootPageType.ContentPage);
+		await player.Page.Navigation.PushModalAsync(new PopupPage(new Popup(), PopupOptions.Empty), false);
+
+		// Act
+		await player.Page.Navigation.PushModalAsync(new PopupPage(new Popup(), PopupOptions.Empty), false);
+		await player.Page.Navigation.PopModalAsync(false);
+
+		// Assert
+		player.AssertUntouched();
+
+		// Act
+		await player.Page.Navigation.PushModalAsync(new ContentPage(), false);
+
+		// Assert
+		Assert.Equal(1, player.PauseCount);
+	}
+
 	[Fact]
 	public void PopupPage_HasTheNameThatMediaElementRecognizes()
 	{
@@ -699,7 +753,7 @@ public class MediaElementNavigationTests : BaseViewTest
 		Assert.Equal(1, player.PauseCount);
 	}
 
-	// Windows can still have the size of the previous video while the next one opens
+	// The player can still have the size of the previous video while the next one opens
 	[Fact]
 	public async Task NextVideoThatOpensOnACoveredPage_PausesOnceItPlays()
 	{
@@ -871,6 +925,26 @@ public class MediaElementNavigationTests : BaseViewTest
 
 		// Assert
 		Assert.Equal(1, player.PauseCount);
+	}
+
+	// Without ShouldAutoPlay, the video opens paused
+	[Fact]
+	public async Task VideoThatOpenedPausedOnACoveredPage_KeepsPlayingWhenTheAppPlaysIt()
+	{
+		// Arrange
+		var player = new PlayerProbe(hasVideo: false);
+		AppWindow.Page = CreateNavigationPage(player.Page);
+		await player.Page.Navigation.PushAsync(new ContentPage(), false);
+		player.ReportState(MediaElementState.Opening);
+		player.OpenVideo();
+		player.ReportState(MediaElementState.Paused);
+
+		// Act
+		player.MediaElement.Play();
+		player.ReportState(MediaElementState.Playing);
+
+		// Assert
+		player.AssertUntouched();
 	}
 
 	[Fact]
