@@ -16,7 +16,7 @@ namespace CommunityToolkit.Maui.Core;
 /// <see cref="IMediaElement.ShouldMute"/> or <see cref="IMediaElement.Volume"/> applies at once. While it is paused, such a change doesn't stop other apps'
 /// audio until the media plays, unless the new mode is <see cref="Default"/>. After media that lets other apps' audio play has decided the
 /// session, iOS may not show media controls on the lock screen and in Control Center, not even those of media that was paused before. This lasts until
-/// media in another mode plays.
+/// media that stops other apps' audio plays.
 /// </description></item>
 /// <item><description>
 /// Mac Catalyst: <c>MediaElement</c> sets up the audio in the same way as on iOS. Whether that stops other apps' audio is up to macOS.

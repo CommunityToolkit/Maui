@@ -220,7 +220,7 @@ static class SharedAudioSession
 			return;
 		}
 
-		// A give-back can happen during a phone call, and a session that is already activated needs no activation then
+		// A give-back can happen during a phone call. AVPlayer activates the session again when playback resumes
 		if (need.Category is AVAudioSessionCategory.Playback && !(isGivingBack && hasActivatedTheSession))
 		{
 			var activationError = session.SetActive(true);
