@@ -3,7 +3,7 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Maui.Platform;
-using Windows.Graphics.Imaging;
+using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.UI.Input.Inking;
 using Point = Windows.Foundation.Point;
@@ -17,7 +17,8 @@ namespace CommunityToolkit.Maui.Core.Views;
 /// </summary>
 public static partial class DrawingViewService
 {
-	const int bytesPerPixel = 4;
+	// 4 bytes per pixel: an image of more than 2 GB is refused on every device, before it uses up the memory
+	const int maximumImagePixels = int.MaxValue / 4;
 
 	static readonly CanvasStrokeStyle roundStartEndCapCanvasStrokeStyle = new()
 	{
@@ -32,6 +33,7 @@ public static partial class DrawingViewService
 	/// <param name="token"><see cref="CancellationToken"/></param>
 	/// <returns>Image stream</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	public static ValueTask<Stream> GetPlatformImageStream(ImageLineOptions options, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(options);
@@ -48,6 +50,7 @@ public static partial class DrawingViewService
 	/// <param name="token"><see cref="CancellationToken"/></param>
 	/// <returns>Image stream</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	public static ValueTask<Stream> GetPlatformImageStream(ImagePointOptions options, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(options);
@@ -67,77 +70,67 @@ public static partial class DrawingViewService
 		var device = CanvasDevice.GetSharedDevice();
 		var imageSize = GetImageSize(drawing.Size, desiredSize);
 
-		// Win2D rejects an image that doesn't fit into an array, or that has no finite size, with an ArgumentException
-		var isImageArrayAllocatable = imageSize.Width * imageSize.Height * bytesPerPixel <= Array.MaxLength;
-		if (isImageArrayAllocatable && (IsLargerThanABitmap(device, drawing.Size) || IsLargerThanABitmap(device, imageSize)))
+		// "is not <=" also rejects NaN
+		if (imageSize.Width * imageSize.Height is not <= maximumImagePixels)
 		{
-			return await GetTiledImageStream(device, drawing, imageSize, token);
+			throw new ArgumentException($"An image of {imageSize.Width} x {imageSize.Height} pixels is too large. Use a smaller desired size.", nameof(desiredSize));
+		}
+
+		if (IsLargerThanABitmap(device, drawing.Size) || IsLargerThanABitmap(device, imageSize))
+		{
+			return await GetLargeImageStream(device, drawing, imageSize, token);
 		}
 
 		using var canvas = new CanvasRenderTarget(device, (float)drawing.Size.Width, (float)drawing.Size.Height, 96);
 		using (var session = canvas.CreateDrawingSession())
 		{
+			// Win2D doesn't clear a new bitmap, so a transparent background would show what its memory held
+			session.Clear(Microsoft.UI.Colors.Transparent);
 			drawing.Draw(session);
 		}
 
 		using var image = GetResizedImage(canvas, imageSize);
-		var fileStream = new InMemoryRandomAccessStream();
-		await image.SaveAsync(fileStream, CanvasBitmapFileFormat.Png).AsTask(token);
-
-		var stream = fileStream.AsStream();
-		stream.Position = 0;
-
-		return stream;
+		return await GetPngStream(pngStream => image.SaveAsync(pngStream, CanvasBitmapFileFormat.Png), token);
 	}
 
-	// Win2D has no bitmap that is large enough, so the image is drawn tile by tile, already in its final size
-	static async ValueTask<Stream> GetTiledImageStream(CanvasDevice device, Drawing drawing, Size imageSize, CancellationToken token)
+	// Win2D has no bitmap that is large enough, but CanvasImage.SaveAsync saves a command list of any size
+	static async ValueTask<Stream> GetLargeImageStream(CanvasDevice device, Drawing drawing, Size imageSize, CancellationToken token)
 	{
-		const int maximumTileSize = 4096;
+		// Whole pixels, as Win2D rounds the size of a bitmap
+		var width = Math.Round(imageSize.Width, MidpointRounding.AwayFromZero);
+		var height = Math.Round(imageSize.Height, MidpointRounding.AwayFromZero);
 
-		var tileSize = Math.Min(device.GetLargestUsefulBitmapSize(), maximumTileSize);
-		var width = (int)Math.Round(imageSize.Width);
-		var height = (int)Math.Round(imageSize.Height);
-		var scale = Matrix3x2.CreateScale((float)(width / drawing.Size.Width), (float)(height / drawing.Size.Height));
-		var pixels = new byte[(long)width * height * bytesPerPixel];
-
-		for (var top = 0; top < height; top += tileSize)
+		using var commandList = new CanvasCommandList(device);
+		using (var session = commandList.CreateDrawingSession())
 		{
-			for (var left = 0; left < width; left += tileSize)
-			{
-				token.ThrowIfCancellationRequested();
-
-				var tileWidth = Math.Min(tileSize, width - left);
-				var tileHeight = Math.Min(tileSize, height - top);
-				using var tile = new CanvasRenderTarget(device, tileWidth, tileHeight, 96);
-				using (var session = tile.CreateDrawingSession())
-				{
-					session.Transform = scale * Matrix3x2.CreateTranslation(-left, -top);
-					drawing.Draw(session);
-				}
-
-				var tilePixels = tile.GetPixelBytes();
-				var tileStride = tileWidth * bytesPerPixel;
-				for (var row = 0; row < tileHeight; row++)
-				{
-					Array.Copy(tilePixels, row * tileStride, pixels, (((long)top + row) * width + left) * bytesPerPixel, tileStride);
-				}
-			}
+			session.Transform = Matrix3x2.CreateScale((float)(width / drawing.Size.Width), (float)(height / drawing.Size.Height));
+			drawing.Draw(session);
 		}
 
-		var fileStream = new InMemoryRandomAccessStream();
-		var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, fileStream).AsTask(token);
-		encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)width, (uint)height, 96, 96, pixels);
-		await encoder.FlushAsync().AsTask(token);
+		return await GetPngStream(pngStream => CanvasImage.SaveAsync(commandList, new Rect(0, 0, width, height), 96, device, pngStream, CanvasBitmapFileFormat.Png), token);
+	}
 
-		var stream = fileStream.AsStream();
+	static async ValueTask<Stream> GetPngStream(Func<IRandomAccessStream, IAsyncAction> savePng, CancellationToken token)
+	{
+		var pngStream = new InMemoryRandomAccessStream();
+		try
+		{
+			await savePng(pngStream).AsTask(token);
+		}
+		catch
+		{
+			pngStream.Dispose();
+			throw;
+		}
+
+		var stream = pngStream.AsStream();
 		stream.Position = 0;
 
 		return stream;
 	}
 
 	static bool IsLargerThanABitmap(CanvasDevice device, Size size) =>
-		Math.Max(size.Width, size.Height) > device.GetLargestUsefulBitmapSize();
+		Math.Max(size.Width, size.Height) > device.GetBitmapSizeLimitInPixels();
 
 	static Size GetImageSize(Size drawingSize, Size desiredSize)
 	{
@@ -149,6 +142,7 @@ public static partial class DrawingViewService
 	{
 		var resizedImage = new CanvasRenderTarget(sourceImage.Device, (float)size.Width, (float)size.Height, 96);
 		using var session = resizedImage.CreateDrawingSession();
+		session.Clear(Microsoft.UI.Colors.Transparent);
 		session.DrawImage(sourceImage, new Rect(0, 0, size.Width, size.Height));
 
 		return resizedImage;
