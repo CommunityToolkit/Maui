@@ -31,6 +31,7 @@ public partial class MauiDrawingView : IDisposable
 			if (disposing)
 			{
 				currentPath.Dispose();
+				linesLayer.Dispose();
 			}
 
 			isDisposed = true;
