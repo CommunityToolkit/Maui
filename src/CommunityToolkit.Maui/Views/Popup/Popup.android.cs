@@ -8,9 +8,8 @@ namespace CommunityToolkit.Maui.Views;
 
 public partial class Popup
 {
-	readonly List<(AndroidWindow Window, SoftInput PreviousSoftInputMode)> windowsWithChangedSoftInputMode = [];
-
-	Action? stopWatchingDialogWindow;
+	(AndroidWindow Window, SoftInput PreviousSoftInputMode)? dialogWindowWithChangedSoftInputMode;
+	Action? stopFollowingKeyboard;
 
 	partial void OnPlatformPopupOpened()
 	{
@@ -32,35 +31,23 @@ public partial class Popup
 			return;
 		}
 
-		// .NET MAUI 11.0.10 pads no view for the keyboard while the activity pans, not even in a dialog: https://github.com/dotnet/maui/pull/40272
-		// Remove this when MauiPackageVersion is 11.0.20 or later (https://github.com/CommunityToolkit/Maui/issues/3514)
-		if (activity.Window is AndroidWindow activityWindow && (activityWindow.Attributes?.SoftInputMode & SoftInput.MaskAdjust) is SoftInput.AdjustPan)
-		{
-			ChangeAdjustMode(activityWindow, SoftInput.AdjustResize);
-		}
+		// AdjustPan would move the whole window with its dimmed background, and below Android 11 AdjustNothing hides the height of the keyboard
+		ResizeForKeyboard(dialogWindow);
 
-		ChangeAdjustMode(dialogWindow, SoftInput.AdjustResize);
-
-		var focusedFieldListener = new PopupFocusedFieldListener(dialogWindow.DecorView, popupPageLayoutView, popupView, () => PanInsteadOfResizing(dialogWindow, popupPageLayout, popupPageLayoutView));
-		focusedFieldListener.StartListening();
-		stopWatchingDialogWindow = focusedFieldListener.StopListening;
+		var keyboardFollower = new PopupKeyboardFollower(dialogWindow.DecorView, popupPageLayout, popupPageLayoutView, popupView);
+		keyboardFollower.StartListening();
+		stopFollowingKeyboard = keyboardFollower.StopListening;
 	}
 
 	partial void OnPlatformPopupClosed()
 	{
 		Loaded -= OnLoaded;
 
-		stopWatchingDialogWindow?.Invoke();
-		stopWatchingDialogWindow = null;
+		stopFollowingKeyboard?.Invoke();
+		stopFollowingKeyboard = null;
 
-		foreach (var (window, previousSoftInputMode) in windowsWithChangedSoftInputMode)
-		{
-			window.SetSoftInputMode(previousSoftInputMode);
-		}
-
-		windowsWithChangedSoftInputMode.Clear();
-
-		(Parent?.Parent as PopupPage.PopupPageLayout)?.KeepClearOfKeyboard();
+		dialogWindowWithChangedSoftInputMode?.Window.SetSoftInputMode(dialogWindowWithChangedSoftInputMode.Value.PreviousSoftInputMode);
+		dialogWindowWithChangedSoftInputMode = null;
 	}
 
 	// Not GetCurrentWindow: it returns the topmost dialog, which may not host this popup, and changes its status bar flags
@@ -76,31 +63,14 @@ public partial class Popup
 		OnPlatformPopupOpened();
 	}
 
-	void PanInsteadOfResizing(AndroidWindow dialogWindow, PopupPage.PopupPageLayout popupPageLayout, AndroidView popupPageLayoutView)
+	void ResizeForKeyboard(AndroidWindow dialogWindow)
 	{
-		// Together, because a popup that is padded for the keyboard while its window pans cuts the field off
-		ChangeAdjustMode(dialogWindow, SoftInput.AdjustPan);
-		popupPageLayout.IgnoreKeyboard();
-
-		stopWatchingDialogWindow?.Invoke();
-
-		var panEndListener = new PopupPanEndListener(dialogWindow.DecorView, popupPageLayoutView);
-		panEndListener.StartListening();
-		stopWatchingDialogWindow = panEndListener.StopListening;
-	}
-
-	void ChangeAdjustMode(AndroidWindow window, SoftInput adjustMode)
-	{
-		if (window.Attributes is not WindowManagerLayoutParams attributes)
+		if (dialogWindow.Attributes is not WindowManagerLayoutParams attributes)
 		{
 			return;
 		}
 
-		if (!windowsWithChangedSoftInputMode.Exists(changedWindow => changedWindow.Window.Equals(window)))
-		{
-			windowsWithChangedSoftInputMode.Add((window, attributes.SoftInputMode));
-		}
-
-		window.SetSoftInputMode((attributes.SoftInputMode & ~SoftInput.MaskAdjust) | adjustMode);
+		dialogWindowWithChangedSoftInputMode = (dialogWindow, attributes.SoftInputMode);
+		dialogWindow.SetSoftInputMode((attributes.SoftInputMode & ~SoftInput.MaskAdjust) | SoftInput.AdjustResize);
 	}
 }

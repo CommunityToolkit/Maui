@@ -880,10 +880,6 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			this.tryExecuteTapOutsideOfPopupCommand = tryExecuteTapOutsideOfPopupCommand;
 			Background = BackgroundColor = null;
 
-#if ANDROID
-			KeepClearOfKeyboard();
-#endif
-
 			PopupBorder = new Border
 			{
 				Content = popupContent
@@ -932,13 +928,6 @@ partial class PopupPage : ContentPage, IQueryAttributable
 		public Border PopupBorder { get; }
 		public PopupGestureOverlay TapGestureGestureOverlay { get; }
 
-#if ANDROID
-		// The keyboard covers an edge-to-edge window instead of resizing it: on Android 15 and later, or with SetShouldUseStatusBarBehaviorOnAndroidModalPage
-		public void KeepClearOfKeyboard() => SafeAreaEdges = new SafeAreaEdges(SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container, SafeAreaRegions.Container | SafeAreaRegions.SoftInput);
-
-		public void IgnoreKeyboard() => SafeAreaEdges = SafeAreaEdges.Container;
-#endif
-
 		protected override ILayoutManager CreateLayoutManager() => new PopupPageLayoutManager(this);
 
 		void SetPopupMaximumDisplaySize(double widthConstraint, double heightConstraint)
@@ -962,7 +951,8 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			}
 
 			// Execute tapOutsideOfPopupCommand only if tap occurred outside the PopupBorder
-			if (PopupBorder.Bounds.Contains(position.Value) is false)
+			// On Android, a PopupBorder that slides up above the keyboard is translated, which Bounds leaves out
+			if (PopupBorder.Bounds.Offset(0, PopupBorder.TranslationY).Contains(position.Value) is false)
 			{
 				tryExecuteTapOutsideOfPopupCommand();
 			}
