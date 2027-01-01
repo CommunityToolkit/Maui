@@ -98,9 +98,11 @@ public partial class DrawingViewHandlerTests
 				await DrawingViewTestPlatform.WaitForDrawsToSettleAsync(() => drawCount);
 				AotSafeAssert.Equal(requestedRegions.Count, drawCount);
 
-				// Act
+				// Arrange
 				requestedRegions.Clear();
 				drawCount = 0;
+
+				// Act
 				// Two separate parts in one turn, so that one event asks for more than one region
 				virtualControl.Invalidate(new WRect(0, drawingView.Height - 200, 50, 50));
 				virtualControl.Invalidate(new WRect(0, drawingView.Height - 100, 50, 50));
