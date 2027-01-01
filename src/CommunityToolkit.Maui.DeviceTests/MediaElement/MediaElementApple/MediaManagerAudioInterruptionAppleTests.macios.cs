@@ -823,6 +823,47 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// Uses the real player: with ShouldAutoPlay nothing pauses it before its media is taken away
+	[Fact]
+	public async Task ClearingTheSourceOfAutoPlayingExclusiveMediaGivesTheAudioSessionBackUntilTheNextSourcePlays()
+	{
+		// Arrange
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			AssertNoManagerHoldsTheAudioSession();
+			var session = ResetAudioSession();
+			using var survivor = CreateManager(CreateMediaElement(AudioInterruptionMode.MixWithOthers));
+			survivor.CreatePlatformView();
+			ReportTimeControlStatus(survivor, AVPlayerTimeControlStatus.Playing);
+			var mediaElement = CreateMediaElement(AudioInterruptionMode.DoNotMix);
+			mediaElement.ShouldAutoPlay = true;
+			mediaElement.Source = ResourceSource(longAudioResource);
+			using var cleared = CreateManager(mediaElement);
+			cleared.CreatePlatformView();
+			await cleared.UpdateSource();
+			await WaitUntilAsync(() => cleared.NativePlayer!.TimeControlStatus is AVPlayerTimeControlStatus.Playing, "The media did not start playing.");
+			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+
+			// Act
+			mediaElement.Source = null;
+			await cleared.UpdateSource();
+
+			// Assert
+			await WaitUntilAsync(() => (session.CategoryOptions & mixingOptions) is AVAudioSessionCategoryOptions.MixWithOthers, "The media whose source was cleared did not give the audio session back.");
+			Assert.Equal(playback, session.Category.ToString());
+
+			// Act
+			mediaElement.Source = ResourceSource(longAudioResource);
+			await cleared.UpdateSource();
+
+			// Assert
+			await WaitUntilAsync(() => (session.CategoryOptions & mixingOptions) is 0, "The next media did not take the audio session.");
+			Assert.Equal(playback, session.Category.ToString());
+		});
+	}
+
 	// Uses the real player: at each restart it reports Paused, with its rate still set
 	[Fact]
 	public async Task LoopingExclusiveMediaThatRestartsNextToAMixingOneWritesNothing()
