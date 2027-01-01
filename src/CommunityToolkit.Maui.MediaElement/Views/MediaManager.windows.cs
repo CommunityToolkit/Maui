@@ -1008,6 +1008,7 @@ partial class MediaManager : IDisposable
 
 	void OnMediaElementMediaFailed(WindowsMediaElement sender, MediaPlayerFailedEventArgs args)
 	{
+		var version = Volatile.Read(ref playerMediaVersion);
 		string errorMessage = string.Empty;
 		string errorCode = string.Empty;
 		string error = args.Error.ToString();
@@ -1026,7 +1027,7 @@ partial class MediaManager : IDisposable
 			new[] { error, errorCode, errorMessage }
 			.Where(s => !string.IsNullOrEmpty(s)));
 
-		RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref playerMediaVersion), () => MediaElement.MediaFailed(new MediaFailedEventArgs(message)));
+		RunOnUiThreadIfSourceUpdateIsCurrent(version, () => MediaElement.MediaFailed(new MediaFailedEventArgs(message)));
 
 		Logger?.LogError("{LogMessage}", message);
 	}
