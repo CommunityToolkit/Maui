@@ -167,7 +167,8 @@ partial class MediaManager
 
 			// The artwork that replaced the shown one cannot be decoded: the previous artwork must not stay as if it were this one, as a missing
 			// replacement file leaves an empty poster too
-			if (IsCurrentMetadataUpdate(version, token) && Player is not null)
+			// Without a dispatcher queue WinUI has shut down, and a second failure here would end the app
+			if (IsCurrentMetadataUpdate(version, token) && Player?.DispatcherQueue is not null)
 			{
 				Player.PosterSource = new BitmapImage();
 			}

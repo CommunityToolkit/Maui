@@ -40,15 +40,15 @@ partial class MediaManager : IDisposable
 	// while it is still the latest one. The lock keeps the version and the adaptive source of the latest update together across threads.
 	readonly Lock sourceUpdateLock = new();
 
+	// UI thread only: no lock guards these two
 	Metadata? metadata;
 	SystemMediaTransportControls? systemMediaControls;
+
 	HttpClient? headerHttpClient;
 	AdaptiveMediaSource? adaptiveMediaSource;
 
-	// Player.MediaPlayer is a XAML property that only the UI thread can read; the player it returns, kept here until Dispose, can be used on any
-	// thread. The updates that player events queue also use this one: the player goes on raising events while the app closes its last window, and
-	// reading a XAML object once WinUI has shut down throws, which ends the app with an error. Dispose clears it before the platform view closes
-	// the player, so an update that runs later finds no player.
+	// The updates that player events queue, and the checks of Seek, use this field: Player.MediaPlayer is a XAML property, which throws off the UI thread and once WinUI has shut down.
+	// Dispose clears it before the platform view closes the player, so a late update finds no player.
 	WindowsMediaElement? mediaPlayer;
 	int sourceUpdateVersion;
 
@@ -63,6 +63,7 @@ partial class MediaManager : IDisposable
 	// The requests to keep display active are cumulative, this bool makes sure it only gets requested once
 	bool displayActiveRequested;
 
+	// UI thread only, like isStopSettling and keepReportingFailed below: no lock guards the three.
 	// After Stopped is reported (Stop() or the end of the media) the native player pauses, and can buffer (a network source loading the
 	// position Stop() rewound to, for example), before it settles: those state changes must not overwrite Stopped. Like Play(), a native
 	// Playing once the stop has settled clears it: that play did not go through Play() (the play button of the transport controls, for
@@ -922,17 +923,16 @@ partial class MediaManager : IDisposable
 		}
 	}
 
-	// The MediaPlayer raises its events on worker threads, and the properties of a MediaElement can only be used on the UI thread: MAUI keeps their
-	// values in a Dictionary, which two threads that each set a property for the first time corrupt for good, and the next read of a property can
-	// then end the app. An update that a newer source (or Dispose, which comes before the platform view closes the player) overtook in the queue
-	// concerns media that the player no longer has.
+	// MAUI keeps property values in an unsynchronized Dictionary, which writes from the player's worker threads can corrupt (#3629).
+	// An app that already started its next media must not get an event of the previous one that was still queued.
 	void UpdateMediaElement(Action applyPlayerEvent)
 	{
 		var version = Volatile.Read(ref sourceUpdateVersion);
 
 		RunOnUiThread(() =>
 		{
-			if (IsCurrentSourceUpdate(version))
+			// An event that arrives while Dispose runs already has the new version, and reading the closed session would end the app
+			if (mediaPlayer is not null && IsCurrentSourceUpdate(version))
 			{
 				applyPlayerEvent();
 			}
@@ -1040,9 +1040,8 @@ partial class MediaManager : IDisposable
 		// Read here: a queued update can run after the platform view was disposed, which closed the player and this session
 		var playbackRate = sender.PlaybackRate;
 
-		// The event of every write of the rate arrives on a worker thread, so the app may have applied a newer Speed by the time the update runs, which
-		// the rate of an earlier write must not undo: only a rate that the open session still has is applied. That also covers a newer
-		// source, so this needs no UpdateMediaElement.
+		// The app can set a newer Speed while this is queued, so only a rate that the session still has is applied.
+		// That check also covers a newer source, so no source version is compared.
 		RunOnUiThread(() =>
 		{
 			if (mediaPlayer is not null

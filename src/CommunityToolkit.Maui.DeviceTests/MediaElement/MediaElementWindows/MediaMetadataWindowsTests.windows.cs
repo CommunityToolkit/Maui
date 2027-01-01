@@ -270,16 +270,17 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(() =>
 		{
 			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
 			view.MetadataTitle = "set before the media opened";
 			using var capture = new WinMediaAsyncVoidCapture();
-			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
 
 			// Act
 			view.MetadataTitle = title;
 			RunQueued(dispatcher);
 
 			// Assert
-			Assert.Equal(title, manager.PlayerElement!.MediaPlayer.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title);
+			Assert.Equal(title, player.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title);
 			Assert.Empty(capture.Exceptions);
 		});
 	}
@@ -295,13 +296,14 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await InvokeOnMainThreadAsync(async () =>
 		{
 			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
 			view.MetadataTitle = title;
 
 			// The capture also gets what the async void handler throws after the queued updates ran.
 			var capture = new WinMediaAsyncVoidCapture();
 			using (capture)
 			{
-				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", manager.PlayerElement!.MediaPlayer, null);
+				WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
 			}
 
 			var queuedUpdates = dispatcher.TakeQueued();
@@ -316,7 +318,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 			// Assert
 			Assert.Empty(capture.Exceptions);
 			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
-			Assert.NotEqual(MediaPlaybackType.Music, manager.PlayerElement!.MediaPlayer.SystemMediaTransportControls.DisplayUpdater.Type);
+			Assert.NotEqual(MediaPlaybackType.Music, player.SystemMediaTransportControls.DisplayUpdater.Type);
 
 			RunQueued(dispatcher);
 			await newerSourceUpdateTask;

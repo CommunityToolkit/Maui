@@ -324,15 +324,17 @@ public class MediaManagerPropertyWindowsTests : WinMediaTestBase
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		var fixture = await CreateManagerAsync(recordDispatches: true);
-		var dispatchesBefore = fixture.Dispatcher!.DispatchCount;
-		var playerEventsBefore = fixture.Dispatcher.PlayerEventDispatchCount;
+		var dispatcher = fixture.Dispatcher ?? throw new InvalidOperationException("The fixture records no dispatches.");
+		var session = fixture.Player?.PlaybackSession ?? throw new InvalidOperationException("The manager created no player.");
+		var dispatchesBefore = dispatcher.DispatchCount;
+		var playerEventsBefore = dispatcher.PlayerEventDispatchCount;
 
 		// Act
-		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, handlerName, fixture.Player!.PlaybackSession, null));
+		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, handlerName, session, null));
 
 		// Assert
-		Assert.Equal(playerEventsBefore + expectedUpdates, fixture.Dispatcher.PlayerEventDispatchCount);
-		Assert.Equal(dispatchesBefore, fixture.Dispatcher.DispatchCount);
+		Assert.Equal(playerEventsBefore + expectedUpdates, dispatcher.PlayerEventDispatchCount);
+		Assert.Equal(dispatchesBefore, dispatcher.DispatchCount);
 	}
 
 	[Fact]

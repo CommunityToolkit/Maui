@@ -15,7 +15,7 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 	public async Task DisposeDetachesEveryNativeEventHandler()
 	{
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
+		await RequireDecoderAsync();
 
 		var fixture = await CreateManagerAsync(recordDispatches: true);
 		var view = fixture.View;
@@ -67,8 +67,11 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 		});
 
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
-		var updatesBefore = fixture.Dispatcher!.DispatchCount + fixture.Dispatcher.PlayerEventDispatchCount;
+		var dispatcher = fixture.Dispatcher ?? throw new InvalidOperationException("The fixture records no dispatches.");
+		var updatesBefore = dispatcher.DispatchCount + dispatcher.PlayerEventDispatchCount;
 
+		// A frame-server player plays the clip on a machine that has no video renderer
+		await InvokeOnMainThreadAsync(() => player.IsVideoFrameServerEnabled = true);
 		await InvokeOnMainThreadAsync(() => player.Source = videoItem);
 		await WaitAsync(opened);
 		await WaitAsync(sized);
@@ -89,7 +92,7 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 		await FlushDispatcherAsync();
 
 		// A disposed manager drops the update of an event, so only the count shows a handler that is still subscribed.
-		Assert.Equal(updatesBefore, fixture.Dispatcher.DispatchCount + fixture.Dispatcher.PlayerEventDispatchCount);
+		Assert.Equal(updatesBefore, dispatcher.DispatchCount + dispatcher.PlayerEventDispatchCount);
 		Assert.Equal(0, viewOpened);
 		Assert.Equal(0, viewEnded);
 		Assert.Equal(0, viewFailed);

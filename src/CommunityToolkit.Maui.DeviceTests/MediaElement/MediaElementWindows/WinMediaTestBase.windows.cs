@@ -91,6 +91,33 @@ public sealed class WinMediaFailureRecorder : IEnumerable<MediaFailedEventArgs>
 	void OnMediaFailed(object? sender, MediaFailedEventArgs e) => failures.Enqueue(e);
 }
 
+// Names the property changes, and the StateChanged, MediaEnded and MediaFailed events, that reach a handler off the UI thread
+public sealed class WinMediaOffUiThreadRecorder : IEnumerable<string?>
+{
+	readonly ConcurrentQueue<string?> names = new();
+
+	public WinMediaOffUiThreadRecorder(MediaElement view)
+	{
+		// PropertyChanged holds the recorder strongly, which keeps the handlers that the element holds weakly alive
+		view.PropertyChanged += (_, e) => RecordWhenOffTheUiThread(e.PropertyName);
+		view.StateChanged += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.StateChanged));
+		view.MediaEnded += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.MediaEnded));
+		view.MediaFailed += (_, _) => RecordWhenOffTheUiThread(nameof(MediaElement.MediaFailed));
+	}
+
+	public IEnumerator<string?> GetEnumerator() => names.GetEnumerator();
+
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+	void RecordWhenOffTheUiThread(string? name)
+	{
+		if (TestDispatcher.Current.IsDispatchRequired)
+		{
+			names.Enqueue(name);
+		}
+	}
+}
+
 public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 {
 	protected const int decodeTimeoutMilliseconds = 20000;

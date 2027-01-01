@@ -69,7 +69,6 @@ public partial class MediaManager
 	protected PlatformMediaElement? Player { get; set; }
 #endif
 
-	// A change of the artwork that nothing has read yet
 	bool hasUnreadMetadataArtworkChange;
 
 	CancellationTokenSource? metadataArtworkCancellationTokenSource;
