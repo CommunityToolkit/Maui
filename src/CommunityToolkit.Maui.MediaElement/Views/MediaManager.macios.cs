@@ -159,7 +159,7 @@ public partial class MediaManager : IDisposable
 		RateObserver = AVPlayer.Notifications.ObserveRateDidChange(RateChanged);
 		AddPlayedToEndObserver();
 		AddErrorObservers();
-		audioRouteChangeObserver = AVAudioSession.Notifications.ObserveRouteChange(AudioRouteChanged);
+		audioRouteChangeObserver = AVAudioSession.Notifications.ObserveRouteChange(OnAudioRouteChanged);
 
 		return (Player, PlayerViewController);
 	}
@@ -1328,7 +1328,7 @@ public partial class MediaManager : IDisposable
 	}
 
 	// AVPlayer pauses by itself on a disconnect, but since iOS 17 the system interrupts only Now Playing sessions, so mixed audio could play on
-	void AudioRouteChanged(object? sender, AVAudioSessionRouteChangeEventArgs args)
+	void OnAudioRouteChanged(object? sender, AVAudioSessionRouteChangeEventArgs args)
 	{
 		if (args.Reason is not AVAudioSessionRouteChangeReason.OldDeviceUnavailable)
 		{
