@@ -172,7 +172,7 @@ static class SharedAudioSession
 			&& playing.Need.Strength != lastWrittenNeed?.Strength
 			&& IsSessionUnchanged())
 		{
-			WriteNeed(playing, logger);
+			WriteNeed(playing, logger, isGivingBack: true);
 		}
 	}
 
@@ -191,7 +191,7 @@ static class SharedAudioSession
 	static (string Category, AVAudioSessionCategoryOptions Options) ReadSession(AVAudioSession session) =>
 		(session.Category.ToString(), session.CategoryOptions);
 
-	static void WriteNeed(AudioSessionParticipant decidingParticipant, ILogger logger)
+	static void WriteNeed(AudioSessionParticipant decidingParticipant, ILogger logger, bool isGivingBack = false)
 	{
 		var session = AVAudioSession.SharedInstance();
 		var need = decidingParticipant.Need;
@@ -220,7 +220,8 @@ static class SharedAudioSession
 			return;
 		}
 
-		if (need.Category is AVAudioSessionCategory.Playback)
+		// A give-back can happen during a phone call, and a session that is already activated needs no activation then
+		if (need.Category is AVAudioSessionCategory.Playback && !(isGivingBack && hasActivatedTheSession))
 		{
 			var activationError = session.SetActive(true);
 			if (activationError is not null)

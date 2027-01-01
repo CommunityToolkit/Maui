@@ -762,12 +762,15 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			ReportTimeControlStatus(pausing, AVPlayerTimeControlStatus.Playing);
 			Assert.Equal(playback, session.Category.ToString());
 			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+			using var recorder = AppleAudioSessionRecorder.Install();
 
 			// Act
 			ReportTimeControlStatus(pausing, AVPlayerTimeControlStatus.Paused);
 
 			// Assert
 			Assert.Equal(isAmbient ? ambient : playback, session.Category.ToString());
+			Assert.Single(recorder.CategoryCalls);
+			AotSafeAssert.Empty(recorder.Calls);
 
 			// Ambient always mixes, and iOS 15 reports that as MixWithOthers even when no option is set
 			var comparedOptions = isAmbient ? AVAudioSessionCategoryOptions.DuckOthers : mixingOptions;
@@ -913,6 +916,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			using var closing = CreateManager(CreateMediaElement());
 			closing.CreatePlatformView();
 			Assert.Equal((AVAudioSessionCategoryOptions)0, session.CategoryOptions & mixingOptions);
+			using var recorder = AppleAudioSessionRecorder.Install();
 
 			// Act
 			closing.Dispose();
@@ -920,6 +924,7 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 			// Assert
 			Assert.Equal(playback, session.Category.ToString());
 			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & mixingOptions);
+			AotSafeAssert.Empty(recorder.Calls);
 		});
 	}
 
