@@ -1049,7 +1049,8 @@ public class MediaManagerAudioInterruptionAppleTests : AppleMediaElementTestBase
 		});
 	}
 
-	// The player's own play button reaches MediaElement only through the time control status, so this path has to write the category before it activates
+	// The player's own play button doesn't call Play(): only the time control status reports the start to the audio session code, which then has to write
+	// the category before it activates the session
 	[Fact]
 	public async Task MixingMediaElementThatThePlayerStartsAfterAPausedExclusiveOneSetsTheMixingCategoryBeforeItActivates()
 	{
