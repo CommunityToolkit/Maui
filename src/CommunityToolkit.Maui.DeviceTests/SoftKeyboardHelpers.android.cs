@@ -34,8 +34,8 @@ static class SoftKeyboardHelpers
 
 	static AView DecorView => RunnerActivity.Window?.DecorView ?? throw new InvalidOperationException("The runner's window is not available.");
 
-	// Android never shows the soft keyboard while the device reports a hardware keyboard (an AVD with hw.keyboard=yes), unless the user turned
-	// "show_ime_with_hard_keyboard" on. The pooled emulators have no hardware keyboard.
+	// Android never shows the soft keyboard while the device reports a hardware keyboard (an AVD with hw.keyboard=yes), unless
+	// "show_ime_with_hard_keyboard" is on. CI's emulators of API 36 and later report one, so eng/devices/android.ps1 turns the setting on there.
 	public static void SkipWhenTheSoftKeyboardCannotShow()
 	{
 		var configuration = RunnerActivity.Resources?.Configuration ?? throw new InvalidOperationException("The runner's configuration is not available.");
