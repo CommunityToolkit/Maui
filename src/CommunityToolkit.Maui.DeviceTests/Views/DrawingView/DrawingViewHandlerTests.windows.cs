@@ -28,14 +28,14 @@ public partial class DrawingViewHandlerTests
 			drawingView.HeightRequest = CanvasDevice.GetSharedDevice().GetBitmapSizeLimitInPixels() + 1000;
 			var page = new ContentPage { Content = new ScrollView { Content = new VerticalStackLayout { drawingView } } };
 
-			await AttachAndRun(page, async _ =>
+			await DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() => AttachAndRun(page, async _ =>
 			{
 				await drawingView.OnLoadedAsync();
 				var handler = Assert.IsType<DrawingViewHandler>(drawingView.Handler);
 				await AssertionExtensions.AssertEventually(() => handler.PlatformView.Content is VirtualGraphicsView, timeout: 5000, message: "The drawing view did not get its large size.");
 				DrawingViewTestPlatform.Stroke(handler.PlatformView, (20, 20), (60, 60));
 				references = [new(handler), new(handler.PlatformView), new(handler.PlatformView.Content), new(drawingView)];
-			});
+			}));
 
 			return references;
 		}
@@ -82,7 +82,8 @@ public partial class DrawingViewHandlerTests
 			virtualControl.RegionsInvalidated += OnRegionsInvalidated;
 			try
 			{
-				// Win2D draws the visible part again for a new subscriber
+				// Win2D redraws only for the first subscriber, and that is the view
+				virtualControl.Invalidate();
 				await AssertionExtensions.AssertEventually(() => requestedRegions.Count > 0, timeout: 5000, message: "Win2D requested no region.");
 				await DrawingViewTestPlatform.WaitForDrawsToSettleAsync(() => drawCount);
 				Assert.False(requestedRegions.Exists(IsAtTheBottom), "The bottom was drawn before the scroll.");
@@ -114,13 +115,13 @@ public partial class DrawingViewHandlerTests
 		drawingView.HeightRequest = CanvasDevice.GetSharedDevice().GetBitmapSizeLimitInPixels() + 1000;
 		var scrollView = new ScrollView { Content = new VerticalStackLayout { drawingView } };
 
-		await AttachAndRun(new ContentPage { Content = scrollView }, async _ =>
+		await DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() => AttachAndRun(new ContentPage { Content = scrollView }, async _ =>
 		{
 			await drawingView.OnLoadedAsync();
 			var platformView = Assert.IsType<DrawingViewHandler>(drawingView.Handler).PlatformView;
 			await AssertionExtensions.AssertEventually(() => platformView.Content is VirtualGraphicsView { Content: CanvasVirtualControl }, timeout: 5000, message: "The drawing view did not get its large size.");
 			await AssertionExtensions.AssertEventually(() => scrollView.ContentSize.Height >= drawingView.HeightRequest, timeout: 5000, message: "The ScrollView was not laid out.");
 			await runTest(scrollView, Assert.IsType<CanvasVirtualControl>(((VirtualGraphicsView)platformView.Content).Content));
-		});
+		}));
 	}
 }

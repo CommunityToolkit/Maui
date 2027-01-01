@@ -15,7 +15,7 @@ public partial class MauiDrawingViewTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public Task ViewLargerThanABitmapIsDrawn(bool isWide) => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task ViewLargerThanABitmapIsDrawn(bool isWide) => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		var drawnSizes = new List<SizeF>();
@@ -33,7 +33,7 @@ public partial class MauiDrawingViewTests
 	});
 
 	[Fact]
-	public Task ViewThatGrowsBeyondABitmapAndShrinksAgainIsDrawnInEachSize() => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task ViewThatGrowsBeyondABitmapAndShrinksAgainIsDrawnInEachSize() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		var drawnHeight = 0f;
@@ -64,7 +64,7 @@ public partial class MauiDrawingViewTests
 	});
 
 	[Fact]
-	public Task LineDrawnAtTheBottomOfAViewHigherThanABitmapIsKeptAndRendered() => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task LineDrawnAtTheBottomOfAViewHigherThanABitmapIsKeptAndRendered() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		var height = LargestBitmapSize + 1000;
@@ -119,7 +119,7 @@ public partial class MauiDrawingViewTests
 	}, height: LargestBitmapSize + 1000);
 
 	[Fact]
-	public Task ViewLargerThanABitmapIsDrawnAgainAfterItReturnsToTheWindow() => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task ViewLargerThanABitmapIsDrawnAgainAfterItReturnsToTheWindow() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		var drawCount = 0;
@@ -145,7 +145,7 @@ public partial class MauiDrawingViewTests
 	// A higher display scale makes the shown CanvasControl too large at once, and Win2D renders it in the next frame. A test can't change the display
 	// scale, so it raises the scale of the control. It checks the size in pixels, because Win2D doesn't throw for that size in software.
 	[Fact]
-	public Task ReplacedControlThatIsLargerThanABitmapIsNotRendered() => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task ReplacedControlThatIsLargerThanABitmapIsNotRendered() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		const int smallHeight = 200;
@@ -185,7 +185,7 @@ public partial class MauiDrawingViewTests
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public Task RightToLeftViewIsMirrored(bool isLargerThanABitmap) => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task RightToLeftViewIsMirrored(bool isLargerThanABitmap) => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		var height = isLargerThanABitmap ? LargestBitmapSize + 1000 : 100;
@@ -208,7 +208,7 @@ public partial class MauiDrawingViewTests
 	});
 
 	[Fact]
-	public Task ViewLargerThanABitmapReusesItsCanvasForEachRedraw() => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task ViewLargerThanABitmapReusesItsCanvasForEachRedraw() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		var canvases = new List<ICanvas>();
@@ -238,7 +238,7 @@ public partial class MauiDrawingViewTests
 	[InlineData(nameof(ICanvas.ClipRectangle))]
 	[InlineData(nameof(ICanvas.ClipPath))]
 	[InlineData(nameof(ICanvas.SubtractFromClip))]
-	public Task ClippedContentAtTheBottomOfAViewHigherThanABitmapIsDrawn(string clipMethod) => RunAndAssertNoUnhandledExceptionsAsync(() =>
+	public Task ClippedContentAtTheBottomOfAViewHigherThanABitmapIsDrawn(string clipMethod) => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() =>
 	{
 		// Arrange
 		const float width = (float)DrawingViewTestPlatform.DefaultWidth;
@@ -304,7 +304,7 @@ public partial class MauiDrawingViewTests
 	[InlineData(0, true, true)]
 	[InlineData(1, false, false)]
 	[InlineData(1, true, false)]
-	public Task ManyLinesKeepAnImageOnlyWhenTheViewFitsInABitmap(int pixelsOverTheLimit, bool isWide, bool hasImage) => WithView(view =>
+	public Task LineWithManyPointsKeepsAnImageOnlyWhenTheViewFitsInABitmap(int pixelsOverTheLimit, bool isWide, bool hasImage) => WithView(view =>
 	{
 		// Arrange
 		view.Lines.Add(CreateLineWithManyPoints(y: 50));
@@ -322,7 +322,7 @@ public partial class MauiDrawingViewTests
 	});
 
 	[Fact]
-	public Task ViewThatGrowsBeyondABitmapReleasesTheImageOfItsLines() => RunAndAssertNoUnhandledExceptionsAsync(() => WithViewAsync(async view =>
+	public Task ViewThatGrowsBeyondABitmapReleasesTheImageOfItsLines() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() => WithViewAsync(async view =>
 	{
 		// Arrange
 		var largeHeight = LargestBitmapSize + 1000;
@@ -340,7 +340,7 @@ public partial class MauiDrawingViewTests
 	}));
 
 	[Fact]
-	public Task LineContinuesWhenTheViewGrowsBeyondABitmap() => RunAndAssertNoUnhandledExceptionsAsync(() => WithViewAsync(async view =>
+	public Task LineContinuesWhenTheViewGrowsBeyondABitmap() => DrawingViewTestPlatform.RunAndAssertNoUnhandledExceptionsAsync(() => WithViewAsync(async view =>
 	{
 		// Arrange
 		var recorder = new GestureRecorder(view);
@@ -376,29 +376,5 @@ public partial class MauiDrawingViewTests
 		}
 
 		return DrawingViewTestPlatform.ToPixelImage(target, 1);
-	}
-
-	// Win2D throws while WinUI renders the frame, so the exception reaches no caller and would end the test app
-	static async Task RunAndAssertNoUnhandledExceptionsAsync(Func<Task> runTest)
-	{
-		var exceptions = new List<Exception>();
-		Microsoft.UI.Xaml.Application.Current.UnhandledException += OnUnhandledException;
-		try
-		{
-			await runTest();
-		}
-		finally
-		{
-			Microsoft.UI.Xaml.Application.Current.UnhandledException -= OnUnhandledException;
-
-			// In the finally block, because this exception is the cause when the test fails too
-			Assert.Empty(exceptions);
-		}
-
-		void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
-		{
-			exceptions.Add(e.Exception);
-			e.Handled = true;
-		}
 	}
 }

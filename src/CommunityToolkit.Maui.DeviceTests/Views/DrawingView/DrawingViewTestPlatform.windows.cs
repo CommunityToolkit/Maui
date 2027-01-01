@@ -86,6 +86,30 @@ static partial class DrawingViewTestPlatform
 		return ToPixelImage(bitmap, 1);
 	}
 
+	// Win2D throws while WinUI renders the frame, so the exception reaches no caller and would end the test app
+	internal static async Task RunAndAssertNoUnhandledExceptionsAsync(Func<Task> runTest)
+	{
+		var exceptions = new List<Exception>();
+		Microsoft.UI.Xaml.Application.Current.UnhandledException += OnUnhandledException;
+		try
+		{
+			await runTest();
+		}
+		finally
+		{
+			Microsoft.UI.Xaml.Application.Current.UnhandledException -= OnUnhandledException;
+
+			// In the finally block, because this exception is the cause when the test fails too
+			Assert.Empty(exceptions);
+		}
+
+		void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+		{
+			exceptions.Add(e.Exception);
+			e.Handled = true;
+		}
+	}
+
 	internal static DrawingPixelImage ToPixelImage(CanvasBitmap bitmap, double scale)
 	{
 		var colors = bitmap.GetPixelColors();

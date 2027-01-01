@@ -146,6 +146,7 @@ public partial class DrawingView : View, IDrawingView
 	/// <param name="token"><see cref="CancellationToken"/></param>
 	/// <returns><see cref="ValueTask{Stream}"/> containing the data of the requested image with data that's provided through the <paramref name="options"/> parameter, or <see cref="Stream.Null"/> when there is nothing to draw (no lines, or no line with points).</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ArgumentException">Thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	public static ValueTask<Stream> GetImageStream(
 		ImageLineOptions options,
 		CancellationToken token = default)

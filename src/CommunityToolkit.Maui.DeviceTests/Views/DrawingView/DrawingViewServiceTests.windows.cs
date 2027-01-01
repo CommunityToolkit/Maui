@@ -28,6 +28,24 @@ public partial class DrawingViewServiceTests
 		DrawingPixelAssert.ColorAtUnits(image, 50, 50, white);
 	}
 
+	[Fact]
+	public async Task SmallDrawingIsEnlargedToAnImageLargerThanABitmap()
+	{
+		// Arrange
+		var length = CanvasDevice.GetSharedDevice().GetBitmapSizeLimitInPixels() + 1000;
+		var options = ImageLineOptions.FullCanvas([CreateLine(red, 4, (10, 5), (990, 5))], new Size(length, length), new SolidPaint(white), new Size(1000, 10));
+
+		// Act
+		using var stream = await DrawingViewService.GetImageStream(options);
+
+		// Assert
+		var decoder = await BitmapDecoder.CreateAsync(stream.AsRandomAccessStream());
+		var height = (uint)Math.Round(length / 100d, MidpointRounding.AwayFromZero);
+		AotSafeAssert.Equal(((uint)length, height), (decoder.PixelWidth, decoder.PixelHeight));
+		AotSafeAssert.Equal(DrawingRgba.FromColor(red), await ReadPixelAsync(decoder, length - 500, (int)height / 2));
+		AotSafeAssert.Equal(DrawingRgba.FromColor(white), await ReadPixelAsync(decoder, length - 500, 5));
+	}
+
 	[Theory]
 	[InlineData(false, false)]
 	[InlineData(false, true)]
