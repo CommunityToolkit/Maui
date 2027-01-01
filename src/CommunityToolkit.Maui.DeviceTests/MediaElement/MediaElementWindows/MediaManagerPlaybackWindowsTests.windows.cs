@@ -1454,7 +1454,7 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 	}
 
 	// SeekTo reports the position it asked for, and the player can settle elsewhere. An app that shows Position when the seek has completed must get
-	// the player's.
+	// the player's. A network stream often still buffers then.
 	[Theory]
 	[InlineData(MediaElementState.Paused)]
 	[InlineData(MediaElementState.Buffering)]
