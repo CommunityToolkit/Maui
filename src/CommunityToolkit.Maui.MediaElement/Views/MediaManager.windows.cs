@@ -539,6 +539,7 @@ partial class MediaManager : IDisposable
 			}
 
 			mediaPlayer = null;
+			UpdateOtherAppsAudio();
 
 			if (Player?.MediaPlayer is not null)
 			{
@@ -1069,6 +1070,8 @@ partial class MediaManager : IDisposable
 
 	void OnPlaybackSessionPlaybackStateChanged(MediaPlaybackSession sender, object args)
 	{
+		Dispatcher.Dispatch(UpdateOtherAppsAudio);
+
 		if (keepReportingFailed)
 		{
 			return;
