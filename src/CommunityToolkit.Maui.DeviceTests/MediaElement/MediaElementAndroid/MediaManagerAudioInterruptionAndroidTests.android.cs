@@ -235,7 +235,7 @@ public class MediaManagerAudioInterruptionAndroidTests : MediaElementAndroidTest
 		});
 	}
 
-	// A short loss is a phone call or a navigation prompt: playback stops, and plays again once the focus comes back
+	// A short loss, such as a phone call, stops playback, and it plays again once the focus comes back
 	[Fact]
 	public async Task ShortAudioFocusLossStopsPlaybackUntilTheFocusComesBack()
 	{

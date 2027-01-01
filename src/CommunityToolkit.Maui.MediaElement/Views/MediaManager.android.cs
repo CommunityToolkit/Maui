@@ -985,8 +985,8 @@ public partial class MediaManager : Java.Lang.Object, IPlayerListener
 		{
 			Player.SetAudioAttributes(audioAttributes, shouldHandleAudioFocus);
 
-			// Android asks a media app that takes the audio focus to also pause when headphones are unplugged
-			// (https://developer.android.com/media/platform/output#becoming-noisy)
+			// Media that takes the audio focus is the app's main audio, so it must not carry on through the speaker when headphones are
+			// unplugged
 			Player.SetHandleAudioBecomingNoisy(shouldHandleAudioFocus);
 			hasAppliedAudioAttributes = true;
 		}
