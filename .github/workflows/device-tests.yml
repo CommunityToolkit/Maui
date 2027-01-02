@@ -282,7 +282,7 @@ jobs:
                 with:
                     name: coverage-device-tests-android-api${{ matrix.api-level }}
                     path: artifacts/device-tests/android-api${{ matrix.api-level }}/coverage/*.cobertura.xml
-                    if-no-files-found: warn
+                    if-no-files-found: error
 
     # Builds the Android app once, without coverage, for device_tests_android_runtime. device_tests_android cannot share it: it collects
     # coverage, so it builds an instrumented app in its test step.
@@ -717,7 +717,7 @@ jobs:
                 with:
                     name: coverage-device-tests-ios
                     path: artifacts/device-tests/ios/coverage/*.cobertura.xml
-                    if-no-files-found: warn
+                    if-no-files-found: error
 
     # Builds the iOS simulator app once, without coverage, for device_tests_ios_runtime. device_tests_ios cannot share it: it collects
     # coverage, so it builds an instrumented app in its test step.
@@ -1122,7 +1122,7 @@ jobs:
                 with:
                     name: coverage-device-tests-maccatalyst
                     path: artifacts/device-tests/maccatalyst/coverage/*.cobertura.xml
-                    if-no-files-found: warn
+                    if-no-files-found: error
 
     device_tests_windows:
         name: ${{ matrix.trimming == 'none' && format('Device Tests (Windows {0})', matrix.packaging) || format('Trimmed Device Tests (Windows {0}, {1})', matrix.packaging, matrix.trimming) }}
@@ -1268,7 +1268,7 @@ jobs:
                 with:
                     name: coverage-device-tests-windows-${{ matrix.packaging }}
                     path: artifacts/device-tests/windows-${{ matrix.packaging }}/coverage/*.cobertura.xml
-                    if-no-files-found: warn
+                    if-no-files-found: error
 
     # The single status check to require in branch protection: "Device Tests / Device Tests" in a Build run, and
     # "Trimmed Device Tests / Trimmed Device Tests" for the call with `trimming`.
