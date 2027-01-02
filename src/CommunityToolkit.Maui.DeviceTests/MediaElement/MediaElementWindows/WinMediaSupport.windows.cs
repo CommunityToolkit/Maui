@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using CommunityToolkit.Maui.Core.Views;
 using Microsoft.Extensions.Logging;
 using Windows.ApplicationModel;
 using Windows.Media.Control;
@@ -36,9 +37,10 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool IsDispatchRequired => isDispatchRequired ?? inner.IsDispatchRequired;
 
 	/// <summary>
-	/// Excludes the updates that the events of the player and of its session queue (<see cref="PlayerEventDispatchCount"/>). The player raises those
-	/// events on a worker thread, also for a volume or mute that the manager wrote inline or applied when it connected, and for seeks, state changes
-	/// and media that opened, so they arrive at any time (one arrived between an inline volume write and the test's count in CI run 38106699644).
+	/// Excludes the updates that the events of the player and of its session queue, the follow of the default audio device included
+	/// (<see cref="PlayerEventDispatchCount"/>). The player raises those events on a worker thread, also for a volume or mute that the manager
+	/// wrote inline or applied when it connected, and for seeks, state changes and media that opened, so they arrive at any time (one arrived
+	/// between an inline volume write and the test's count in CI run 38106699644).
 	/// </summary>
 	public int DispatchCount => Volatile.Read(ref dispatchCount);
 
@@ -72,14 +74,15 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 
 	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
 	// player's VolumeChanged and IsMutedChanged events each queue one, as does that of the session's rate. Its other handlers queue
-	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent.
-	// MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and SessionEventsAreCountedApart fail if these names stop matching.
+	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent, and a Playing state
+	// queues FollowDefaultAudioDevice too. MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and
+	// SessionEventsAreCountedApart fail if the names written as strings stop matching.
 	public static bool IsPlayerEventUpdate(Action action) =>
 		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("OnPlaybackSessionPlaybackRateChanged", StringComparison.Ordinal)
 		|| action.Method.Name.Contains("RunOnUiThreadIfSourceUpdateIsCurrent", StringComparison.Ordinal)
-		|| action.Method.Name is "PlatformUpdatePosition";
+		|| action.Method.Name is "PlatformUpdatePosition" or nameof(MediaManager.FollowDefaultAudioDevice);
 }
 
 /// <summary>

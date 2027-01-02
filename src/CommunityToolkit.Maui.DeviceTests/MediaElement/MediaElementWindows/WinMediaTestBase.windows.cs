@@ -476,6 +476,55 @@ public abstract class WinMediaTestBase : MediaElementHandlerTestBase
 			return true;
 		}, MauiContext));
 
+	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
+	protected static async Task<string> FindClipThatPlaysAsync()
+	{
+		await RequireDecoderAsync();
+
+		string? clipThatPlays = null;
+
+		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
+		{
+			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
+			await using (plain)
+			{
+				if (failure is not null)
+				{
+					continue;
+				}
+
+				plain.Player.Play();
+				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
+				{
+					clipThatPlays = path;
+					break;
+				}
+			}
+		}
+
+		DeviceTestCapabilities.Require(
+			DeviceTestCapabilities.MediaPlayback,
+			clipThatPlays is not null,
+			"This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
+		return clipThatPlays;
+	}
+
+	// A frame-server player needs no video renderer
+	protected async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync(Action<MediaElement>? configure = null, bool loop = true)
+	{
+		var fixture = await CreateManagerAsync(view =>
+		{
+			view.ShouldLoopPlayback = loop;
+			configure?.Invoke(view);
+		});
+		await InvokeOnMainThreadAsync(() =>
+		{
+			fixture.Player!.IsVideoFrameServerEnabled = true;
+			fixture.Manager.UpdateShouldLoopPlayback();
+		});
+		return fixture;
+	}
+
 	protected override async ValueTask DisposeAsyncCore()
 	{
 		try

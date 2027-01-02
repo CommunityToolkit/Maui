@@ -349,6 +349,11 @@ partial class MediaManager : IDisposable
 		}
 	}
 
+	// MediaPlayer plays together with other apps' audio and has no setting to stop it, so there is nothing to apply
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+	}
+
 	protected virtual partial void PlatformUpdateShouldKeepScreenOn()
 	{
 		if (MediaElement.ShouldKeepScreenOn)
@@ -505,6 +510,8 @@ partial class MediaManager : IDisposable
 	{
 		if (disposing)
 		{
+			StopFollowingDefaultAudioDevice();
+
 			lock (sourceUpdateLock)
 			{
 				// A source update that is still opening its source must not apply it any more
@@ -1115,6 +1122,12 @@ partial class MediaManager : IDisposable
 
 		// An update that came while the media opened or buffered was dropped, and a player at rest raises no other
 		Dispatcher.Dispatch(PlatformUpdatePosition);
+
+		// Not from Play(): the transport controls, for example, start the native player directly
+		if (sender.PlaybackState is MediaPlaybackState.Playing)
+		{
+			Dispatcher.Dispatch(FollowDefaultAudioDevice);
+		}
 
 		if (sender.PlaybackState == MediaPlaybackState.Playing && IsZero<double>(sender.PlaybackRate))
 		{
