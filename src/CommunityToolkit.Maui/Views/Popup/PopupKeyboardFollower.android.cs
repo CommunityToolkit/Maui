@@ -390,6 +390,9 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 	void StartKeyboardHeightAnimator()
 	{
+		// The message that a detached view kept can start the lowering twice
+		keyboardHeightAnimator?.Cancel();
+
 		animatedKeyboardHeightStart = keyboardHeight;
 		keyboardHeightAnimator = IsKeyboardMovedBySystemUI
 			? CreateAnimator(isRaisingKeyboardHeight ? systemUIOpeningMilliseconds : systemUIClosingMilliseconds, new PathInterpolator(0.4f, 0, 0.2f, 1))
