@@ -260,7 +260,7 @@ public partial class PopupKeyboardTests
 			var restingBottom = GetBottomOnScreen(movingView);
 			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
-			entry.Focus();
+			SoftKeyboardHelpers.EnsureFocused(entry);
 			using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
 
 			int GetPosition() => GetBottomOnScreen(movingView);
@@ -361,7 +361,7 @@ public partial class PopupKeyboardTests
 			var editText = EditTextHelpers.GetEditText(entry);
 			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
-			entry.Focus();
+			SoftKeyboardHelpers.EnsureFocused(entry);
 			await AssertEventually(() => editText.IsFocused, timeout, message: "The entry never got the focus.");
 			await WaitForFramesAsync(popupView, 2);
 			using var recorder = new DrawnFrameRecorder(popupView, () => border.Height);
@@ -409,7 +409,7 @@ public partial class PopupKeyboardTests
 			var restingHeight = border.Height;
 			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
-			entry.Focus();
+			SoftKeyboardHelpers.EnsureFocused(entry);
 			using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
 
 			async Task ShowTheKeyboardAsync() => Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");

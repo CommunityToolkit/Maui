@@ -66,7 +66,7 @@ public partial class PopupKeyboardTests
 			var windowBottom = GetBottomOnScreen(popupView.RootView ?? throw new InvalidOperationException("The popup is not in a window."));
 			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
-			entry.Focus();
+			SoftKeyboardHelpers.EnsureFocused(entry);
 
 			// A follower of the test's own, because only the window's top view hears the keyboard's animation
 			var follower = CreateKeyboardFollower(activity, popup);
@@ -485,7 +485,7 @@ public partial class PopupKeyboardTests
 			// On some versions the focus opens the keyboard too, so it belongs to what is recorded
 			async Task ShowTheKeyboardAsync()
 			{
-				entry.Focus();
+				SoftKeyboardHelpers.EnsureFocused(entry);
 				Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
 			}
 
@@ -874,7 +874,7 @@ public partial class PopupKeyboardTests
 		ViewCompat.SetWindowInsetsAnimationCallback(decorView, null);
 		ViewCompat.SetOnApplyWindowInsetsListener(decorView, new KeyboardIgnoringInsetsListener());
 		SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
-		entry.Focus();
+		SoftKeyboardHelpers.EnsureFocused(entry);
 		await AssertEventually(() => editText.IsFocused, timeout, message: "The entry never got the focus.");
 		await WaitForFramesAsync(editText, 2);
 	}

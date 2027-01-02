@@ -94,6 +94,16 @@ static class SoftKeyboardHelpers
 	public static void KeepFocusFromShowingTheKeyboard(InputView input) =>
 		EditTextHelpers.GetEditText(input).ShowSoftInputOnFocus = false;
 
+	// For a field that already has the focus, Focus of .NET MAUI 11.0.10 asks for the keyboard once for every app that was built before. Late in a
+	// full run those are thousands of requests at once, and Android throws a DeadSystemException when it has no space left for them.
+	public static void EnsureFocused(InputView input)
+	{
+		if (!input.IsFocused)
+		{
+			input.Focus();
+		}
+	}
+
 	// The same AndroidX call as the toolkit: used to prepare and clean up, never as the oracle of a toolkit result.
 	public static bool InsetsShowKeyboard(AView view) =>
 		ViewCompat.GetRootWindowInsets(view)?.IsVisible(WindowInsetsCompat.Type.Ime()) is true;

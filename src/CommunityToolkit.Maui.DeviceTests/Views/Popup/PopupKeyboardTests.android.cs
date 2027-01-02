@@ -341,7 +341,7 @@ public partial class PopupKeyboardTests : PopupWindowHostTestBase
 		var view = GetPlatformView(input);
 		SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(input);
 		var frame = await VisibleFrame.RecordWithoutKeyboardAsync(view);
-		input.Focus();
+		SoftKeyboardHelpers.EnsureFocused(input);
 		Assert.True(await SoftKeyboardHelpers.TryShowAsync(input), "The keyboard could not be asked for.");
 		Assert.True(await frame.WaitUntilTheKeyboardShowsSteadilyAsync(timeout), $"The keyboard did not open: {frame}.");
 
