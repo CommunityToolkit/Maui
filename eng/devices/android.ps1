@@ -191,16 +191,6 @@ function Disable-AndroidFullScreenMessage {
     }
 }
 
-function Enable-AndroidSoftKeyboard {
-    # CI's emulators of API 36 and later report a hardware keyboard, and Android then shows no soft keyboard unless this setting is on,
-    # so the device tests that need the keyboard were all skipped there.
-    param([string]$Adb, [string]$Serial)
-
-    if ($null -eq (Invoke-AndroidShell -Adb $Adb -Serial $Serial -Command @('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1'))) {
-        Write-DeviceTestWarning "$Serial may skip the tests that need the soft keyboard: the setting that shows it next to a hardware keyboard could not be changed."
-    }
-}
-
 function Initialize-AndroidSystemUiTheme {
     # Restart-AndroidDeadlockedSystemUi restarts System UI while the tests run. The first restart of a fresh emulator applies the color overlays of the
     # theme again, and Android then recreates every activity: the running test loses its window, and the new activity can keep the old theme colors, which
@@ -824,11 +814,6 @@ try {
                 Disable-AndroidFullScreenMessage -Adb $adbPath -Serial $serial
             }
 
-            $isCi = $env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true'
-            if ($serial -like 'emulator-*' -and $isCi) {
-                Enable-AndroidSoftKeyboard -Adb $adbPath -Serial $serial
-            }
-
             if ($serial -like 'emulator-*' -and $apiLevelNumber -eq 33) {
                 Initialize-AndroidSystemUiTheme -Adb $adbPath -Serial $serial
             }
@@ -836,6 +821,7 @@ try {
             # An emulator that this script did not boot may still use the goldfish video decoder (see Start-AndroidEmulator); CI chooses its
             # emulator's features itself, so only a local run is told.
             $isEmulatorStartedHere = $null -ne $emulatorInstance -and $emulatorInstance.Started
+            $isCi = $env:CI -eq 'true' -or $env:GITHUB_ACTIONS -eq 'true'
             if ($serial -like 'emulator-*' -and -not $isEmulatorStartedHere -and -not $isCi -and (Invoke-AndroidShell -Adb $adbPath -Serial $serial -Command @('getprop', 'ro.boot.qemu.hwcodec.avcdec'))) {
                 Write-Warning "$serial decodes H.264 with the emulator's hardware decoder (ro.boot.qemu.hwcodec.avcdec is set). On some hosts it never returns a frame, and the MediaElement video tests then time out with 'the video decoder never produced a frame' in their message. Start the emulator with '-feature -HardwareDecoder', or let the scripts boot the AVD, which they do with it: android.ps1 -Avd <name>, or run.ps1 -Avd <name> or -ApiLevel <level>."
             }
