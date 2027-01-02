@@ -615,7 +615,7 @@ public partial class PopupKeyboardTests
 
 			firstMoveTime ??= frames[index].Time;
 			lastMoveTime = frames[index].Time;
-			Assert.True(Math.Abs(step) <= GetLargestStep(Math.Abs(distance) / 2, frames[index]), $"One frame moved the popup by {step} px, more than half of the whole way, and the longest stall before it took {frames[index].LongestStall.TotalMilliseconds:F0} ms. {description}.");
+			Assert.True(Math.Abs(step) <= GetLargestAllowedStep(Math.Abs(distance) / 2, frames[index]), $"One frame moved the popup by {step} px, more than half of the whole way, and the longest stall before it took {frames[index].LongestStall.TotalMilliseconds:F0} ms. {description}.");
 
 			var progress = (frames[index].Position - startPosition) * direction;
 			Assert.True(progress >= furthestProgress - positionTolerance, $"The popup moved back by {furthestProgress - progress} px. {description}.");
@@ -629,7 +629,7 @@ public partial class PopupKeyboardTests
 	}
 
 	// An animation goes on while a slow emulator draws nothing, so the first frame after a stall rightly shows the popup further on its way
-	static double GetLargestStep(double largestStepWithoutStall, DrawnFrame frame) => largestStepWithoutStall * Math.Max(1, frame.LongestStall / longestFrameWithoutStall);
+	static double GetLargestAllowedStep(double largestStepWithoutStall, DrawnFrame frame) => largestStepWithoutStall * Math.Max(1, frame.LongestStall / longestFrameWithoutStall);
 
 	static string Describe(IReadOnlyList<DrawnFrame> frames) => string.Join(", ", frames
 		.Where((frame, index) => index is 0 || frame.Position != frames[index - 1].Position)

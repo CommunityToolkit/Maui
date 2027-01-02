@@ -846,14 +846,17 @@ public partial class PopupKeyboardTests
 
 		var duration = shares[lastMove].Time - shares[firstMove].Time;
 		var shareAfterAQuarter = shares.Last(frame => frame.Time <= shares[firstMove].Time + (duration / 4)).Share;
-		var steps = shares.Zip(shares.Skip(1), static (previous, next) => next.Share - previous.Share).Zip(frames.Skip(1), static (share, frame) => (Share: share, LargestShare: GetLargestStep(largestStepShare, frame), frame.LongestStall)).ToArray();
+		var steps = frames.Zip(frames.Skip(1), (previous, next) => (
+			Share: (previous.Position - next.Position) / way,
+			LargestAllowedShare: GetLargestAllowedStep(largestStepShare, next),
+			next.LongestStall)).ToArray();
 		var drawnShares = string.Join(", ", shares.Select(static frame => FormattableString.Invariant($"{frame.Share:F2}")).Distinct());
-		var largestStep = steps.MaxBy(static step => step.Share);
-		var description = FormattableString.Invariant($"The popup moved for {duration.TotalMilliseconds:F0} ms, its largest step was {largestStep.Share:F2} of the way, after a stall of {largestStep.LongestStall.TotalMilliseconds:F0} ms, and {shareAfterAQuarter:F2} of the way was done after a quarter of that time. The shares of the way were {drawnShares}, and the drawn positions {Describe(frames)}.");
+		var largestStep = steps.MaxBy(static step => step.Share / step.LargestAllowedShare);
+		var description = FormattableString.Invariant($"The popup moved for {duration.TotalMilliseconds:F0} ms, its largest step was {largestStep.Share:F2} of the way, with {largestStep.LargestAllowedShare:F2} allowed after a stall of {largestStep.LongestStall.TotalMilliseconds:F0} ms, and {shareAfterAQuarter:F2} of the way was done after a quarter of that time. The shares of the way were {drawnShares}, and the drawn positions {Describe(frames)}.");
 
 		Assert.True(duration >= shortestMoveWithTheKeyboard, description);
 		Assert.True(shareAfterAQuarter <= largestShareAfterAQuarterOfTheMove, description);
-		Assert.True(steps.All(step => step.Share >= -shareTolerance && step.Share <= step.LargestShare), description);
+		Assert.True(steps.All(step => step.Share >= -shareTolerance && step.Share <= step.LargestAllowedShare), description);
 	}
 
 	static async Task OpenAsync(SimulatedKeyboard keyboard, AView popupView, int height)
