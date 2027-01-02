@@ -138,34 +138,10 @@ public partial class MauiMediaElement : Grid, IDisposable
 			Loaded -= OnLoaded;
 			DisconnectMediaElement();
 
-			// As for full screen below: nothing else would give the window its presenter back or close the popup over the disposed player
-			if (screenState is MediaElementScreenState.PictureInPicture)
-			{
-				if ((pictureInPictureAppWindow ?? GetAppWindowOfThisElement()) is AppWindow pictureInPictureWindow)
-				{
-					LeavePictureInPicture(pictureInPictureWindow, MediaElementScreenState.Default);
-				}
-				else
-				{
-					MoveElementOutOfPictureInPicture();
-					MoveElementOutOfFullScreen();
-				}
-			}
-
-			// Disposed while the element is shown full screen (the page was popped and the handler disconnected): its button stops working, so
-			// nothing else would take the window out of full screen, close the popup over the disposed player or bring the navigation bar back.
-			// The element's XamlRoot stays set after it left the tree, so its window is still known here.
-			if (fullScreenGrid.Children.Contains(mediaPlayerElement))
-			{
-				if (GetAppWindowOfThisElement() is AppWindow appWindow)
-				{
-					LeaveFullScreen(appWindow);
-				}
-				else
-				{
-					MoveElementOutOfFullScreen();
-				}
-			}
+			// Disposed while the element is shown full screen or in picture-in-picture (the page was popped and the handler disconnected): its
+			// buttons stop working, so nothing else would give the window its presenter back, close the popup over the disposed player or bring
+			// the navigation bar back.
+			ReturnToPage();
 
 			var mediaPlayer = mediaPlayerElement.MediaPlayer;
 			mediaPlayer.Pause();
@@ -265,6 +241,38 @@ public partial class MauiMediaElement : Grid, IDisposable
 		mediaPlayerElement.TransportControls = temp;
 		ApplyCustomStyle();
 		return temp;
+	}
+
+	/// <summary>
+	/// Shows the video on its page again when it's full screen or in picture-in-picture.
+	/// </summary>
+	internal void ReturnToPage()
+	{
+		if (screenState is MediaElementScreenState.PictureInPicture)
+		{
+			if ((pictureInPictureAppWindow ?? GetAppWindowOfThisElement()) is AppWindow pictureInPictureWindow)
+			{
+				LeavePictureInPicture(pictureInPictureWindow, MediaElementScreenState.Default);
+			}
+			else
+			{
+				MoveElementOutOfPictureInPicture();
+				MoveElementOutOfFullScreen();
+			}
+		}
+
+		// The element's XamlRoot stays set after it left the tree (its page is covered or popped), so its window is still known here
+		if (fullScreenGrid.Children.Contains(mediaPlayerElement))
+		{
+			if (GetAppWindowOfThisElement() is AppWindow appWindow)
+			{
+				LeaveFullScreen(appWindow);
+			}
+			else
+			{
+				MoveElementOutOfFullScreen();
+			}
+		}
 	}
 
 	void OnFullScreenButtonClick(object sender, RoutedEventArgs e)

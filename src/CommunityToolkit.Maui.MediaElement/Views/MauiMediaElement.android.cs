@@ -154,6 +154,25 @@ public partial class MauiMediaElement : CoordinatorLayout
 	}
 
 	/// <summary>
+	/// Shows the video on its page again when it's full screen or in picture-in-picture.
+	/// </summary>
+	internal void ReturnToPage()
+	{
+		if (isPictureInPictureStarting || screenState is MediaElementScreenState.PictureInPicture)
+		{
+			LeavePictureInPictureWithoutAndroid();
+		}
+
+		if (fullScreenActivity is Activity activity)
+		{
+			LeaveFullScreen(activity);
+
+			// Full screen was left without the full-screen button, as in OnDetachedFromWindow
+			playerView.SetFullscreenButtonState(false);
+		}
+	}
+
+	/// <summary>
 	/// Checks the visibility of the view
 	/// </summary>
 	/// <param name="changedView"></param>

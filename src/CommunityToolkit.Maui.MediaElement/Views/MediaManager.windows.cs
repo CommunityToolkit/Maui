@@ -442,6 +442,8 @@ partial class MediaManager : IDisposable
 			return;
 		}
 
+		// The size of the previous video is not that of the media that opens now
+		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
 		MediaElement.Position = TimeSpan.Zero;
 		MediaElement.Duration = TimeSpan.Zero;
 		Player.AutoPlay = MediaElement.ShouldAutoPlay;

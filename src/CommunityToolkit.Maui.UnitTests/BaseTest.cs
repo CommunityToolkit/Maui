@@ -126,6 +126,7 @@ public abstract class BaseTest : IDisposable, IAsyncDisposable
 		var mediaElementOptions = new MediaElementOptions();
 		mediaElementOptions.SetDefaultAndroidViewType(AndroidViewType.SurfaceView);
 		mediaElementOptions.SetIsAndroidForegroundServiceEnabled(false);
+		mediaElementOptions.SetShouldPauseOnNavigation(true);
 		isDisposed = true;
 	}
 }
