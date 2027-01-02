@@ -984,6 +984,9 @@ partial class MediaManager : IDisposable
 			: player.NaturalDuration;
 		UpdatePositionFromPlayer();
 
+		// The player usually raises NaturalVideoSizeChanged only after MediaOpened, but it already knows the size
+		UpdateVideoSize(player.PlaybackSession);
+
 		// Before MediaOpened is raised, so that a Pause() or Stop() in its handlers has the last word
 		if (isPlayRequested)
 		{
@@ -1059,11 +1062,14 @@ partial class MediaManager : IDisposable
 		}
 	});
 
-	void OnNaturalVideoSizeChanged(MediaPlaybackSession sender, object args) => RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref sourceUpdateVersion), () =>
+	void OnNaturalVideoSizeChanged(MediaPlaybackSession sender, object args) =>
+		RunOnUiThreadIfSourceUpdateIsCurrent(Volatile.Read(ref sourceUpdateVersion), () => UpdateVideoSize(sender));
+
+	void UpdateVideoSize(MediaPlaybackSession session)
 	{
-		MediaElement.MediaWidth = (int)sender.NaturalVideoWidth;
-		MediaElement.MediaHeight = (int)sender.NaturalVideoHeight;
-	});
+		MediaElement.MediaWidth = (int)session.NaturalVideoWidth;
+		MediaElement.MediaHeight = (int)session.NaturalVideoHeight;
+	}
 
 	void OnPlaybackSessionPlaybackRateChanged(MediaPlaybackSession sender, object args)
 	{

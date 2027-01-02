@@ -979,6 +979,32 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 		AotSafeAssert.Equal<(int, int)?>((WinMediaAssets.VideoWidth, WinMediaAssets.VideoHeight), sizeWhenOpened);
 	}
 
+	// The player usually raises NaturalVideoSizeChanged after MediaOpened, but not always, so the test above can pass without the size being read
+	[Fact]
+	public async Task MediaOpenedHandlerReadsTheSizeThatThePlayerHasNotReportedYet()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireVideoRenderingAsync();
+		var fixture = await CreateManagerAsync();
+		await OpenAsync(fixture.View, VideoSource, fixture.Manager);
+		await WaitUntilOnUiAsync(() => fixture.View.MediaWidth == WinMediaAssets.VideoWidth, "The player never reported the size of the video.");
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			IMediaElement mediaElement = fixture.View;
+			mediaElement.MediaWidth = mediaElement.MediaHeight = 0;
+			(int Width, int Height)? sizeWhenOpened = null;
+			fixture.View.MediaOpened += (_, _) => sizeWhenOpened = (fixture.View.MediaWidth, fixture.View.MediaHeight);
+
+			// Act
+			WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null);
+
+			// Assert
+			AotSafeAssert.Equal<(int, int)?>((WinMediaAssets.VideoWidth, WinMediaAssets.VideoHeight), sizeWhenOpened);
+		});
+	}
+
 	// The native MediaOpened arrives on a worker thread, so the handler queues all it does for the opened media: the duration, a Play() that came
 	// while the source was loading, the MediaOpened of the view and the metadata. If the MediaElement's handler is disconnected before the queue
 	// runs (the user leaves the page while the media is opening; an unloaded MauiMediaElement is disposed at once: MediaPlayer.Dispose,
