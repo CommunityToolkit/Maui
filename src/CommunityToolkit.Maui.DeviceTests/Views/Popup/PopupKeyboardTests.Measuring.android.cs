@@ -230,10 +230,33 @@ public partial class PopupKeyboardTests
 	}
 
 	[Fact]
-	public async Task PopupOutsideOfMultiWindowModeTakesItsPlaceInOneStepWhenTheKeyboardHasNoAnimation()
+	public async Task PopupInMultiWindowModeGoesDownFromWhereItIsWhenTheKeyboardClosesWhileItOpens()
 	{
 		// Arrange
 		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), multiWindowKeyboardsNeedAndroid11);
+
+		await RunWithShrinkingPopupAsync(static () => true, async (keyboard, popupView, popupBottom, openKeyboardHeight) =>
+		{
+			using var slowedAnimations = new SlowedAnimations(popupAnimationSlowDown);
+			ReportNoKeyboardAtFirst(keyboard);
+			var halfwayUp = popupBottom.RestingPosition - openKeyboardHeight / 2;
+			keyboard.ReportHeight(openKeyboardHeight);
+			await AssertEventually(() => popupBottom.CurrentPosition < halfwayUp, timeout, message: "The popup never went up with the keyboard.");
+			var closingPosition = popupBottom.CurrentPosition;
+
+			// Act
+			var closing = await RecordUntilAtRestAsync(popupView, () => popupBottom.CurrentPosition, () => keyboard.ReportHeight(0), () => popupBottom.AssertIsAboveAsync(0));
+
+			// Assert
+			AssertMovedStepByStep(closing, closingPosition, popupBottom.RestingPosition, "closing");
+		});
+	}
+
+	[Fact]
+	public async Task PopupOutsideOfMultiWindowModeTakesItsPlaceInOneStepWhenTheKeyboardHasNoAnimation()
+	{
+		// Arrange
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), lateHeightsNeedAndroid11);
 
 		await RunWithShrinkingPopupAsync(static () => false, async (keyboard, popupView, popupBottom, openKeyboardHeight) =>
 		{
