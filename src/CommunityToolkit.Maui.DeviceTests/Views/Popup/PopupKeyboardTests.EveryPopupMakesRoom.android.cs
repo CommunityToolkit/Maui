@@ -183,8 +183,9 @@ public partial class PopupKeyboardTests
 			editor.HeightRequest = page.Height * 0.8;
 			await ShowPopupAsync(page, popup);
 			var editText = EditTextHelpers.GetEditText(editor);
-			// As many as the Editor shows without scrolling, so that the last one is near its bottom
-			var lineCount = (editText.Height - editText.TotalPaddingTop - editText.TotalPaddingBottom) / editText.LineHeight;
+			// As many as the Editor shows without scrolling, so that the last one is near its bottom. Not TotalPaddingBottom, which includes the
+			// empty space below the text
+			var lineCount = (editText.Height - editText.CompoundPaddingTop - editText.CompoundPaddingBottom) / editText.LineHeight;
 			editText.Text = string.Join('\n', Enumerable.Repeat("Line", lineCount));
 			editText.SetSelection(0);
 			await AssertEventually(() => editText.LineCount == lineCount, timeout, message: $"The Editor never showed its {lineCount} lines.");
