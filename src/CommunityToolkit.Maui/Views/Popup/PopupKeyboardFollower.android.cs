@@ -12,7 +12,7 @@ namespace CommunityToolkit.Maui.Views;
 // Android and .NET MAUI make room for the keyboard in one step, so the DecorView, which comes before both, hides it from them. Below API 30
 // .NET MAUI still sees it in the root's visible insets, so popup content with its own SoftInput safe area can briefly pad itself
 // Heights and positions are in pixels of the dialog window
-sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLayout popupPageLayout, AndroidView popupPageLayoutView, AndroidView popupView, Func<bool>? isInMultiWindowMode = null)
+sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLayout popupPageLayout, AndroidView popupPageLayoutView, AndroidView popupView, Func<bool> isInMultiWindowMode)
 	: WindowInsetsAnimationCompat.Callback(DispatchModeStop), IOnApplyWindowInsetsListener, ViewTreeObserver.IOnGlobalLayoutListener, ViewTreeObserver.IOnPreDrawListener, ValueAnimator.IAnimatorUpdateListener
 {
 	// As long as Android takes to slide a window to its focused field
@@ -77,7 +77,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 	// In multi-window mode System UI animates the keyboard (on Android 11 only in split screen), and the app only gets its final height:
 	// https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/services/core/java/com/android/server/wm/WindowState.java#L5911
-	bool IsKeyboardMovedBySystemUI => OperatingSystem.IsAndroidVersionAtLeast(30) && isInMultiWindowMode?.Invoke() is true;
+	bool IsKeyboardMovedBySystemUI => OperatingSystem.IsAndroidVersionAtLeast(30) && isInMultiWindowMode();
 
 	int KeyboardTop => decorView.Height - keyboardHeight;
 

@@ -938,7 +938,7 @@ public partial class PopupKeyboardTests
 		var popupView = GetPlatformView(popup);
 		var popupPageLayout = GetPopupPageLayout(popup);
 
-		return new PopupKeyboardFollower(GetDialogWindow(activity, popupView).DecorView, popupPageLayout, GetPlatformView(popupPageLayout), popupView);
+		return new PopupKeyboardFollower(GetDialogWindow(activity, popupView).DecorView, popupPageLayout, GetPlatformView(popupPageLayout), popupView, () => activity.IsInMultiWindowMode);
 	}
 
 	// Hands everything on to the follower and notes the height that it reports
