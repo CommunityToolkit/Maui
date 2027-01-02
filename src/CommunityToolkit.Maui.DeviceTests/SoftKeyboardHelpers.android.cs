@@ -63,9 +63,11 @@ static class SoftKeyboardHelpers
 		Assert.True(await Wait(() => view.HasWindowFocus, timeout, pollInterval), "The window never got the focus: another window (for example a system crash dialog) may be in front.");
 	}
 
+	public static bool IsShowing() => IsShowingIn(DecorView);
+
 	// The window insets (what the toolkit reads) and the visible display frame (what the tests measure) are updated at different moments,
 	// so the keyboard only counts as hidden once both agree.
-	public static bool IsShowing() => InsetsShowKeyboard(DecorView) || VisibleFrame.KeyboardCoversTheBottomOf(DecorView);
+	public static bool IsShowingIn(AView view) => InsetsShowKeyboard(view) || VisibleFrame.KeyboardCoversTheBottomOf(view.RootView ?? view);
 
 	// Android's ShowSoftInput answers false until the input method serves the view, and a view in a window that just opened (a popover) is only served
 	// once that window has the focus, which in a long run can come after the first request. Only the toolkit's own call counts as the result.
@@ -101,6 +103,18 @@ static class SoftKeyboardHelpers
 
 	public static async Task<bool> HideWhenShowingAsync() => (await WaitUntilHiddenAsync(requestEvenWhenNothingShows: false)).IsHidden;
 
+	// The hides above only know the runner's window, so a window in front of it, such as a popup's, needs a wait of its own.
+	public static Task<bool> WaitUntilHiddenInAsync(AView view) => TestDispatcher.Current.DispatchAsync(() =>
+	{
+		var quietPolls = 0;
+
+		return Wait(() =>
+		{
+			quietPolls = IsShowingIn(view) ? 0 : quietPolls + 1;
+			return quietPolls >= quietPollsBeforeItIsHidden;
+		}, Timeout, pollInterval);
+	});
+
 	// The tests call this from their own thread and the description reads the window's views, so it is made on the UI thread, and only when
 	// the keyboard did not hide.
 	public static async Task EnsureHiddenAsync()
@@ -114,7 +128,9 @@ static class SoftKeyboardHelpers
 		}
 	}
 
-	public static string Describe() => $"{VisibleFrame.Describe(DecorView)}, the window insets {(InsetsShowKeyboard(DecorView) ? "show" : "do not show")} the keyboard";
+	public static string Describe() => DescribeWindowOf(DecorView);
+
+	public static string DescribeWindowOf(AView view) => $"{VisibleFrame.Describe(view.RootView ?? view)}, the window insets {(InsetsShowKeyboard(view) ? "show" : "do not show")} the keyboard";
 
 	// Before Android 11 the keyboard that an earlier request asked for can still be on its way up when the window looks hidden, and it only
 	// shows once the input method processed that request. The input method acknowledges a hide after it processed everything before it, and

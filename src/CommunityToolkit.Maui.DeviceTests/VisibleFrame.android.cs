@@ -20,6 +20,7 @@ public sealed class VisibleFrame
 	{
 		Assert.True(view.IsAttachedToWindow, "The visible frame is read from a view that is in a window.");
 		Assert.False(SoftKeyboardHelpers.IsShowing(), "A soft keyboard was showing when the visible frame without keyboard was recorded.");
+		Assert.False(SoftKeyboardHelpers.IsShowingIn(view), $"A soft keyboard was showing in the view's window when the visible frame without keyboard was recorded: {SoftKeyboardHelpers.DescribeWindowOf(view)}.");
 		this.view = view;
 		bottomWithoutKeyboard = Bottom(view);
 		minimumKeyboardHeight = MinimumKeyboardHeight(view);
@@ -32,6 +33,7 @@ public sealed class VisibleFrame
 	{
 		await SoftKeyboardHelpers.EnsureWindowHasFocusAsync(view);
 		Assert.True(await SoftKeyboardHelpers.HideWhenShowingAsync(), $"The soft keyboard was still showing {SoftKeyboardHelpers.Timeout} ms after it was asked to hide, so no visible frame without keyboard can be recorded: {SoftKeyboardHelpers.Describe()}.");
+		Assert.True(await SoftKeyboardHelpers.WaitUntilHiddenInAsync(view), $"The soft keyboard was still showing in the view's window after {SoftKeyboardHelpers.Timeout} ms, so no visible frame without keyboard can be recorded: {SoftKeyboardHelpers.DescribeWindowOf(view)}.");
 
 		return new VisibleFrame(view);
 	}

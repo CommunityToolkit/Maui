@@ -215,7 +215,8 @@ public partial class PopupKeyboardTests
 			AotSafeAssert.Equal(activityAdjustMode, GetAdjustMode(firstPopupWindow));
 
 			// Arrange
-			await SoftKeyboardHelpers.EnsureHiddenAsync();
+			var pageView = GetPlatformView(page);
+			Assert.True(await SoftKeyboardHelpers.WaitUntilHiddenInAsync(pageView), $"The soft keyboard did not hide after the first popup closed: {SoftKeyboardHelpers.DescribeWindowOf(pageView)}.");
 
 			// Act
 			await ShowPopupAsync(page, secondPopup);
@@ -467,8 +468,12 @@ public partial class PopupKeyboardTests
 		await ShowPopupAsync(page, popup);
 		var entryBottom = GetBottomOnScreen(EditTextHelpers.GetEditText(entry));
 		var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entry);
+
+		// Hidden while this window is still there to watch: a slow input method can otherwise keep the keyboard up into the next popup
+		await entry.HideKeyboardAsync();
+		var popupView = GetPlatformView(popup);
+		Assert.True(await SoftKeyboardHelpers.WaitUntilHiddenInAsync(popupView), $"The soft keyboard did not hide after it was measured: {SoftKeyboardHelpers.DescribeWindowOf(popupView)}.");
 		await popup.CloseAsync().WaitAsync(activityTimeout);
-		await SoftKeyboardHelpers.EnsureHiddenAsync();
 
 		return (keyboardTop, entryBottom);
 	}
