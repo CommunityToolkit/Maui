@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Android.Animation;
 using Android.Views;
 using Android.Views.Animations;
@@ -22,6 +23,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 	readonly Thickness paddingWithoutKeyboard = popupPageLayout.Padding;
 	readonly int keyboardType = WindowInsetsCompat.Type.Ime();
 	readonly int[] layoutLocation = new int[2];
+	readonly DecelerateInterpolator simulatedOpeningInterpolator = new(1.5f);
 
 	WindowInsetsAnimationCompat? keyboardAnimation;
 	bool didKeyboardAnimationStart;
@@ -30,6 +32,8 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 	int keyboardHeight;
 	int settledKeyboardHeight;
 	int keyboardAnimationTargetHeight;
+	int keyboardHeightAtAnimationStart;
+	bool didKeyboardRiseWithoutAnimation;
 
 	// The popup keeps this height until a keyboard that opens again reaches it
 	int keyboardHeightToKeep;
@@ -107,6 +111,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		isLaidOutForTheOpenKeyboard = false;
 		isSliding = false;
 		fieldBottomGap = 0;
+		didKeyboardRiseWithoutAnimation = false;
 		keyboardHeight = settledKeyboardHeight = keyboardAnimationTargetHeight = keyboardHeightToKeep = 0;
 		popupPageLayout.ClearValue(PopupPage.PopupPageLayout.PaddingProperty);
 		popupPageLayout.PopupBorder.ClearValue(VisualElement.TranslationYProperty);
@@ -171,6 +176,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 			HandOverToKeyboardAnimation();
 			didKeyboardAnimationStart = true;
 			keyboardAnimationTargetHeight = settledKeyboardHeight;
+			keyboardHeightAtAnimationStart = keyboardHeight;
 		}
 
 		return bounds;
@@ -181,7 +187,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		// Below API 30 an animation goes on after the next one has started, and reports heights of its own
 		if (insets is not null && runningAnimations is not null && IsKeyboardAnimationAmong(runningAnimations))
 		{
-			var animatedKeyboardHeight = GetKeyboardHeight(insets);
+			var animatedKeyboardHeight = OperatingSystem.IsAndroidVersionAtLeast(30) ? GetKeyboardHeight(insets) : GetSimulatedKeyboardHeight(keyboardAnimation);
 			if (animatedKeyboardHeight >= keyboardHeightToKeep)
 			{
 				keyboardHeightToKeep = 0;
@@ -272,6 +278,16 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 	int GetKeyboardHeight(WindowInsetsCompat insets) => insets.GetInsets(keyboardType)?.Bottom ?? 0;
 
+	// AndroidX moves the keyboard that it simulates almost all the way in the first two frames
+	int GetSimulatedKeyboardHeight(WindowInsetsAnimationCompat animation)
+	{
+		var isOpening = settledKeyboardHeight >= keyboardHeightAtAnimationStart;
+		var share = isOpening ? simulatedOpeningInterpolator.GetInterpolation(animation.Fraction) : animation.InterpolatedFraction;
+
+		return keyboardHeightAtAnimationStart + (int)Math.Round((settledKeyboardHeight - keyboardHeightAtAnimationStart) * share);
+	}
+
+	[MemberNotNullWhen(true, nameof(keyboardAnimation))]
 	bool IsKeyboardAnimationAmong(IList<WindowInsetsAnimationCompat> runningAnimations)
 	{
 		if (keyboardAnimation is null)
@@ -306,6 +322,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		if (height > 0 || keyboardHeight is 0 || !popupPageLayoutView.IsLaidOut)
 		{
 			CancelLoweringKeyboardHeight();
+			didKeyboardRiseWithoutAnimation |= height > keyboardHeight;
 			FollowKeyboard(height);
 		}
 		else if (!isLoweringKeyboardHeight)
@@ -356,8 +373,9 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		{
 			keyboardHeightToKeep = 0;
 		}
-		else if (isLoweringKeyboardHeight)
+		else if (isLoweringKeyboardHeight || keyboardHeight < settledKeyboardHeight)
 		{
+			// Not <=: a back gesture starts with both heights equal, and the popup would not follow it
 			keyboardHeightToKeep = keyboardHeight;
 		}
 
@@ -432,8 +450,11 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 		if (!canFieldBeShown)
 		{
-			StartSliding(focusedField.TryGetBottomToShow(HeightAboveOpenKeyboard, out var bottom) ? bottom : null);
+			// A keyboard that rose without an animation is already there, so the popup takes its place in one step
+			StartSliding(!didKeyboardRiseWithoutAnimation && focusedField.TryGetBottomToShow(HeightAboveOpenKeyboard, out var bottom) ? bottom : null);
 		}
+
+		didKeyboardRiseWithoutAnimation = false;
 
 		return canFieldBeShown;
 	}
@@ -502,6 +523,11 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		if (isFirstMeasure && fieldBottomBeforeSliding is int bottomBeforeSliding)
 		{
 			MoveFieldBottomFrom(KeyboardTop + newFieldBottom - bottomBeforeSliding);
+		}
+		else if (isFirstMeasure && IsKeyboardMoving && !OperatingSystem.IsAndroidVersionAtLeast(30))
+		{
+			// The simulated keyboard passes a low field late, so the slide is spread over the keyboard's whole way
+			MoveFieldBottomFrom(KeyboardTop);
 		}
 		else if (isFirstMeasure || didWindowChange || keyboardHeight is 0)
 		{
