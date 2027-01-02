@@ -103,10 +103,10 @@ public partial class PopupKeyboardTests
 				}
 
 				// Assert
-				var frames = bottoms.Zip(keyboardTops.Frames, (bottom, keyboardTop) => (Bottom: bottom.Position, HighestBottomForTheKeyboard: keyboardTop.Position - distanceToKeyboard)).ToArray();
+				var frames = bottoms.Zip(keyboardTops.Frames, (bottom, keyboardTop) => (Bottom: bottom.Position, BottomForTheKeyboard: keyboardTop.Position - distanceToKeyboard)).ToArray();
 				var description = $"The bottom that should stay {distanceToKeyboard} px above the keyboard was drawn at {Describe(bottoms)}, and the keyboard's top at {Describe(keyboardTops.Frames)}";
-				Assert.True(frames.Where(frame => frame.HighestBottomForTheKeyboard < restingBottom).Select(static frame => frame.HighestBottomForTheKeyboard).Distinct().Count() > 2, $"The keyboard did not pass the resting bottom at {restingBottom} px in several steps, so the test cannot fail. {description}.");
-				Assert.True(frames.All(frame => Math.Abs(frame.Bottom - Math.Min(restingBottom, frame.HighestBottomForTheKeyboard)) <= positionTolerance), $"The popup did not stay right above the keyboard. {description}.");
+				Assert.True(frames.Where(frame => frame.BottomForTheKeyboard < restingBottom).Select(static frame => frame.BottomForTheKeyboard).Distinct().Count() > 2, $"The keyboard did not pass the resting bottom at {restingBottom} px in several steps, so the test cannot fail. {description}.");
+				Assert.True(frames.All(frame => Math.Abs(frame.Bottom - Math.Min(restingBottom, frame.BottomForTheKeyboard)) <= positionTolerance), $"The popup did not stay right above the keyboard. {description}.");
 			}
 			finally
 			{
