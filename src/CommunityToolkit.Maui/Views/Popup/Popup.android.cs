@@ -34,7 +34,7 @@ public partial class Popup
 		// AdjustPan would move the whole window with its dimmed background, and below Android 11 AdjustNothing hides the height of the keyboard
 		ResizeForKeyboard(dialogWindow);
 
-		var keyboardFollower = new PopupKeyboardFollower(dialogWindow.DecorView, popupPageLayout, popupPageLayoutView, popupView);
+		var keyboardFollower = new PopupKeyboardFollower(dialogWindow.DecorView, popupPageLayout, popupPageLayoutView, popupView, () => activity.IsInMultiWindowMode);
 		keyboardFollower.StartListening();
 		stopFollowingKeyboard = keyboardFollower.StopListening;
 	}
