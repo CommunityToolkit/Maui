@@ -12,6 +12,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Occurs when <see cref="CurrentState"/> changed.
 	/// </summary>
+	/// <remarks>On Windows it is raised on the UI thread.</remarks>
 	event EventHandler<MediaStateChangedEventArgs> StateChanged;
 
 	/// <summary>
@@ -43,8 +44,25 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	Aspect Aspect { get; }
 
 	/// <summary>
+	/// Gets whether, on iOS and Android, this media element stops the audio of other apps, such as the user's music, or plays together with it.
+	/// </summary>
+	/// <remarks>
+	/// The default is <see cref="Core.AudioInterruptionMode.MixWithOthers"/>: other apps' audio keeps playing on every platform. On Windows and Mac Catalyst,
+	/// it keeps playing in every mode. In this default mode, the iOS lock screen and Control Center don't show the media's title, artwork and controls (Now Playing),
+	/// because Apple leaves out apps whose audio mixes. Set <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the media needs them. The mode can be
+	/// changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
+	/// See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
+	/// </remarks>
+	AudioInterruptionMode AudioInterruptionMode { get; }
+
+	/// <summary>
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
+	/// <remarks>
+	/// The media can pause without the app calling <see cref="MediaElement.Pause"/>. In every mode, audible media pauses when the headphones, or another device
+	/// that plays it, are disconnected. It stays paused until it is played again. See <see cref="Core.AudioInterruptionMode"/> for the differences between the
+	/// platforms, and for phone calls on Android.
+	/// </remarks>
 	MediaElementState CurrentState { get; }
 
 	/// <summary>
@@ -209,7 +227,9 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the source, and once the change has ended the first of
 	/// these exceptions is reported through MediaFailed, without setting <see cref="CurrentState"/> to <see cref="MediaElementState.Failed"/> (see
 	/// <see cref="MediaFailed(MediaFailedEventArgs)"/>). The events that the player raises afterwards, for example MediaOpened once the media is
-	/// ready to play, are not part of the change.
+	/// ready to play, are not part of the change. On Windows that includes <see cref="StateChanged"/> for <see cref="MediaElementState.Opening"/>,
+	/// which the player raises there. An exception that a handler throws for an event of the player can end the app, so catch it in the handler:
+	/// only an exception of a MediaOpened handler is always caught and logged.
 	/// </para>
 	/// <para>
 	/// On Android, when the system refuses to start the foreground service of the media notification (see
@@ -234,14 +254,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <remarks>A value of 1 indicates full volume, 0 is silence.</remarks>
 	double Volume { get; set; }
 
-	/// <summary>
-	/// Gets or sets the title of the media.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataTitle"/>
 	string MetadataTitle { get; set; }
 
-	/// <summary>
-	/// Gets or sets the artist of the media.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtist"/>
 	string MetadataArtist { get; set; }
 
 	/// <inheritdoc cref="MediaElement.MetadataArtworkSource"/>
@@ -254,7 +270,7 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <summary>
 	/// Occurs when the media has ended playing successfully.
 	/// </summary>
-	/// <remarks>This does not trigger when the media has failed during playback.</remarks>
+	/// <remarks>This does not trigger when the media has failed during playback. On Windows it is raised on the UI thread.</remarks>
 	void MediaEnded();
 
 	/// <summary>
@@ -263,7 +279,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <param name="args">Event arguments containing extra information about this event.</param>
 	/// <remarks>
 	/// <para>
-	/// A source that cannot be applied, for example a stream that cannot be read, is reported like a source that cannot be played.
+	/// A source that cannot be applied, for example a stream that cannot be read, is reported like a source that cannot be played. On Windows the event
+	/// is raised on the UI thread.
 	/// </para>
 	/// <para>
 	/// The event is also raised, once per change of the source, when event handlers threw exceptions while the source changed (see
@@ -285,12 +302,17 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <remarks>
 	/// <para>
 	/// The player raises it once per source, the first time it has loaded the media and is ready to play it. It is not part of the change of
-	/// <see cref="Source"/>, so an exception that a handler throws is not reported through <see cref="MediaFailed(MediaFailedEventArgs)"/>. On
-	/// Android, iOS and Mac Catalyst it is logged, and the media stays open.
+	/// <see cref="Source"/>, so an exception that a handler throws is not reported through <see cref="MediaFailed(MediaFailedEventArgs)"/>. It is
+	/// logged, and the media stays open.
 	/// </para>
 	/// <para>
-	/// On Android, <see cref="CurrentState"/>, <see cref="Duration"/> and <see cref="Position"/> are already set when it is raised. Media that
-	/// failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
+	/// When it is raised, <see cref="Duration"/> and <see cref="Position"/> are already those of the opened media; the <see cref="Duration"/> of a
+	/// live stream can be zero. On Android, iOS and Mac Catalyst, <see cref="CurrentState"/> is already set too. On Windows it is raised on the UI
+	/// thread, and <see cref="CurrentState"/>, which an event of its own updates, can still be <see cref="MediaElementState.Opening"/>: handle
+	/// <see cref="StateChanged"/> to follow it.
+	/// </para>
+	/// <para>
+	/// On Android, media that failed to load can still open: a later Play() loads it again, so MediaOpened can follow MediaFailed for the
 	/// same source. A Stop() before the media opens delays MediaOpened until a later Play() has loaded it, except while CurrentState is still
 	/// Opening (its artwork, <see cref="MetadataArtworkSource"/>, is still loading): the media then opens once the artwork has loaded or failed to load.
 	/// </para>
@@ -330,6 +352,8 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// On Windows the returned task completes once the player has been given the position, and <see cref="MediaElement.SeekCompleted"/> is
 	/// raised when the player reports that the seek has ended. Nothing is sought while no media is loaded or the loaded media cannot seek: the
 	/// returned task completes, and <see cref="MediaElement.SeekCompleted"/> is not raised.
+	/// If a new <see cref="Source"/> is set, or the handler disconnects, before the seek has ended, <see cref="MediaElement.SeekCompleted"/> might not
+	/// be raised either: the returned task completes all the same.
 	/// </para>
 	/// </remarks>
 	/// <exception cref="InvalidOperationException">The platform player cannot seek yet: it is not initialized, or (on iOS and Mac Catalyst) it has no media item or its media is not ready to play.</exception>
@@ -342,8 +366,12 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	void Stop();
 
 	/// <summary>
-	/// Triggers the <see cref="MediaElement.SeekCompleted"/> event.
+	/// Occurs when a seek has ended.
 	/// </summary>
+	/// <remarks>
+	/// On Windows it is raised on the UI thread, and <see cref="Position"/> is already the player's. An exception that a handler throws is not
+	/// caught: on Windows it can end the app; on Android, iOS and Mac Catalyst it fails the task of <see cref="SeekTo(TimeSpan, CancellationToken)"/>.
+	/// </remarks>
 	internal void SeekCompleted();
 
 	/// <summary>

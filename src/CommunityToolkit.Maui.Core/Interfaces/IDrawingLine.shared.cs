@@ -40,7 +40,7 @@ public interface IDrawingLine
 	/// <param name="background">Background of the generated image.</param>
 	/// <param name="token"> <see cref="CancellationToken"/>.</param>
 	/// <returns><see cref="ValueTask{Stream}"/> containing the data of the requested image with data that's currently on the <see cref="IDrawingLine"/>, or <see cref="Stream.Null"/> when there is nothing to draw (a line without points, or an image below one pixel).</returns>
-	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredSizeWidth"/> or <paramref name="desiredSizeHeight"/> is NaN, or when both are positive infinity.</exception>
+	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredSizeWidth"/> or <paramref name="desiredSizeHeight"/> is NaN, or when both are positive infinity. Also thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	ValueTask<Stream> GetImageStream(double desiredSizeWidth, double desiredSizeHeight, Paint background, CancellationToken token = default) =>
 		GetImageStream(desiredSizeWidth, desiredSizeHeight, background, null, token);
 
@@ -57,6 +57,6 @@ public interface IDrawingLine
 	/// </param>
 	/// <param name="token"> <see cref="CancellationToken"/>.</param>
 	/// <returns><see cref="ValueTask{Stream}"/> containing the data of the requested image with data that's currently on the <see cref="IDrawingLine"/>, or <see cref="Stream.Null"/> when there is nothing to draw (a line without points, or an image below one pixel).</returns>
-	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredSizeWidth"/> or <paramref name="desiredSizeHeight"/> is NaN, or when both are positive infinity; or when the width or the height of <paramref name="canvasSize"/> is NaN or positive infinity.</exception>
+	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredSizeWidth"/> or <paramref name="desiredSizeHeight"/> is NaN, or when both are positive infinity; or when the width or the height of <paramref name="canvasSize"/> is NaN or positive infinity. Also thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	ValueTask<Stream> GetImageStream(double desiredSizeWidth, double desiredSizeHeight, Paint background, Size? canvasSize = null, CancellationToken token = default);
 }

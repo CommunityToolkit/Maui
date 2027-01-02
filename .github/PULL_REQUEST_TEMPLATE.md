@@ -33,7 +33,7 @@
  If anything is unclear please do ask :)
  -->
  - [ ] Has a linked Issue, and the Issue has been `approved`(bug) or `Championed` (feature/proposal)
- - [ ] Has tests (if omitted, state reason in description)
+ - [ ] Has tests, and [device tests](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md#device-tests) when the change depends on what a platform does (if omitted, state reason in description)
  - [ ] Has samples (if omitted, state reason in description)
  - [ ] Rebased on top of `main` at time of PR
  - [ ] Changes adhere to [coding standard](https://github.com/CommunityToolkit/Maui/blob/main/CONTRIBUTING.md#contributing-code---best-practices)

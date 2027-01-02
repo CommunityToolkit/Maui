@@ -24,6 +24,11 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	public static readonly BindableProperty AspectProperty =
 		BindableProperty.Create(nameof(Aspect), typeof(Aspect), typeof(MediaElement), MediaElementDefaults.Aspect);
 
+	/// <summary>
+	/// Bindable property for the <see cref="AudioInterruptionMode"/> property.
+	/// </summary>
+	public static readonly BindableProperty AudioInterruptionModeProperty =
+		BindableProperty.Create(nameof(AudioInterruptionMode), typeof(AudioInterruptionMode), typeof(MediaElement), MediaElementDefaults.AudioInterruptionMode);
 
 	static readonly BindablePropertyKey currentStatePropertyKey = BindableProperty.CreateReadOnly(nameof(CurrentState), typeof(MediaElementState), typeof(MediaElement),
 			MediaElementState.None, propertyChanged: OnCurrentStatePropertyChanged);
@@ -322,6 +327,22 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <summary>
+	/// Gets or sets whether, on iOS and Android, this media element stops the audio of other apps, such as the user's music, or plays together with it.
+	/// </summary>
+	/// <remarks>
+	/// The default is <see cref="Core.AudioInterruptionMode.MixWithOthers"/>: other apps' audio keeps playing on every platform. On Windows and Mac Catalyst,
+	/// it keeps playing in every mode. In this default mode, the iOS lock screen and Control Center don't show the media's title, artwork and controls (Now Playing),
+	/// because Apple leaves out apps whose audio mixes. Set <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the media needs them. The mode can be
+	/// changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
+	/// See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
+	/// </remarks>
+	public AudioInterruptionMode AudioInterruptionMode
+	{
+		get => (AudioInterruptionMode)GetValue(AudioInterruptionModeProperty);
+		set => SetValue(AudioInterruptionModeProperty, value);
+	}
+
+	/// <summary>
 	/// Gets or sets the <see cref="ShouldAutoPlay"/> indicating whether the media should play automatically.
 	/// </summary>
 	/// <remarks>When this is <see langword="false"/>, a new <see cref="Source"/> does not start by itself, even when it replaces media that is playing. Call <see cref="Play"/> after you set the <see cref="Source"/>.</remarks>
@@ -396,10 +417,13 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// is often MAUI's (XAML, a binding): it is caught and logged, the change goes on and applies the source, and once the change has ended the
 	/// first of these exceptions is reported through <see cref="MediaFailed"/>, without setting <see cref="CurrentState"/> to
 	/// <see cref="MediaElementState.Failed"/>. The events that the player raises afterwards, for example <see cref="MediaOpened"/> once the media
-	/// is ready to play, are not part of the change. On Android, when the system refuses to start the
-	/// foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source is applied, for example
-	/// on Android 12 and later while the app is in the background, the change reports it like an exception of an event handler, through
-	/// <see cref="MediaFailed"/>: the media plays without the notification, and the next change of the source tries to start the service again.
+	/// is ready to play, are not part of the change. On Windows that includes <see cref="StateChanged"/> for
+	/// <see cref="MediaElementState.Opening"/>, which the player raises there. An exception that a handler throws for an event of the player can end
+	/// the app, so catch it in the handler: only an exception of a <see cref="MediaOpened"/> handler is always caught and logged. On Android, when the
+	/// system refuses to start the foreground service of the media notification (see <see cref="IsAndroidForegroundServiceEnabled"/>) while a source
+	/// is applied, for example on Android 12 and later while the app is in the background, the change reports it like an exception of an event
+	/// handler, through <see cref="MediaFailed"/>: the media plays without the notification, and the next change of the source tries to start the
+	/// service again.
 	/// </para>
 	/// </remarks>
 	[TypeConverter(typeof(MediaSourceConverter))]
@@ -419,8 +443,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <summary>
-	/// Gets or sets the <see cref="MetadataTitle"/> of the media.
+	/// Gets or sets the title of the media, which the system media controls show, for example on the lock screen.
 	/// </summary>
+	/// <remarks>
+	/// On iOS, the lock screen and Control Center show it only if <see cref="AudioInterruptionMode"/> is
+	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/>, or <see cref="Core.AudioInterruptionMode.InterruptWhenAudible"/> while the media is audible.
+	/// </remarks>
 	public string MetadataTitle
 	{
 		get => (string)GetValue(MetadataTitleProperty);
@@ -428,8 +456,12 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	}
 
 	/// <summary>
-	/// Gets or sets the <see cref="MetadataArtist"/> of the media.
+	/// Gets or sets the artist of the media, which the system media controls show, for example on the lock screen.
 	/// </summary>
+	/// <remarks>
+	/// On iOS, the lock screen and Control Center show it only if <see cref="AudioInterruptionMode"/> is
+	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/>, or <see cref="Core.AudioInterruptionMode.InterruptWhenAudible"/> while the media is audible.
+	/// </remarks>
 	public string MetadataArtist
 	{
 		get => (string)GetValue(MetadataArtistProperty);
@@ -473,6 +505,10 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 	/// <para>
 	/// A change of this property, or of a property of its <see cref="MediaSource"/>, updates the loaded media, with its current title and
 	/// artist, and the media plays on. Artwork that is set together with a new <see cref="Source"/> goes to that <see cref="Source"/>.
+	/// </para>
+	/// <para>
+	/// On iOS, the lock screen and Control Center show it only if <see cref="AudioInterruptionMode"/> is
+	/// <see cref="Core.AudioInterruptionMode.DoNotMix"/>, or <see cref="Core.AudioInterruptionMode.InterruptWhenAudible"/> while the media is audible.
 	/// </para>
 	/// </remarks>
 	[TypeConverter(typeof(MediaSourceConverter))]
@@ -533,9 +569,7 @@ public partial class MediaElement : View, IMediaElement, IDisposable
 		}
 	}
 
-	/// <summary>
-	/// Gets or sets the <see cref="CurrentState"/> of the media.
-	/// </summary>
+	/// <inheritdoc cref="IMediaElement.CurrentState"/>
 	public MediaElementState CurrentState
 	{
 		get => (MediaElementState)GetValue(CurrentStateProperty);

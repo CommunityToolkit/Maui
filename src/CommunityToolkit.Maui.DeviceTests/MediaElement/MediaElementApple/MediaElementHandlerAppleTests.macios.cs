@@ -402,6 +402,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 
 	[Theory]
 	[InlineData(nameof(MediaElementHandler.MapAspect))]
+	[InlineData(nameof(MediaElementHandler.MapAudioInterruptionMode))]
 	[InlineData(nameof(MediaElementHandler.MapShouldShowPlaybackControls))]
 	[InlineData(nameof(MediaElementHandler.MapSource))]
 	[InlineData(nameof(MediaElementHandler.MapSpeed))]
@@ -431,6 +432,7 @@ public class MediaElementHandlerAppleTests : AppleMediaElementTestBase
 				switch (mapMethod)
 				{
 					case nameof(MediaElementHandler.MapAspect): MediaElementHandler.MapAspect(handler, mediaElement); break;
+					case nameof(MediaElementHandler.MapAudioInterruptionMode): MediaElementHandler.MapAudioInterruptionMode(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapShouldShowPlaybackControls): MediaElementHandler.MapShouldShowPlaybackControls(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapSource): MediaElementHandler.MapSource(handler, mediaElement); break;
 					case nameof(MediaElementHandler.MapSpeed): MediaElementHandler.MapSpeed(handler, mediaElement); break;

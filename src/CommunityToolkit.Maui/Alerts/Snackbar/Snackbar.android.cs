@@ -75,13 +75,16 @@ public partial class Snackbar
 			return;
 		}
 
-		// Where the parent already ends above a system bar, for example in a window that fits the system windows, no inset is left
-		var location = new int[2];
-		parentView.GetLocationInWindow(location);
-		var left = Math.Max(location[0], 0);
-		var top = Math.Max(location[1], 0);
-		var right = Math.Max(rootView.Width - location[0] - parentView.Width, 0);
-		var bottom = Math.Max(rootView.Height - location[1] - parentView.Height, 0);
+		// Where the parent already ends above a system bar, for example in a window that fits the system windows, no inset is left. A window that
+		// is panned for the keyboard moves the root view with the parent, and the pan is no free space: it goes away when the keyboard closes.
+		var parentLocation = new int[2];
+		parentView.GetLocationInWindow(parentLocation);
+		var rootLocation = new int[2];
+		rootView.GetLocationInWindow(rootLocation);
+		var left = Math.Max(parentLocation[0] - rootLocation[0], 0);
+		var top = Math.Max(parentLocation[1] - rootLocation[1], 0);
+		var right = Math.Max(rootView.Width - left - parentView.Width, 0);
+		var bottom = Math.Max(rootView.Height - top - parentView.Height, 0);
 
 		ViewCompat.DispatchApplyWindowInsets(snackbarView, rootInsets.Inset(left, top, right, bottom));
 	}

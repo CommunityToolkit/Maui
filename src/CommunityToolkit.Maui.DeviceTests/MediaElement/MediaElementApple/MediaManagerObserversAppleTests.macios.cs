@@ -15,22 +15,28 @@ namespace CommunityToolkit.Maui.DeviceTests;
 public class MediaManagerObserversAppleTests : AppleMediaElementTestBase
 {
 	[Theory]
-	[InlineData(0.25f)]
-	[InlineData(0f)]
-	[InlineData(0.75f)]
-	public async Task NativeVolumeChangeUpdatesTheMediaElementVolume(float volume)
+	[InlineData(1f, 0.25f)]
+	[InlineData(1f, 0f)]
+	[InlineData(1f, 0.75f)]
+	[InlineData(0.005f, 0f)]
+	[InlineData(0f, 0.005f)]
+	public async Task NativeVolumeChangeUpdatesTheMediaElementVolume(float startingVolume, float volume)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
+		mediaElement.Volume = startingVolume;
 
 		await HostAsync(mediaElement, async handler =>
 		{
 			var player = handler.Manager!.NativePlayer!;
 			await handler.Manager.TakeSourceUpdates();
-			Assert.Equal(1.0, mediaElement.Volume);
+			Assert.Equal(startingVolume, mediaElement.Volume, precision: 3);
 
+			// Act
 			player.Volume = volume;
 
+			// Assert
 			Assert.Equal(volume, mediaElement.Volume, precision: 3);
 		});
 	}
@@ -512,19 +518,4 @@ public class MediaManagerObserversAppleTests : AppleMediaElementTestBase
 		"NewErrorLogEntry" => AVPlayerItem.NewErrorLogEntryNotification,
 		_ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
 	};
-
-	// The manager's observers are registered on the real player and read the manager's Player when they run.
-	static void Poke(AppleMediaManager manager, AVPlayer realPlayer, AVPlayer playerSeenByTheManager, string key)
-	{
-		manager.NativePlayer = playerSeenByTheManager;
-		try
-		{
-			realPlayer.WillChangeValue(key);
-			realPlayer.DidChangeValue(key);
-		}
-		finally
-		{
-			manager.NativePlayer = realPlayer;
-		}
-	}
 }

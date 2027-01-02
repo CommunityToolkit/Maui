@@ -5,6 +5,7 @@ This is the .NET MAUI Community Toolkit: four NuGet packages (`CommunityToolkit.
 ## Build and test
 
 * Solution: `src/CommunityToolkit.Maui.slnx`. Pinned SDK: `global.json`.
+* We don't guarantee backwards compatibility beyond the .NET version the libraries target, and that includes its C# version: no code, tests, docs or release notes for older .NET versions or older `LangVersion` settings. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#supported-net-and-c-versions).
 * Build a library: `dotnet build src/CommunityToolkit.Maui/CommunityToolkit.Maui.csproj -c Release`
 * Unit tests: `dotnet test --project src/CommunityToolkit.Maui.UnitTests -c Release`. For code that touches strings, numbers or cultures also run `-- --culture tr-TR`.
 * Analyzer, code fix and source generator tests: the unit test command above with `--project src/CommunityToolkit.Maui.Analyzers.UnitTests`, `src/CommunityToolkit.Maui.SourceGenerators.UnitTests` or `src/CommunityToolkit.Maui.MediaElement.SourceGenerators.UnitTests`. Run them when you change an analyzer, a code fix or a source generator.
@@ -50,6 +51,10 @@ When a feature needs a newer OS version than the library's minimum for that plat
 ## Tests
 
 * Every test method (unit and device) is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. With nothing to arrange, still mark `// Act` and `// Assert`; when acting and asserting interleave, label each step (`// Act`, `// Assert`, `// Act`, `// Assert`). A step with its own setup starts with `// Arrange`; an act that runs inside the assertion (`Assert.Throws`) is marked `// Act & Assert`. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#added-features-should-have-tests-a-sample-and-documentation).
+
+## Device tests
+
+* A change that depends on what a platform does comes with a device test that proves it: a handler, a platform view, a platform service, a window, the app's lifecycle, a claim about how a platform behaves (an analyzer rule, an exception, XML docs or a docs page that says what happens there, such as "crashes on Android"), or a workaround for a .NET MAUI bug. What a unit test can check stays a unit test. If you leave a device test out, the PR says why. When you review a PR, flag a change of this kind that has no device test. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#device-tests).
 
 ## Sample pages
 

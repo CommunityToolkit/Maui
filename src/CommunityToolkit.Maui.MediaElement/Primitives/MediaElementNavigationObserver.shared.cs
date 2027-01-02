@@ -120,8 +120,8 @@ sealed class MediaElementNavigationObserver(MediaElement mediaElement)
 			return;
 		}
 
-		// Always dispatched: MAUI calls the OnAppearing() override of a page, where apps start media, before it raises Appearing. Windows also reports
-		// the size and the states of a video on a worker thread. The next state can replace this one before the dispatch runs.
+		// Always dispatched: MAUI calls the OnAppearing() override of a page, where apps start media, before it raises Appearing.
+		// The next state can replace this one before the dispatch runs.
 		mediaElement.Dispatcher.Dispatch(() => PauseVideoThatStarts(state));
 	}
 
