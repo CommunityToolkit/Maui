@@ -491,6 +491,91 @@ public partial class SnackbarTests
 		});
 	}
 
+	// https://github.com/CommunityToolkit/Maui/issues/3674: the user presses Save at the end of a long form, and the message is about the first field.
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SnackbarOfAFieldThatIsScrolledOffTheScreenIsShownWhereItGoesWithoutAnAnchor(bool isFieldAboveTheScreen)
+	{
+		// Arrange
+		SetupBuilder();
+
+		await RunWithLongFormAsync(async (firstField, lastField, scrollView) =>
+		{
+			ScrollTo(scrollView, isFieldAboveTheScreen ? GetMaximumOffset(scrollView) : 0);
+
+			// Act
+			await Snackbar.Make("Enter a name.", duration: longDuration, anchor: isFieldAboveTheScreen ? firstField : lastField).Show();
+
+			// Assert
+			var alertView = AlertsApple.GetSingleAlertView();
+			await AlertsApple.WaitForLayoutAsync(alertView);
+			AlertsApple.AssertClose(AlertsApple.KeyWindow.SafeAreaLayoutGuide.LayoutFrame.Bottom - 10, alertView.Frame.Bottom);
+			AssertIsShownInFull(alertView);
+		});
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task SnackbarStaysOnTheScreenWhileItsFieldIsScrolledOffTheScreen(bool isFirstField)
+	{
+		// Arrange
+		const int scrollSteps = 100;
+		SetupBuilder();
+
+		await RunWithLongFormAsync(async (firstField, lastField, scrollView) =>
+		{
+			var maximumOffset = GetMaximumOffset(scrollView);
+			ScrollTo(scrollView, isFirstField ? 0 : maximumOffset);
+			await Snackbar.Make("Enter a name.", duration: longDuration, anchor: isFirstField ? firstField : lastField).Show();
+			var alertView = AlertsApple.GetSingleAlertView();
+			await AlertsApple.WaitForLayoutAsync(alertView);
+			AssertIsShownInFull(alertView);
+
+			for (var step = 1; step <= scrollSteps; step++)
+			{
+				// Act
+				var distance = maximumOffset * step / scrollSteps;
+				ScrollTo(scrollView, isFirstField ? distance : maximumOffset - distance);
+
+				// Assert
+				AssertIsShownInFull(alertView);
+			}
+		});
+	}
+
+	// The field starts in the middle of the screen with the Snackbar above it, and leaves the screen at the top.
+	[Fact]
+	public async Task SnackbarAboveItsFieldStaysOnTheScreenWhileTheFieldIsScrolledOffTheTop()
+	{
+		// Arrange
+		const int scrollSteps = 200;
+		SetupBuilder();
+
+		await RunWithLongFormAsync(async (firstField, _, scrollView) =>
+		{
+			var startOffset = -(double)AlertsApple.KeyWindow.SafeAreaLayoutGuide.LayoutFrame.Height / 2;
+			ScrollTo(scrollView, startOffset);
+			await Snackbar.Make(string.Join(' ', Enumerable.Repeat("A message that wraps onto several lines.", 8)), duration: longDuration, anchor: firstField).Show();
+			var alertView = AlertsApple.GetSingleAlertView();
+			await AlertsApple.WaitForLayoutAsync(alertView);
+			var fieldView = (UIView)firstField.Handler!.PlatformView!;
+			AlertsApple.AssertClose(fieldView.ConvertRectToView(fieldView.Bounds, AlertsApple.KeyWindow).Top, alertView.Frame.Bottom);
+			var messageHeight = alertView.GetLabel().Frame.Height;
+
+			for (var step = 1; step <= scrollSteps; step++)
+			{
+				// Act
+				ScrollTo(scrollView, startOffset + ((GetMaximumOffset(scrollView) - startOffset) * step / scrollSteps));
+
+				// Assert
+				AssertIsShownInFull(alertView);
+				AlertsApple.AssertClose(messageHeight, alertView.GetLabel().Frame.Height);
+			}
+		});
+	}
+
 	// https://github.com/CommunityToolkit/Maui/issues/2638. The key window is the one that the user touched last, which can be another one.
 	[Theory]
 	[InlineData(false)]
@@ -665,6 +750,55 @@ public partial class SnackbarTests
 		});
 
 		await AssertionExtensions.WaitForGC(snackbarReference, platformReference, alertViewReference);
+	}
+
+	static double GetMaximumOffset(UIScrollView scrollView) => scrollView.ContentSize.Height - scrollView.Bounds.Height;
+
+	static void ScrollTo(UIScrollView scrollView, double offset)
+	{
+		scrollView.SetContentOffset(new CGPoint(0, offset), false);
+
+		// UIKit moves a view whose constraints follow a scrolled view in the next layout pass, and lays it out again when that changed its size
+		AlertsApple.KeyWindow.LayoutIfNeeded();
+		AlertsApple.KeyWindow.LayoutIfNeeded();
+	}
+
+	static void AssertIsShownInFull(AlertView alertView)
+	{
+		var safeArea = AlertsApple.KeyWindow.SafeAreaLayoutGuide.LayoutFrame;
+		var label = alertView.GetLabel();
+
+		Assert.True(alertView.Frame.Top >= safeArea.Top - 0.6 && alertView.Frame.Bottom <= safeArea.Bottom + 0.6, $"The snackbar at {alertView.Frame} is not inside the safe area {safeArea}.");
+		Assert.True(label.Frame.Height >= label.IntrinsicContentSize.Height - 0.6, $"The message is {label.Frame.Height} high instead of {label.IntrinsicContentSize.Height}.");
+	}
+
+	// A page at the size of the window, with a field at each end of a form that is much longer than the screen.
+	async Task RunWithLongFormAsync(Func<Entry, Entry, UIScrollView, Task> runTest)
+	{
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var firstField = new Entry { Text = "First", HeightRequest = 44 };
+			var lastField = new Entry { Text = "Last", HeightRequest = 44 };
+			var form = new ScrollView { Content = new VerticalStackLayout { Children = { firstField, new BoxView { HeightRequest = 3000 }, lastField } } };
+			var page = new ContentPage { Content = form };
+			page.ToHandler(MauiContext);
+			var pageView = (UIView)page.Handler!.PlatformView!;
+			pageView.Frame = AlertsApple.KeyWindow.Bounds;
+			AlertsApple.KeyWindow.AddSubview(pageView);
+			try
+			{
+				var scrollView = Assert.IsType<UIScrollView>(form.Handler!.PlatformView, exactMatch: false);
+				await AssertEventually(() => scrollView.ContentSize.Height > 3000, timeout: 10000, message: "The form was never laid out.");
+
+				await runTest(firstField, lastField, scrollView);
+			}
+			finally
+			{
+				await Snackbar.Make(string.Empty).Dismiss();
+				pageView.RemoveFromSuperview();
+				page.Handler?.DisconnectHandler();
+			}
+		});
 	}
 
 	// Disposing a snackbar that is shown only unsubscribes its action button here: nothing has to be taken off screen first.
