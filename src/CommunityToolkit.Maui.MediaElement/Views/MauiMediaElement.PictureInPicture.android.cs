@@ -328,6 +328,7 @@ public partial class MauiMediaElement
 		var windowRootView = RootView as ViewGroup ?? throw new InvalidOperationException("The view must be attached to a window to enter picture-in-picture");
 
 		pictureInPictureWindowRemovalWatcher = new WindowRemovalWatcher(windowRootView, LeavePictureInPictureOfTheRemovedWindow);
+		SetPlayerBackground(isTransparent: false);
 		RemoveView(relativeLayout);
 		windowRootView.AddView(relativeLayout);
 	}
