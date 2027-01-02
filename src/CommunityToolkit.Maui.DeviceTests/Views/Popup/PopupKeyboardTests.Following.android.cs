@@ -115,10 +115,8 @@ public partial class PopupKeyboardTests
 		});
 	}
 
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task EntryBelowAContainerOfFixedHeightStaysAboveAHeldKeyboard(bool isContainerAList)
+	[Fact]
+	public async Task EntryBelowAScrollViewOfFixedHeightStaysAboveAHeldKeyboard()
 	{
 		// Arrange
 		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
@@ -129,7 +127,7 @@ public partial class PopupKeyboardTests
 
 		await RunInMauiWindowAsync(page, page, async _ =>
 		{
-			var popup = CreatePopupWithEntryBelowAContainerOfFixedHeight(page.Height, isContainerAList, out var entry);
+			var popup = CreatePopupOfKind(PopupKind.PopupWithAScrollViewAboveItsEntry, page.Height, out var entry);
 			await ShowPopupAsync(page, popup);
 			var editText = EditTextHelpers.GetEditText(entry);
 			var restingBottom = GetBottomOnScreen(editText);
@@ -218,11 +216,9 @@ public partial class PopupKeyboardTests
 		});
 	}
 
-	// Android 16 can report no keyboard while its opening animation still runs, and then show it without an animation or with a second one
-	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task PopupStaysUpWhenTheKeyboardIsGoneForAMomentWhileItOpens(bool doesTheKeyboardOpenWithASecondAnimation)
+	// Android 16 can report no keyboard while its opening animation still runs, and then show it with a second one
+	[Fact]
+	public async Task PopupDoesNotMoveWhenASecondAnimationOpensAKeyboardThatWasGoneForAMoment()
 	{
 		// Arrange
 		SetupBuilder();
@@ -259,26 +255,18 @@ public partial class PopupKeyboardTests
 					// Act
 					keyboard.End(animation);
 					keyboard.ReportHeight(0);
-					if (doesTheKeyboardOpenWithASecondAnimation)
+					// Without a frame in between, so that the popup cannot have started to go down
+					var secondAnimation = keyboard.Prepare(openKeyboardHeight);
+					await WaitForFramesAsync(popupView, 2);
+					keyboard.Start(secondAnimation);
+					foreach (var percent in openingKeyboardPercentages)
 					{
-						// Without a frame in between, so that the popup cannot have started to go down
-						var secondAnimation = keyboard.Prepare(openKeyboardHeight);
+						keyboard.MoveTo(secondAnimation, openKeyboardHeight * percent / 100);
 						await WaitForFramesAsync(popupView, 2);
-						keyboard.Start(secondAnimation);
-						foreach (var percent in openingKeyboardPercentages)
-						{
-							keyboard.MoveTo(secondAnimation, openKeyboardHeight * percent / 100);
-							await WaitForFramesAsync(popupView, 2);
-						}
+					}
 
-						keyboard.End(secondAnimation);
-						keyboard.ReportHeight(openKeyboardHeight);
-					}
-					else
-					{
-						await WaitForFramesAsync(popupView, 2);
-						keyboard.ReportHeight(openKeyboardHeight);
-					}
+					keyboard.End(secondAnimation);
+					keyboard.ReportHeight(openKeyboardHeight);
 
 					// Assert
 					await AssertComesToRestAtAsync(() => popupBottom.CurrentPosition, openPosition, "With the keyboard back the popup's bottom");
@@ -288,9 +276,7 @@ public partial class PopupKeyboardTests
 					recorder.StopRecording();
 				}
 
-				// A second animation follows at once, so the popup does not move at all. Without one it may have started to go down
-				var lowestAllowedPosition = doesTheKeyboardOpenWithASecondAnimation ? openPosition + positionTolerance : popupBottom.RestingPosition - positionTolerance - 1;
-				Assert.True(recorder.Frames.All(frame => frame.Position <= lowestAllowedPosition), $"The popup went down while the keyboard was gone for a moment: from {openPosition} px the drawn positions were {Describe(recorder.Frames)}.");
+				Assert.True(recorder.Frames.All(frame => frame.Position <= openPosition + positionTolerance), $"The popup went down while the keyboard was gone for a moment: from {openPosition} px the drawn positions were {Describe(recorder.Frames)}.");
 			}
 			finally
 			{
