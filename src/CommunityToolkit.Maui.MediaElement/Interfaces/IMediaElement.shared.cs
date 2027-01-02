@@ -44,8 +44,25 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	Aspect Aspect { get; }
 
 	/// <summary>
+	/// Gets whether, on iOS and Android, this media element stops the audio of other apps, such as the user's music, or plays together with it.
+	/// </summary>
+	/// <remarks>
+	/// The default is <see cref="Core.AudioInterruptionMode.MixWithOthers"/>: other apps' audio keeps playing on every platform. On Windows and Mac Catalyst,
+	/// it keeps playing in every mode. In this default mode, the iOS lock screen and Control Center don't show the media's title, artwork and controls (Now Playing),
+	/// because Apple leaves out apps whose audio mixes. Set <see cref="Core.AudioInterruptionMode.DoNotMix"/> if the media needs them. The mode can be
+	/// changed while media plays. In every mode, audible media pauses when the headphones that play it are disconnected.
+	/// See <see cref="Core.AudioInterruptionMode"/> for what each mode does on each platform, and for media elements that play at the same time.
+	/// </remarks>
+	AudioInterruptionMode AudioInterruptionMode { get; }
+
+	/// <summary>
 	/// The current state of the <see cref="MediaElement"/>.
 	/// </summary>
+	/// <remarks>
+	/// The media can pause without the app calling <see cref="MediaElement.Pause"/>. In every mode, audible media pauses when the headphones, or another device
+	/// that plays it, are disconnected. It stays paused until it is played again. See <see cref="Core.AudioInterruptionMode"/> for the differences between the
+	/// platforms, and for phone calls on Android.
+	/// </remarks>
 	MediaElementState CurrentState { get; }
 
 	/// <summary>
@@ -229,14 +246,10 @@ public interface IMediaElement : IView, IAsynchronousMediaElementHandler
 	/// <remarks>A value of 1 indicates full volume, 0 is silence.</remarks>
 	double Volume { get; set; }
 
-	/// <summary>
-	/// Gets or sets the title of the media.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataTitle"/>
 	string MetadataTitle { get; set; }
 
-	/// <summary>
-	/// Gets or sets the artist of the media.
-	/// </summary>
+	/// <inheritdoc cref="MediaElement.MetadataArtist"/>
 	string MetadataArtist { get; set; }
 
 	/// <inheritdoc cref="MediaElement.MetadataArtworkSource"/>

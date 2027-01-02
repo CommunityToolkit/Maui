@@ -61,6 +61,11 @@ public partial class MediaElementsPage : BasePage<MediaElementsViewModel>
 		await OpenOneAtATimeAsync(() => Navigation.PushAsync(new MediaElementFromStreamPage(httpClient, new MediaElementFromStreamViewModel(), mediaElementFromStreamPageLogger)));
 	}
 
+	async void HandleMediaElementAudioInterruptionButtonClicked(object? sender, EventArgs e)
+	{
+		await OpenOneAtATimeAsync(() => Navigation.PushAsync(new MediaElementAudioInterruptionPage(new MediaElementAudioInterruptionViewModel(), deviceInfo)));
+	}
+
 	async void HandleMediaElementMultipleWindowsButtonClicked(object? sender, EventArgs e)
 	{
 		await OpenOneAtATimeAsync(() => Navigation.PushAsync(new MediaElementMultipleWindowsPage(new MediaElementMultipleWindowsViewModel())));

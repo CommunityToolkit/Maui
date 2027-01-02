@@ -2789,39 +2789,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			await AssertHelpers.Wait(() => fixture.Player!.PlaybackSession.Position > TimeSpan.Zero, 2000, 50),
 			"The source started by itself, without ShouldAutoPlay.");
 
-	// Only plain players say which clip this machine plays, so that a toolkit regression cannot turn into a skip
-	static async Task<string> FindClipThatPlaysAsync()
-	{
-		await RequireDecoderAsync();
-
-		string? clipThatPlays = null;
-
-		foreach (var path in (string[])[WinMediaAssets.VideoPath, WinMediaAssets.TonePath])
-		{
-			var (plain, failure) = await WinMediaPlainPlayer.OpenAsync(new Uri(path), TimeSpan.FromMilliseconds(decodeTimeoutMilliseconds), static player => player.IsVideoFrameServerEnabled = true);
-			await using (plain)
-			{
-				if (failure is not null)
-				{
-					continue;
-				}
-
-				plain.Player.Play();
-				if (await AssertHelpers.Wait(() => plain.Player.PlaybackSession.Position > TimeSpan.FromSeconds(0.3), 5000, 50))
-				{
-					clipThatPlays = path;
-					break;
-				}
-			}
-		}
-
-		DeviceTestCapabilities.Require(
-			DeviceTestCapabilities.MediaPlayback,
-			clipThatPlays is not null,
-			"This machine plays neither the test clip with a frame-server player nor the test tone, so no position moves.");
-		return clipThatPlays;
-	}
-
 	// The seek raised PositionChanged, whose update copied the native position already. Taken back to the start in the same turn of the UI thread as
 	// UpdateStatus, the position can only move through UpdateStatus.
 	static void ResetPosition(WinMediaManagerFixture fixture) => ((IMediaElement)fixture.View).Position = TimeSpan.Zero;
@@ -2854,18 +2821,6 @@ public class MediaManagerPlaybackWindowsTests : WinMediaTestBase
 			fixture.Manager.UpdateShouldLoopPlayback();
 		});
 		await OpenAsync(fixture.View, source, fixture.Manager);
-		return fixture;
-	}
-
-	// A frame-server player needs no video renderer
-	async Task<WinMediaManagerFixture> CreateFrameServerManagerAsync(bool loop = true)
-	{
-		var fixture = await CreateManagerAsync(view => view.ShouldLoopPlayback = loop);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			fixture.Player!.IsVideoFrameServerEnabled = true;
-			fixture.Manager.UpdateShouldLoopPlayback();
-		});
 		return fixture;
 	}
 
