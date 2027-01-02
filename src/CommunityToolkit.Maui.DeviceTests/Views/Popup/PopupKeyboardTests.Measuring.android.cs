@@ -147,8 +147,7 @@ public partial class PopupKeyboardTests
 						() => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), openPosition, "With the keyboard open the popup"));
 
 					// Assert
-					AssertMovedStepByStep(opening, restingBottom, openPosition, "opening");
-					AssertStayedAheadOfTheKeyboard(opening, systemUIKeyboard.Frames, openPosition);
+					AssertStayedJustAheadOfTheKeyboard(opening, systemUIKeyboard.Frames, openKeyboardHeight);
 
 					// Act
 					var closing = await RecordUntilAtRestAsync(popupView, () => GetBottomOnScreen(movingView), () => keyboard.ReportHeight(0), () => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), restingBottom, "Without the keyboard the popup"));
@@ -246,7 +245,7 @@ public partial class PopupKeyboardTests
 				() => popupBottom.AssertIsAboveAsync(openKeyboardHeight));
 
 			// Assert
-			AssertStayedAheadOfTheKeyboard(reopening, systemUIKeyboard.Frames, openPosition);
+			AssertStayedJustAheadOfTheKeyboard(reopening, systemUIKeyboard.Frames, openKeyboardHeight);
 		});
 	}
 
@@ -377,8 +376,11 @@ public partial class PopupKeyboardTests
 		return recorder.Frames;
 	}
 
-	static void AssertStayedAheadOfTheKeyboard(IReadOnlyList<DrawnFrame> popupFrames, IReadOnlyList<DrawnFrame> keyboardFrames, int openPosition)
+	// Compares positions from the same frame, because a slow emulator can skip any number of frames
+	static void AssertStayedJustAheadOfTheKeyboard(IReadOnlyList<DrawnFrame> popupFrames, IReadOnlyList<DrawnFrame> keyboardFrames, int openKeyboardHeight)
 	{
+		// Where the animation is fastest, the head start of the popup is 29% of the way
+		var largestLead = openKeyboardHeight / 3;
 		var description = $"The drawn positions were {Describe(popupFrames)}, those of the keyboard {Describe(keyboardFrames)}";
 		var startPosition = popupFrames[0].Position;
 		var highestPosition = startPosition;
@@ -387,13 +389,10 @@ public partial class PopupKeyboardTests
 		foreach (var (popupFrame, keyboardFrame) in popupFrames.Zip(keyboardFrames).Skip(1))
 		{
 			Assert.True(popupFrame.Position <= keyboardFrame.Position + positionTolerance, $"The popup was still at {popupFrame.Position} px when the keyboard had reached {keyboardFrame.Position} px. {description}.");
+			Assert.True(popupFrame.Position >= Math.Min(startPosition, keyboardFrame.Position - largestLead) - positionTolerance, $"The popup was already at {popupFrame.Position} px when the keyboard had only reached {keyboardFrame.Position} px. {description}.");
 			Assert.True(popupFrame.Position <= highestPosition + positionTolerance, $"The popup went back from {highestPosition} px to {popupFrame.Position} px. {description}.");
 			highestPosition = Math.Min(highestPosition, popupFrame.Position);
 		}
-
-		Assert.True(
-			popupFrames.Any(frame => frame.Position < startPosition - positionTolerance && frame.Position > openPosition + positionTolerance),
-			$"The popup went from {startPosition} px to {openPosition} px in one step. {description}.");
 	}
 
 	static void AssertMovedInOneStep(IReadOnlyList<DrawnFrame> frames, int startPosition, int endPosition)
