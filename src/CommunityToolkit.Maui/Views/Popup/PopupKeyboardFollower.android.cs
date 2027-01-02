@@ -26,7 +26,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 	readonly PopupFocusedField focusedField = new(popupView);
 	readonly Thickness paddingWithoutKeyboard = popupPageLayout.Padding;
-	readonly int keyboardType = WindowInsetsCompat.Type.Ime();
+	readonly int keyboardInsetsType = WindowInsetsCompat.Type.Ime();
 	readonly int[] layoutLocation = new int[2];
 	readonly DecelerateInterpolator simulatedOpeningInterpolator = new(1.5f);
 
@@ -164,7 +164,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 	{
 		base.OnPrepare(animation);
 
-		if (animation is not null && (animation.TypeMask & keyboardType) is not 0)
+		if (animation is not null && (animation.TypeMask & keyboardInsetsType) is not 0)
 		{
 			keyboardAnimation = animation;
 			didKeyboardAnimationStart = false;
@@ -285,7 +285,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		return builder.Build() ?? insets;
 	}
 
-	int GetKeyboardHeight(WindowInsetsCompat insets) => insets.GetInsets(keyboardType)?.Bottom ?? 0;
+	int GetKeyboardHeight(WindowInsetsCompat insets) => insets.GetInsets(keyboardInsetsType)?.Bottom ?? 0;
 
 	// AndroidX moves the keyboard that it simulates almost all the way in the first two frames
 	int GetSimulatedKeyboardHeight(WindowInsetsAnimationCompat animation)

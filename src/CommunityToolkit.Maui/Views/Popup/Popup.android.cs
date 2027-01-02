@@ -13,7 +13,7 @@ public partial class Popup
 
 	partial void OnPlatformPopupOpened()
 	{
-		// A destroyed activity does not close its popups, so the same Popup can be shown again while it still watches that activity
+		// A destroyed activity does not close its popups, so the same Popup can be shown again while it still follows the keyboard in its old window
 		OnPlatformPopupClosed();
 
 		if (Handler?.PlatformView is not AndroidView popupView)
