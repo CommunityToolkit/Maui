@@ -39,9 +39,16 @@ public interface IDrawingView : IView
 	/// Allows drawing on the <see cref="IDrawingView"/>.
 	/// </summary>
 	/// <remarks>
+	/// <para>
 	/// The action draws above the background and below the lines, in a canvas state of its own: the fill paint of the background is not set on
 	/// the canvas that the action receives, and the canvas state is restored after the action, so the fill paint, stroke settings, transforms and
 	/// other canvas state that the action sets do not apply to the lines.
+	/// </para>
+	/// <para>
+	/// The action runs each time the view is drawn, so it should only draw and not change any state. On Windows, a view that is higher or wider
+	/// than the largest bitmap of the graphics device (16,384 pixels at most) is drawn in parts: the action can run several times for one redraw,
+	/// and again when scrolling shows a new part. Each time, it receives the rectangle of the whole view.
+	/// </para>
 	/// </remarks>
 	Action<ICanvas, RectF>? DrawAction { get; }
 
@@ -52,7 +59,7 @@ public interface IDrawingView : IView
 	/// <param name="desiredHeight">Desired height of the image that is returned. The image will be resized proportionally.</param>
 	/// <param name="token"> <see cref="CancellationToken"/>.</param>
 	/// <returns><see cref="ValueTask{Stream}"/> containing the data of the requested image with data that's currently on the <see cref="IDrawingView"/>, or <see cref="Stream.Null"/> when there is nothing to draw (no lines, or no line with points).</returns>
-	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredWidth"/> or <paramref name="desiredHeight"/> is NaN, or when both are positive infinity.</exception>
+	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredWidth"/> or <paramref name="desiredHeight"/> is NaN, or when both are positive infinity. Also thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	ValueTask<Stream> GetImageStream(double desiredWidth, double desiredHeight, CancellationToken token = default) => GetImageStream(desiredWidth, desiredHeight, DrawingViewOutputOption.Lines, token);
 
 	/// <summary>
@@ -63,7 +70,7 @@ public interface IDrawingView : IView
 	/// <param name="imageOutputOption">The <see cref="DrawingViewOutputOption"/> to determine the bounds and the contents of the resulting image.</param>
 	/// <param name="token"> <see cref="CancellationToken"/>.</param>
 	/// <returns><see cref="ValueTask{Stream}"/> containing the data of the requested image with data that's currently on the <see cref="IDrawingView"/>, or <see cref="Stream.Null"/> when there is nothing to draw (no lines, or no line with points).</returns>
-	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredWidth"/> or <paramref name="desiredHeight"/> is NaN, or when both are positive infinity.</exception>
+	/// <exception cref="ArgumentException">Thrown when <paramref name="desiredWidth"/> or <paramref name="desiredHeight"/> is NaN, or when both are positive infinity. Also thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	ValueTask<Stream> GetImageStream(double desiredWidth, double desiredHeight, DrawingViewOutputOption imageOutputOption, CancellationToken token = default);
 
 	/// <summary>

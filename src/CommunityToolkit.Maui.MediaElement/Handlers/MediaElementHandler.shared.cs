@@ -18,6 +18,7 @@ public partial class MediaElementHandler
 		[nameof(IView.Background)] = UpdateBackground,
 #endif
 		[nameof(IMediaElement.Aspect)] = MapAspect,
+		[nameof(IMediaElement.AudioInterruptionMode)] = MapAudioInterruptionMode,
 		[nameof(IMediaElement.ShouldShowPlaybackControls)] = MapShouldShowPlaybackControls,
 		// Before Source: no media is loaded yet when the handler connects, so only the media that Source then loads reads the artwork
 		[nameof(IMediaElement.MetadataArtworkSource)] = MapMetadataArtworkSource,
@@ -83,6 +84,20 @@ public partial class MediaElementHandler
 		ArgumentNullException.ThrowIfNull(handler);
 
 		handler.MediaManager?.UpdateAspect();
+	}
+
+	/// <summary>
+	/// Maps the <see cref="IMediaElement.AudioInterruptionMode"/> property between the abstract
+	/// <see cref="MediaElement"/> and platform counterpart.
+	/// </summary>
+	/// <param name="handler">The associated handler.</param>
+	/// <param name="mediaElement">The associated <see cref="MediaElement"/> instance.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="handler"/> is <see langword="null"/>.</exception>
+	public static void MapAudioInterruptionMode(MediaElementHandler handler, MediaElement mediaElement)
+	{
+		ArgumentNullException.ThrowIfNull(handler);
+
+		handler.MediaManager?.UpdateAudioInterruptionMode();
 	}
 
 	/// <summary>

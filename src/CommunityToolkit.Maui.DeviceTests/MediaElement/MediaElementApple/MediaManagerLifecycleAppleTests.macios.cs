@@ -324,6 +324,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task CreatePlatformViewSwitchesTheAudioSessionToPlayback()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -333,16 +334,17 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			Assert.Equal(AVAudioSessionCategory.Ambient.GetConstant()!.ToString(), session.Category.ToString());
 			using var manager = CreateManager(CreateMediaElement());
 
+			// Act
 			manager.CreatePlatformView();
 
+			// Assert
 			Assert.Equal(AVAudioSessionCategory.Playback.GetConstant()!.ToString(), session.Category.ToString());
+			Assert.Equal(AVAudioSessionCategoryOptions.MixWithOthers, session.CategoryOptions & AVAudioSessionCategoryOptions.MixWithOthers);
 		});
 	}
 
 	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) activation = (true, default);
 	static readonly (bool Active, AVAudioSessionSetActiveOptions Options) deactivationNotifyingOthers = (false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
-
-	static int ManagersHoldingTheAudioSession => (int)typeof(MediaManager).GetField("managersHoldingTheAudioSession", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
 
 	// AVAudioSession is shared by the whole app, so disposing one MediaElement mustn't deactivate it while another still holds it: only the
 	// last manager to be disposed deactivates it, once, with NotifyOthersOnDeactivation, which lets an app that it interrupted resume. A second
@@ -350,6 +352,7 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 	[Fact]
 	public async Task OnlyTheLastManagerHoldingTheAudioSessionDeactivatesIt()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -361,15 +364,24 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			try
 			{
 				first.CreatePlatformView();
+				ReportTimeControlStatus(first, AVPlayerTimeControlStatus.Playing);
 				first.CreatePlatformView();
+				ReportTimeControlStatus(first, AVPlayerTimeControlStatus.Playing);
 				second.CreatePlatformView();
-				AotSafeAssert.SequenceEqual([activation, activation, activation], session.Calls);
+				ReportTimeControlStatus(second, AVPlayerTimeControlStatus.Playing);
+				AotSafeAssert.SequenceEqual([activation], session.Calls);
 
+				// Act
 				first.Dispose();
 				first.Dispose();
+
+				// Assert
 				AotSafeAssert.Empty(session.Deactivations);
 
+				// Act
 				second.Dispose();
+
+				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
 			}
 			finally
@@ -380,11 +392,82 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 		});
 	}
 
+	// A muted InterruptWhenAudible MediaElement never activates the session, but it plays through it: disposing the MediaElement that did
+	// activate the session mustn't stop it
+	[Fact]
+	public async Task DisposingTheManagerThatActivatedTheAudioSessionKeepsItActiveForAMutedInterruptWhenAudibleOne()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			AssertNoManagerHoldsTheAudioSession();
+			using var session = AppleAudioSessionRecorder.Install();
+			var activating = CreateManager(CreateMediaElement());
+			var mutedElement = CreateMediaElement();
+			mutedElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			mutedElement.ShouldMute = true;
+			var muted = CreateManager(mutedElement);
+			try
+			{
+				muted.CreatePlatformView();
+				activating.CreatePlatformView();
+				ReportTimeControlStatus(activating, AVPlayerTimeControlStatus.Playing);
+				ReportTimeControlStatus(muted, AVPlayerTimeControlStatus.Playing);
+
+				// Act
+				activating.Dispose();
+
+				// Assert
+				AotSafeAssert.SequenceEqual([activation], session.Calls);
+
+				// Act
+				muted.Dispose();
+
+				// Assert
+				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
+			}
+			finally
+			{
+				activating.Dispose();
+				muted.Dispose();
+			}
+		});
+	}
+
+	// The app may have activated the session itself, for a player of its own
+	[Fact]
+	public async Task MutedInterruptWhenAudibleManagersNeitherActivateNorDeactivateTheAudioSession()
+	{
+		SetupApple();
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			// Arrange
+			AssertNoManagerHoldsTheAudioSession();
+			using var session = AppleAudioSessionRecorder.Install();
+			var mediaElement = CreateMediaElement();
+			mediaElement.AudioInterruptionMode = AudioInterruptionMode.InterruptWhenAudible;
+			mediaElement.ShouldMute = true;
+			using var manager = CreateManager(mediaElement);
+
+			// Act
+			manager.CreatePlatformView();
+			ReportTimeControlStatus(manager, AVPlayerTimeControlStatus.Playing);
+			manager.Dispose();
+
+			// Assert
+			AotSafeAssert.Empty(session.Calls);
+		});
+	}
+
 	// A manager whose activation failed interrupted no app, so it doesn't hold the session: the manager that did activate it deactivates it when
 	// it's disposed, and disposing the other one afterwards doesn't deactivate it again. The failure is logged.
 	[Fact]
 	public async Task ManagerWhoseActivationFailedDoesNotHoldTheAudioSession()
 	{
+		// Arrange
 		SetupApple();
 
 		await InvokeOnMainThreadAsync(() =>
@@ -392,21 +475,33 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			AssertNoManagerHoldsTheAudioSession();
 			var activationError = new NSError(new NSString("CommunityToolkit.Maui.DeviceTests"), 1);
 			using var session = AppleAudioSessionRecorder.Install();
-			session.NextActivationError = activationError;
 			var failed = CreateManager(CreateMediaElement());
 			var holding = CreateManager(CreateMediaElement());
 			try
 			{
 				failed.CreatePlatformView();
 				holding.CreatePlatformView();
+				session.NextActivationError = activationError;
+
+				// Act
+				ReportTimeControlStatus(failed, AVPlayerTimeControlStatus.Playing);
+				ReportTimeControlStatus(holding, AVPlayerTimeControlStatus.Playing);
+
+				// Assert
 				AotSafeAssert.SequenceEqual([activation, activation], session.Calls);
 				var warning = Assert.Single(Logs.Entries, entry => entry.Level is LogLevel.Warning);
 				Assert.Equal($"Failed to activate the audio session: {activationError.LocalizedDescription}", warning.Message);
 
+				// Act
 				holding.Dispose();
+
+				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
 
+				// Act
 				failed.Dispose();
+
+				// Assert
 				AotSafeAssert.SequenceEqual([deactivationNotifyingOthers], session.Deactivations);
 			}
 			finally
@@ -791,8 +886,4 @@ public class MediaManagerLifecycleAppleTests : AppleMediaElementTestBase
 			}
 		});
 	}
-
-	// A manager that an earlier test left undisposed would still hold the session, and the last manager of the test wouldn't deactivate it
-	static void AssertNoManagerHoldsTheAudioSession() =>
-		Assert.True(ManagersHoldingTheAudioSession is 0, $"{ManagersHoldingTheAudioSession} managers that earlier tests didn't dispose still hold the audio session.");
 }

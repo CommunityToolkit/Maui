@@ -306,6 +306,7 @@ public class MediaElementHandlerAndroidTests : MediaElementAndroidTestBase
 			var mappers = new Dictionary<string, Action>
 			{
 				[nameof(MediaElementHandler.MapAspect)] = () => MediaElementHandler.MapAspect(handler, mediaElement),
+				[nameof(MediaElementHandler.MapAudioInterruptionMode)] = () => MediaElementHandler.MapAudioInterruptionMode(handler, mediaElement),
 				[nameof(MediaElementHandler.MapShouldShowPlaybackControls)] = () => MediaElementHandler.MapShouldShowPlaybackControls(handler, mediaElement),
 				[nameof(MediaElementHandler.MapSource)] = () => MediaElementHandler.MapSource(handler, mediaElement),
 				[nameof(MediaElementHandler.MapSpeed)] = () => MediaElementHandler.MapSpeed(handler, mediaElement),

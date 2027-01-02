@@ -5,19 +5,20 @@ using Windows.Media.Playback;
 namespace CommunityToolkit.Maui.DeviceTests;
 
 // The tests that raise native events register their own handler on the same event after the manager's: WinRT raises handlers in subscription
-// order, so when the test's handler ran, the manager's handler (if it were still subscribed) already ran for the same event, and the
-// MediaElement can be inspected without waiting for something that never happens.
+// order, so when the test's handler ran, the manager's handler (if it were still subscribed) already ran for the same event and queued its
+// updates: the updates can be counted, and the MediaElement inspected after a flush, without waiting for something that never happens.
 [Category(TestCategory.MediaManagerWindows)]
 [Collection(TestCollections.DisableParallelization)]
 public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 {
 	[Fact]
-	public async Task DisposeDetachesEveryNativeEventHandler()
+	public async Task DisposeDetachesTheNativeEventHandlers()
 	{
+		// Arrange
 		SetupWindowsBuilder();
-		await RequireVideoRenderingAsync();
+		await RequireDecoderAsync();
 
-		var fixture = await CreateManagerAsync();
+		var fixture = await CreateManagerAsync(recordDispatches: true);
 		var view = fixture.View;
 		var player = fixture.Player!;
 		var session = player.PlaybackSession;
@@ -25,27 +26,21 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 		var viewOpened = 0;
 		var viewEnded = 0;
 		var viewFailed = 0;
-		var viewSeekCompleted = 0;
 		var viewStates = new System.Collections.Concurrent.ConcurrentQueue<MediaElementState>();
 		view.MediaOpened += (_, _) => Interlocked.Increment(ref viewOpened);
 		view.MediaEnded += (_, _) => Interlocked.Increment(ref viewEnded);
 		view.MediaFailed += (_, _) => Interlocked.Increment(ref viewFailed);
-		view.SeekCompleted += (_, _) => Interlocked.Increment(ref viewSeekCompleted);
 		view.StateChanged += (_, e) => viewStates.Enqueue(e.NewState);
 
 		var opened = NewSignal();
-		var sized = NewSignal();
 		var rateChanged = NewSignal();
-		var seeked = NewSignal();
 		var volumeChanged = NewSignal();
 		var muteChanged = NewSignal();
 		var playing = NewSignal();
 		var ended = NewSignal();
 		var failed = NewSignal();
 		player.MediaOpened += (_, _) => opened.TrySetResult();
-		session.NaturalVideoSizeChanged += (_, _) => sized.TrySetResult();
 		session.PlaybackRateChanged += (_, _) => rateChanged.TrySetResult();
-		session.SeekCompleted += (_, _) => seeked.TrySetResult();
 		player.VolumeChanged += (_, _) => volumeChanged.TrySetResult();
 		player.IsMutedChanged += (_, _) => muteChanged.TrySetResult();
 		session.PlaybackStateChanged += (s, _) =>
@@ -66,15 +61,17 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 			corruptItem.Source.Dispose();
 		});
 
+		// Act
 		await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
+		var dispatcher = fixture.Dispatcher ?? throw new InvalidOperationException("The fixture records no dispatches.");
+		var updatesBefore = dispatcher.DispatchCount + dispatcher.PlayerEventDispatchCount;
 
+		// A frame-server player plays the clip on a machine that has no video renderer
+		await InvokeOnMainThreadAsync(() => player.IsVideoFrameServerEnabled = true);
 		await InvokeOnMainThreadAsync(() => player.Source = videoItem);
 		await WaitAsync(opened);
-		await WaitAsync(sized);
 		session.PlaybackRate = 2;
 		await WaitAsync(rateChanged);
-		session.Position = TimeSpan.FromSeconds(0.5);
-		await WaitAsync(seeked);
 		player.Volume = 0.25;
 		await WaitAsync(volumeChanged);
 		player.IsMuted = true;
@@ -85,19 +82,58 @@ public class MediaManagerDisposeWindowsTests : WinMediaTestBase
 
 		await InvokeOnMainThreadAsync(() => player.Source = corruptItem);
 		await WaitAsync(failed);
+		await FlushDispatcherAsync();
 
+		// Assert
+		// A disposed manager drops the update of an event, so only the count shows a handler that is still subscribed.
+		Assert.Equal(updatesBefore, dispatcher.DispatchCount + dispatcher.PlayerEventDispatchCount);
 		Assert.Equal(0, viewOpened);
 		Assert.Equal(0, viewEnded);
 		Assert.Equal(0, viewFailed);
-		Assert.Equal(0, viewSeekCompleted);
 		Assert.Empty(viewStates);
 		Assert.Equal(MediaElementState.None, view.CurrentState);
-		Assert.Equal(0, view.MediaWidth);
-		Assert.Equal(0, view.MediaHeight);
 		Assert.Equal(TimeSpan.Zero, view.Duration);
 		Assert.Equal(1.0, view.Speed);
 		Assert.Equal(1.0, view.Volume);
 		Assert.False(view.ShouldMute);
+	}
+
+	// A machine that renders no video raises neither event (the Windows CI runners)
+	[Fact]
+	public async Task DisposeDetachesTheHandlersOfTheVideoSizeAndTheSeek()
+	{
+		// Arrange
+		SetupWindowsBuilder();
+		await RequireVideoRenderingAsync();
+		var fixture = await CreateManagerAsync(recordDispatches: true);
+		var view = fixture.View;
+		var player = fixture.Player ?? throw new InvalidOperationException("The manager created no player.");
+		var dispatcher = fixture.Dispatcher ?? throw new InvalidOperationException("The fixture records no dispatches.");
+		var session = player.PlaybackSession;
+		var viewSeekCompleted = 0;
+		view.SeekCompleted += (_, _) => Interlocked.Increment(ref viewSeekCompleted);
+		var sized = NewSignal();
+		var seeked = NewSignal();
+		session.NaturalVideoSizeChanged += (_, _) => sized.TrySetResult();
+		session.SeekCompleted += (_, _) => seeked.TrySetResult();
+		var videoItem = WinMediaAssets.NewPlaybackItem(WinMediaAssets.VideoUri);
+		RegisterCleanup(videoItem.Source.Dispose);
+
+		// Act
+		await InvokeOnMainThreadAsync(() => fixture.Manager.Dispose());
+		var updatesBefore = dispatcher.DispatchCount + dispatcher.PlayerEventDispatchCount;
+		await InvokeOnMainThreadAsync(() => player.Source = videoItem);
+		await WaitAsync(sized);
+		session.Position = TimeSpan.FromSeconds(0.5);
+		await WaitAsync(seeked);
+		await FlushDispatcherAsync();
+
+		// Assert
+		// A disposed manager drops the update of an event, so only the count shows a handler that is still subscribed.
+		Assert.Equal(updatesBefore, dispatcher.DispatchCount + dispatcher.PlayerEventDispatchCount);
+		Assert.Equal(0, viewSeekCompleted);
+		Assert.Equal(0, view.MediaWidth);
+		Assert.Equal(0, view.MediaHeight);
 	}
 
 	[Fact]
