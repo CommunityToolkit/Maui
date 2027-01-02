@@ -15,8 +15,8 @@ public partial class PopupKeyboardTests
 	const string lateHeightsNeedAndroid11 = "Before Android 11 (API 30) AndroidX animates every keyboard height that changes.";
 	const string restartingKeyboardsNeedAndroid11 = "The back gesture, and a keyboard that restarts from hidden, need Android 11 (API 30) or later.";
 
-	// Android's animators start and end slowly: after a fifth of its time, an animation has this many thousandths of its movement behind it
-	const int thousandthsAfterAFifthOfTheTime = 95;
+	// AndroidX's own curve is more than three quarters done by then, also when it is slowed down so far that no single step is large
+	const double largestShareAfterAQuarterOfTheMove = 0.7;
 
 	// A popup that slides takes at most a quarter of the way in one frame, and one that shrinks a little more, because it starts to move later
 	const double largestStepShare = 0.35;
@@ -165,10 +165,7 @@ public partial class PopupKeyboardTests
 			await ShowPopupAsync(page, popup);
 			var popupView = GetPlatformView(popup);
 			var editText = EditTextHelpers.GetEditText(entry);
-			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
-			entry.Focus();
-			await AssertEventually(() => editText.IsFocused, timeout, message: "The entry never got the focus.");
-			await WaitForFramesAsync(popupView, 2);
+			await FocusWithoutKeyboardAsync(entry);
 
 			var restingBottom = GetBottomOnScreen(editText);
 			var decorView = GetDialogWindow(activity, popupView).DecorView;
@@ -467,7 +464,7 @@ public partial class PopupKeyboardTests
 	[InlineData(PopupKind.TallPopup)]
 	[InlineData(PopupKind.PopupWithAListAboveItsEntry)]
 	[InlineData(PopupKind.PopupThatShrinks)]
-	public async Task PopupBeforeAndroid11HasMovedAtMostHalfOfTheWayAfterAFifthOfTheKeyboardsAnimation(PopupKind kind)
+	public async Task PopupBeforeAndroid11RisesGraduallyWithTheKeyboard(PopupKind kind)
 	{
 		// Arrange
 		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
@@ -476,7 +473,7 @@ public partial class PopupKeyboardTests
 		await SoftKeyboardHelpers.EnsureHiddenAsync();
 		var page = CreatePage();
 
-		await RunInMauiWindowAsync(page, page, async activity =>
+		await RunInMauiWindowAsync(page, page, async _ =>
 		{
 			var popup = CreatePopupOfKind(kind, page.Height, out var entry);
 			await ShowPopupAsync(page, popup);
@@ -486,53 +483,23 @@ public partial class PopupKeyboardTests
 			var restingBottom = GetBottomOnScreen(movingView);
 			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
-			entry.Focus();
+			using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
 
-			// A follower of the test's own, because only the window's top view hears the keyboard's animation
-			var follower = CreateKeyboardFollower(activity, popup);
-			try
+			int GetOpenPosition() => Math.Min(restingBottom, GetVisibleBottom(popupView) - distanceToKeyboard);
+
+			// On some versions the focus opens the keyboard too, so it belongs to what is recorded
+			async Task ShowTheKeyboardAsync()
 			{
-				follower.StartListening();
-				var keyboard = new KeyboardHeightListener(follower);
-				var decorView = GetDialogWindow(activity, popupView).DecorView;
-				ViewCompat.SetOnApplyWindowInsetsListener(decorView, keyboard);
-				ViewCompat.SetWindowInsetsAnimationCallback(decorView, keyboard);
-				await WaitForFramesAsync(popupView, 2);
-				using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
-				using var fractions = new DrawnFrameRecorder(popupView, () => (int)(keyboard.FirstAnimationFraction * 1000));
-				fractions.StartRecording();
-
-				int GetOpenPosition() => Math.Min(restingBottom, GetVisibleBottom(popupView) - distanceToKeyboard);
-				async Task ShowTheKeyboardAsync() => Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
-
-				// Act
-				IReadOnlyList<DrawnFrame> positions;
-				try
-				{
-					positions = await RecordMoveAsync(popupView, () => GetBottomOnScreen(movingView), GetOpenPosition, ShowTheKeyboardAsync);
-				}
-				finally
-				{
-					fractions.StopRecording();
-				}
-
-				// Assert
-				Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
-				var way = restingBottom - GetBottomOnScreen(movingView);
-				Assert.True(way > 2 * positionTolerance, $"The popup has nowhere to move from {restingBottom} px, so the test cannot fail.");
-				var sharesAtTheStart = positions.Zip(fractions.Frames, (position, fraction) => (Share: (restingBottom - position.Position) / (double)way, Thousandths: fraction.Position))
-					.Where(static frame => frame.Thousandths > 0 && frame.Thousandths <= thousandthsAfterAFifthOfTheTime)
-					.Select(static frame => frame.Share)
-					.ToArray();
-				// A popup that shrinks only moves once the keyboard is above the navigation bar, which can be just before that time
-				Assert.True(
-					(kind is PopupKind.PopupThatShrinks || sharesAtTheStart.Any(static share => share > 0)) && sharesAtTheStart.All(static share => share <= 0.5),
-					$"After a fifth of the keyboard's time the popup should have moved, and at most half of its {way} px. The drawn positions were {Describe(positions)}, and the shares of the way in that time {string.Join(", ", sharesAtTheStart)}.");
+				entry.Focus();
+				Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
 			}
-			finally
-			{
-				follower.StopListening();
-			}
+
+			// Act
+			var frames = await RecordMoveAsync(popupView, () => GetBottomOnScreen(movingView), GetOpenPosition, ShowTheKeyboardAsync);
+
+			// Assert
+			Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
+			AssertRoseGradually(frames, restingBottom, GetBottomOnScreen(movingView));
 		});
 	}
 
@@ -871,6 +838,28 @@ public partial class PopupKeyboardTests
 		});
 	}
 
+	// Timed from the popup's first move to its last, because a real keyboard can take a second to come
+	static void AssertRoseGradually(IReadOnlyList<DrawnFrame> frames, int restingBottom, int openPosition)
+	{
+		var way = (double)(restingBottom - openPosition);
+		Assert.True(way > 2 * positionTolerance, $"The popup has nowhere to move from {restingBottom} px, so the test cannot fail.");
+		var shares = frames.Select(frame => (frame.Time, Share: (restingBottom - frame.Position) / way)).ToArray();
+		var shareTolerance = positionTolerance / way;
+		var firstMove = Array.FindIndex(shares, frame => frame.Share > shareTolerance);
+		var lastMove = Array.FindIndex(shares, frame => frame.Share >= 1 - shareTolerance);
+		Assert.True(firstMove >= 0 && lastMove >= firstMove, $"The popup did not get from {restingBottom} px to {openPosition} px, the drawn positions were {Describe(frames)}.");
+
+		var duration = shares[lastMove].Time - shares[firstMove].Time;
+		var shareAfterAQuarter = shares.Last(frame => frame.Time <= shares[firstMove].Time + (duration / 4)).Share;
+		var steps = shares.Zip(shares.Skip(1), static (previous, next) => next.Share - previous.Share).ToArray();
+		var drawnShares = string.Join(", ", shares.Select(static frame => FormattableString.Invariant($"{frame.Share:F2}")).Distinct());
+		var description = FormattableString.Invariant($"The popup moved for {duration.TotalMilliseconds:F0} ms, its largest step was {steps.Max():F2} of the way and {shareAfterAQuarter:F2} of the way was done after a quarter of that time. The shares of the way were {drawnShares}, and the drawn positions {Describe(frames)}.");
+
+		Assert.True(duration >= shortestMoveWithTheKeyboard, description);
+		Assert.True(shareAfterAQuarter <= largestShareAfterAQuarterOfTheMove, description);
+		Assert.True(steps.All(step => step >= -shareTolerance && step <= largestStepShare), description);
+	}
+
 	static async Task OpenAsync(SimulatedKeyboard keyboard, AView popupView, int height)
 	{
 		var animation = keyboard.Prepare(height);
@@ -880,11 +869,17 @@ public partial class PopupKeyboardTests
 		keyboard.End(animation);
 	}
 
+	// For a test that reports the keyboard itself
 	static async Task FocusWithoutKeyboardAsync(Entry entry)
 	{
+		var editText = EditTextHelpers.GetEditText(entry);
+		var decorView = editText.RootView ?? throw new InvalidOperationException("The entry is not in a window.");
+
+		// On API 25 and 27 the focus opens the keyboard although ShowSoftInputOnFocus is off, so nothing in the window gets to hear of it
+		ViewCompat.SetWindowInsetsAnimationCallback(decorView, null);
+		ViewCompat.SetOnApplyWindowInsetsListener(decorView, new KeyboardIgnoringInsetsListener());
 		SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 		entry.Focus();
-		var editText = EditTextHelpers.GetEditText(entry);
 		await AssertEventually(() => editText.IsFocused, timeout, message: "The entry never got the focus.");
 		await WaitForFramesAsync(editText, 2);
 	}
@@ -953,12 +948,8 @@ public partial class PopupKeyboardTests
 	sealed class KeyboardHeightListener(PopupKeyboardFollower follower) : WindowInsetsAnimationCompat.Callback(DispatchModeStop), IOnApplyWindowInsetsListener
 	{
 		bool isKeyboardAnimating;
-		WindowInsetsAnimationCompat? firstKeyboardAnimation;
 
 		public int KeyboardHeight { get; private set; }
-
-		// Of the first one: a later one, for a keyboard that grows, would start again from 0 with the popup already up
-		public float FirstAnimationFraction => firstKeyboardAnimation?.Fraction ?? 0;
 
 		// A keyboard can also change its height without an animation. During one the insets hold the height that it is on its way to,
 		// and a keyboard that is gone for a moment is not where the popup has to follow it
@@ -979,15 +970,7 @@ public partial class PopupKeyboardTests
 			follower.OnPrepare(animation);
 		}
 
-		public override WindowInsetsAnimationCompat.BoundsCompat? OnStart(WindowInsetsAnimationCompat? animation, WindowInsetsAnimationCompat.BoundsCompat? bounds)
-		{
-			if (IsKeyboardAnimation(animation))
-			{
-				firstKeyboardAnimation ??= animation;
-			}
-
-			return follower.OnStart(animation, bounds);
-		}
+		public override WindowInsetsAnimationCompat.BoundsCompat? OnStart(WindowInsetsAnimationCompat? animation, WindowInsetsAnimationCompat.BoundsCompat? bounds) => follower.OnStart(animation, bounds);
 
 		public override WindowInsetsCompat? OnProgress(WindowInsetsCompat? insets, IList<WindowInsetsAnimationCompat>? runningAnimations)
 		{
@@ -1002,6 +985,24 @@ public partial class PopupKeyboardTests
 		}
 
 		static bool IsKeyboardAnimation(WindowInsetsAnimationCompat? animation) => animation is not null && (animation.TypeMask & WindowInsetsCompat.Type.Ime()) is not 0;
+	}
+
+	// Takes the keyboard out of the insets, as the popup's follower does, and does nothing else with it
+	sealed class KeyboardIgnoringInsetsListener : Java.Lang.Object, IOnApplyWindowInsetsListener
+	{
+		public WindowInsetsCompat? OnApplyWindowInsets(AView? view, WindowInsetsCompat? insets)
+		{
+			if (view is null || insets is null)
+			{
+				return insets;
+			}
+
+			var builder = new WindowInsetsCompat.Builder(insets);
+			builder.SetInsets(WindowInsetsCompat.Type.Ime(), AndroidX.Core.Graphics.Insets.None);
+			builder.SetVisible(WindowInsetsCompat.Type.Ime(), false);
+
+			return ViewCompat.OnApplyWindowInsets(view, builder.Build() ?? insets);
+		}
 	}
 
 	// The insets and callbacks that Android sends, built by the test, for what a real keyboard does not do on demand
