@@ -801,7 +801,7 @@ public partial class PopupKeyboardTests
 		readonly Func<int> getPosition;
 		readonly AView view;
 
-		TimeSpan lastFrameCallbackTime;
+		TimeSpan? previousFrameTime;
 		TimeSpan longestStall;
 
 		public DrawnFrameRecorder(AView view, Func<int> getPosition)
@@ -819,7 +819,6 @@ public partial class PopupKeyboardTests
 
 		public void StartRecording()
 		{
-			lastFrameCallbackTime = stopwatch.Elapsed;
 			view.ViewTreeObserver?.AddOnDrawListener(this);
 			Choreographer.Instance?.PostFrameCallback(this);
 		}
@@ -832,14 +831,15 @@ public partial class PopupKeyboardTests
 
 		public void DoFrame(long frameTimeNanos)
 		{
-			var time = stopwatch.Elapsed;
-			var timeSinceLastFrameCallback = time - lastFrameCallbackTime;
-			if (timeSinceLastFrameCallback > longestStall)
+			// Android's animations go by this time too. By the clock, a stall in the middle of a frame would count for the frame before the one that shows the move
+			var frameTime = TimeSpan.FromMicroseconds(frameTimeNanos / 1000);
+			var timeSincePreviousFrame = frameTime - (previousFrameTime ?? frameTime);
+			if (timeSincePreviousFrame > longestStall)
 			{
-				longestStall = timeSinceLastFrameCallback;
+				longestStall = timeSincePreviousFrame;
 			}
 
-			lastFrameCallbackTime = time;
+			previousFrameTime = frameTime;
 			Choreographer.Instance?.PostFrameCallback(this);
 		}
 
