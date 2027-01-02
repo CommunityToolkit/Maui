@@ -1,4 +1,6 @@
 using Android.App;
+using Android.Widget;
+using AndroidX.Core.View;
 using CommunityToolkit.Maui.Views;
 using Microsoft.Maui.Platform;
 using static CommunityToolkit.Maui.DeviceTests.AssertHelpers;
@@ -164,6 +166,54 @@ public partial class PopupKeyboardTests
 		});
 	}
 
+	// The Editor as a whole cannot be shown, so the popup has to follow its cursor
+	[Fact]
+	public async Task PopupSlidesUpToTheCursorLineOfAnEditorThatIsTallerThanTheSpaceAboveTheKeyboard()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var editor = new Editor { WidthRequest = 200 };
+		var popup = new Popup { Content = editor };
+		var page = CreatePage();
+
+		await RunInMauiWindowAsync(page, page, async _ =>
+		{
+			editor.HeightRequest = page.Height * 0.8;
+			await ShowPopupAsync(page, popup);
+			var editText = EditTextHelpers.GetEditText(editor);
+			// As many as the Editor shows without scrolling, so that the last one is near its bottom
+			var lineCount = (editText.Height - editText.TotalPaddingTop - editText.TotalPaddingBottom) / editText.LineHeight;
+			editText.Text = string.Join('\n', Enumerable.Repeat("Line", lineCount));
+			editText.SetSelection(0);
+			await AssertEventually(() => editText.LineCount == lineCount, timeout, message: $"The Editor never showed its {lineCount} lines.");
+			var restingTop = GetLocationOnScreen(editText)[1];
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(editor);
+
+			// Assert
+			var popupPageLayoutView = GetPlatformView(GetPopupPageLayout(popup));
+			var heightAboveKeyboard = keyboardTop - GetLocationOnScreen(popupPageLayoutView)[1] - popupPageLayoutView.PaddingTop;
+			Assert.True(editText.Height > heightAboveKeyboard, $"The Editor is {editText.Height} px high and fits in the {heightAboveKeyboard} px above the keyboard, so the test cannot fail.");
+			AotSafeAssert.Equal(0, editText.SelectionStart);
+			await AssertComesToRestAtAsync(() => GetLocationOnScreen(editText)[1], restingTop, "With the cursor in the first line the top of the Editor");
+
+			// Arrange
+			var textLayout = editText.Layout ?? throw new InvalidOperationException("The Editor has no text layout.");
+			var lastLineBottom = GetLocationOnScreen(editText)[1] + editText.TotalPaddingTop + textLayout.GetLineBottom(lineCount - 1) - editText.ScrollY;
+			Assert.True(lastLineBottom > keyboardTop, $"The last line ends at {lastLineBottom} px, above the keyboard at {keyboardTop}, so the test cannot fail.");
+
+			// Act
+			editText.SetSelection(editText.Length());
+
+			// Assert
+			var isCursorLineAboveTheKeyboard = await WaitUntilItStaysTrueAsync(() => GetCursorLineBottomOnScreen(editText) <= keyboardTop + positionTolerance);
+			Assert.True(isCursorLineAboveTheKeyboard, $"The line of the cursor ends at {GetCursorLineBottomOnScreen(editText)} px, behind the keyboard, which starts at {keyboardTop} px.");
+		});
+	}
+
 	// The entry stays in its place, so the keyboard hides nothing of it that moving the popup could show
 	[Fact]
 	public async Task PopupKeepsResizingWhenTheAppClipsTheAreaAroundTheFocusedEntry()
@@ -275,6 +325,79 @@ public partial class PopupKeyboardTests
 			// Assert
 			AotSafeAssert.Equal(adjustModeBeforeThePopup, GetAdjustMode(sharedWindow));
 		});
+	}
+
+	// A popup that closed must leave the window, which here stays open for the page and for the next popup
+	[Fact]
+	public async Task NextPopupInASharedWindowFollowsTheKeyboardAloneAfterTheFirstOneClosed()
+	{
+		// Arrange
+		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
+		Skip.IfNot(OperatingSystem.IsAndroidVersionAtLeast(30), "Before Android 11 (API 30) insets that a test dispatches to a window carry no keyboard.");
+		SetupBuilder();
+		await SoftKeyboardHelpers.EnsureHiddenAsync();
+		var firstPopup = CreatePopupWithScrollableEntries(out _, out _);
+		var secondPopup = CreatePopupWithScrollableEntries(out var entries, out var button);
+		var shell = PopupDismissedByNavigationScenarios.CreateShell(out var firstPage);
+		var modalPage = CreatePage();
+
+		await RunInMauiWindowAsync(shell, firstPage, async activity =>
+		{
+			await firstPage.Navigation.PushModalAsync(new NavigationPage(modalPage), false);
+			await modalPage.OnLoadedAsync(activityTimeout);
+			var sharedWindow = GetDialogWindow(activity, GetPlatformView(modalPage));
+			await ShowPopupAsync(modalPage, firstPopup);
+			Assert.True(sharedWindow.Equals(GetDialogWindow(activity, GetPlatformView(firstPopup))), "The popup has a window of its own, so this test cannot fail.");
+			var firstPopupPageLayout = GetPopupPageLayout(firstPopup);
+			var paddingWithoutKeyboard = firstPopupPageLayout.Padding;
+
+			// Act
+			DispatchKeyboardHeight(sharedWindow.DecorView, sharedWindow.DecorView.Height * 4 / 10);
+
+			// Assert
+			Assert.True(firstPopupPageLayout.Padding.Bottom > paddingWithoutKeyboard.Bottom, "The open popup did not make room for the dispatched keyboard, so the test cannot fail.");
+
+			// Act
+			await firstPopup.CloseAsync().WaitAsync(activityTimeout);
+			// Another height than before, because a popup that still listens would leave its padding alone for the same one
+			DispatchKeyboardHeight(sharedWindow.DecorView, sharedWindow.DecorView.Height / 2);
+
+			// Assert
+			AotSafeAssert.Equal(paddingWithoutKeyboard, firstPopupPageLayout.Padding);
+
+			// Arrange
+			// So that no view of the window keeps padding for a keyboard that is not there
+			ViewCompat.RequestApplyInsets(sharedWindow.DecorView);
+			await ShowPopupAsync(modalPage, secondPopup);
+			var buttonBottomWithoutKeyboard = GetBottomOnScreen(button);
+
+			// Act
+			var keyboardTop = await ShowKeyboardAndGetTopOnScreenAsync(entries[0]);
+
+			// Assert
+			Assert.True(buttonBottomWithoutKeyboard > keyboardTop, $"The keyboard at {keyboardTop} does not reach the popup's button, which ends at {buttonBottomWithoutKeyboard}, so the test cannot fail.");
+			await AssertShowsWhollyAboveTheKeyboardAsync(button, keyboardTop);
+			await AssertShowsWhollyAboveTheKeyboardAsync(entries[0], keyboardTop);
+		});
+	}
+
+	// To the window's top view, so that whatever still listens there hears of the keyboard
+	static void DispatchKeyboardHeight(AView decorView, int height)
+	{
+		var windowInsets = ViewCompat.GetRootWindowInsets(decorView) ?? throw new InvalidOperationException("The window has no insets.");
+		var builder = new WindowInsetsCompat.Builder(windowInsets);
+		var keyboardInsets = AndroidX.Core.Graphics.Insets.Of(0, 0, 0, height) ?? throw new InvalidOperationException("Android returned no Insets.");
+		builder.SetInsets(WindowInsetsCompat.Type.Ime(), keyboardInsets);
+
+		ViewCompat.DispatchApplyWindowInsets(decorView, builder.Build() ?? throw new InvalidOperationException("Android returned no WindowInsets."));
+	}
+
+	static int GetCursorLineBottomOnScreen(EditText editText)
+	{
+		using var cursorLine = new Android.Graphics.Rect();
+		editText.GetFocusedRect(cursorLine);
+
+		return GetLocationOnScreen(editText)[1] + cursorLine.Bottom - editText.ScrollY;
 	}
 
 	static AWindow GetDialogWindow(Activity activity, AView view)
