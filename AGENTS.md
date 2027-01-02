@@ -52,6 +52,10 @@ When a feature needs a newer OS version than the library's minimum for that plat
 
 * Every test method (unit and device) is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. With nothing to arrange, still mark `// Act` and `// Assert`; when acting and asserting interleave, label each step (`// Act`, `// Assert`, `// Act`, `// Assert`). A step with its own setup starts with `// Arrange`; an act that runs inside the assertion (`Assert.Throws`) is marked `// Act & Assert`. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#added-features-should-have-tests-a-sample-and-documentation).
 
+## Device tests
+
+* A change that depends on what a platform does comes with a device test that proves it: a handler, a platform view, a platform service, a window, the app's lifecycle, a claim about how a platform behaves (an analyzer rule, an exception, XML docs or a docs page that says what happens there, such as "crashes on Android"), or a workaround for a .NET MAUI bug. What a unit test can check stays a unit test. If you leave a device test out, the PR says why. When you review a PR, flag a change of this kind that has no device test. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md#device-tests).
+
 ## Sample pages
 
 * Every new or changed Sample page starts with a header: a first `Label` that says in one to three short sentences what the page demonstrates and how to use it, with `TextColor="{StaticResource NormalLabelTextColor}"` like the other Sample pages. A page that only lists other pages describes that list. Full rules: [.github/instructions/sample-pages.instructions.md](.github/instructions/sample-pages.instructions.md).

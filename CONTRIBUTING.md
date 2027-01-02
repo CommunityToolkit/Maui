@@ -98,7 +98,7 @@ Reviewers, people and AI alike, report such a case at most once, as a Low and op
 
 #### Added features should have tests, a sample and documentation
 
-We like quality as much as the next person, so please provide tests.
+We like quality as much as the next person, so please provide tests, and a [device test](#device-tests) for a change that depends on a platform.
 
 Every test method (unit and device) is split into three parts marked with the comments `// Arrange`, `// Act` and `// Assert`, in that order. A test with nothing to arrange still marks `// Act` and `// Assert`. When acting and asserting interleave, such as a sequence of taps that are each checked, use the labels per step: `// Act`, `// Assert`, `// Act`, `// Assert`. A step that needs its own setup starts with `// Arrange`. When the act runs inside the assertion, such as `Assert.Throws`, mark it `// Act & Assert`.
 
@@ -204,6 +204,10 @@ Here we will have some:
 
 ## Device tests
 
+A change that depends on what a platform does comes with a device test that proves it: a handler, a platform view, a platform service, a window, the app's lifecycle, a claim about how a platform behaves (an analyzer rule, an exception, XML docs or a docs page that says what happens there, such as "crashes on Android"), or a workaround for a .NET MAUI bug. A unit test runs none of the platform's code, so it passes while the feature is broken on a device.
+
+What a unit test can check stays a unit test. If you leave a device test out, the PR says why. When you review a PR, a change of this kind without a device test is a finding.
+
 Code that only runs on a platform (handlers, platform views, platform services, and the `*.android.cs`, `*.ios.cs`, `*.macos.cs`, `*.macios.cs` and `*.windows.cs` files) is tested by the device test app `src/CommunityToolkit.Maui.DeviceTests`. The `Device Tests` check of every pull request builds and runs it on Android, iOS, Mac Catalyst and Windows. `dotnet test` does not run them. The `Trimmed Device Tests` check of every pull request runs them fully trimmed and with NativeAOT ([Trimmed and NativeAOT runs](eng/devices/README.md#trimmed-and-nativeaot-runs)).
 
 Run them on your machine before you push, with one command from the repository root:
@@ -220,7 +224,7 @@ It runs every platform that your machine can run (on a Mac the iOS simulator and
 
 * [Running the device tests on your machine](eng/devices/LOCAL.md): the one command, running a test app from Visual Studio, Rider or Visual Studio Code, running the tests that need a person, and what a local run does differently from CI.
 * [Device test scripts and CI](eng/devices/README.md): every script and parameter, the exit codes, the capability declarations, code coverage and the CI jobs.
-* [Writing device tests](src/CommunityToolkit.Maui.DeviceTests/README.md): where a test belongs, the base classes, the categories and the patterns. A test that `CommunityToolkit.Maui.UnitTests` can cover belongs there instead.
+* [Writing device tests](src/CommunityToolkit.Maui.DeviceTests/README.md): where a test belongs, the base classes, the categories and the patterns.
 
 ## Trimming and NativeAOT
 
