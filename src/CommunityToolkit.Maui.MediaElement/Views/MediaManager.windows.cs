@@ -58,9 +58,6 @@ partial class MediaManager : IDisposable
 	// player's worker threads.
 	int playerMediaVersion;
 
-	// MediaPlayer.Source stays null for File, Uri and Resource sources, so it cannot tell whether the player was given media
-	bool playerWasGivenMedia;
-
 	// Whether a Play() that came after the latest source update started still stands (a pause, a stop or the close of picture-in-picture withdraws
 	// it). It is meant for the new source, but the player comes to rest when a source replaces its media, and forgets a Play() that came before
 	// that: the Play() is repeated once the new media has opened. UI thread only.
@@ -559,8 +556,7 @@ partial class MediaManager : IDisposable
 
 	// Neither CanSeek nor the playback state alone tells whether the player has media (Windows 11 26200): a MediaPlayer without media reports
 	// CanSeek, and takes a position, while its state is None (its state until media is set), and once Pause() has made such a player Paused,
-	// reading its CanSeek throws COMException (E_FAIL). MediaPlayer.Source is no witness either: SetUriSource and SetFileSource, which the
-	// source update uses, leave it null.
+	// reading its CanSeek throws COMException (E_FAIL). MediaPlayer.Source is no witness either: it is set before the media has opened.
 	static bool CanSeekMedia(MediaPlayer player)
 	{
 		if (player.PlaybackSession.PlaybackState is MediaPlaybackState.None)
@@ -605,10 +601,10 @@ partial class MediaManager : IDisposable
 		return naturalDuration > TimeSpan.Zero && position > naturalDuration ? naturalDuration : position;
 	}
 
+	// Every source goes through MediaPlayerElement.Source, never MediaPlayer.SetUriSource or SetFileSource: with those, the captions menu lists the
+	// caption tracks of the media, but the text of the chosen track never appears.
 	async ValueTask<bool> SetPlayerSource(MediaPlayerElement player, MediaSource source, int version)
 	{
-		playerWasGivenMedia = true;
-
 		if (source is UriMediaSource uriMediaSource)
 		{
 			var uri = uriMediaSource.Uri?.AbsoluteUri;
@@ -624,8 +620,8 @@ partial class MediaManager : IDisposable
 			}
 			else
 			{
-				var mediaUri = new Uri(uri);
-				GivePlayerMedia(version, () => player.MediaPlayer.SetUriSource(mediaUri));
+				var playbackItem = new MediaPlaybackItem(WinMediaSource.CreateFromUri(new Uri(uri)));
+				GivePlayerMedia(version, () => player.Source = playbackItem);
 			}
 
 			return true;
@@ -642,7 +638,8 @@ partial class MediaManager : IDisposable
 			StorageFile storageFile = await StorageFile.GetFileFromPathAsync(filename);
 			if (IsCurrentSourceUpdate(version))
 			{
-				GivePlayerMedia(version, () => player.MediaPlayer.SetFileSource(storageFile));
+				var playbackItem = new MediaPlaybackItem(WinMediaSource.CreateFromStorageFile(storageFile));
+				GivePlayerMedia(version, () => player.Source = playbackItem);
 			}
 
 			return true;
@@ -662,8 +659,8 @@ partial class MediaManager : IDisposable
 				return false;
 			}
 
-			var resourceUri = new Uri(path);
-			GivePlayerMedia(version, () => player.MediaPlayer.SetUriSource(resourceUri));
+			var playbackItem = new MediaPlaybackItem(WinMediaSource.CreateFromUri(new Uri(path)));
+			GivePlayerMedia(version, () => player.Source = playbackItem);
 			return true;
 		}
 
@@ -793,14 +790,6 @@ partial class MediaManager : IDisposable
 	void ClearSource(MediaPlayerElement player, int version)
 	{
 		player.Source = null;
-
-		// Set*Source media bypasses player.Source, so the MediaPlayer is cleared itself; only when it had media, because a null assignment
-		// to a sourceless player starts an engine load that can race a quick Dispose.
-		if (playerWasGivenMedia)
-		{
-			player.MediaPlayer?.Source = null;
-			playerWasGivenMedia = false;
-		}
 
 		// A MediaManager subclass can give the emptied player media itself, whose events must not count as those of an older source
 		Volatile.Write(ref playerMediaVersion, version);
