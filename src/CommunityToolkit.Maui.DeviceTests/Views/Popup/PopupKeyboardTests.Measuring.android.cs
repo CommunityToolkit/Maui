@@ -147,7 +147,7 @@ public partial class PopupKeyboardTests
 						() => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), openPosition, "With the keyboard open the popup"));
 
 					// Assert
-					AssertStayedJustAheadOfTheKeyboard(opening, systemUIKeyboard.Frames, openKeyboardHeight);
+					AssertStayedJustAheadOfTheKeyboard(opening, systemUIKeyboard.Frames, openPosition, openKeyboardHeight);
 
 					// Act
 					var closing = await RecordUntilAtRestAsync(popupView, () => GetBottomOnScreen(movingView), () => keyboard.ReportHeight(0), () => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), restingBottom, "Without the keyboard the popup"));
@@ -245,7 +245,7 @@ public partial class PopupKeyboardTests
 				() => popupBottom.AssertIsAboveAsync(openKeyboardHeight));
 
 			// Assert
-			AssertStayedJustAheadOfTheKeyboard(reopening, systemUIKeyboard.Frames, openKeyboardHeight);
+			AssertStayedJustAheadOfTheKeyboard(reopening, systemUIKeyboard.Frames, openPosition, openKeyboardHeight);
 		});
 	}
 
@@ -377,7 +377,7 @@ public partial class PopupKeyboardTests
 	}
 
 	// Compares positions from the same frame, because a slow emulator can skip any number of frames
-	static void AssertStayedJustAheadOfTheKeyboard(IReadOnlyList<DrawnFrame> popupFrames, IReadOnlyList<DrawnFrame> keyboardFrames, int openKeyboardHeight)
+	static void AssertStayedJustAheadOfTheKeyboard(IReadOnlyList<DrawnFrame> popupFrames, IReadOnlyList<DrawnFrame> keyboardFrames, int openPosition, int openKeyboardHeight)
 	{
 		// Where the animation is fastest, the head start of the popup is 29% of the way
 		var largestLead = openKeyboardHeight / 3;
@@ -393,6 +393,10 @@ public partial class PopupKeyboardTests
 			Assert.True(popupFrame.Position <= highestPosition + positionTolerance, $"The popup went back from {highestPosition} px to {popupFrame.Position} px. {description}.");
 			highestPosition = Math.Min(highestPosition, popupFrame.Position);
 		}
+
+		Assert.True(
+			popupFrames.Any(frame => frame.Position < startPosition - positionTolerance && frame.Position > openPosition + positionTolerance),
+			$"The popup went from {startPosition} px to {openPosition} px in one step. {description}.");
 	}
 
 	static void AssertMovedInOneStep(IReadOnlyList<DrawnFrame> frames, int startPosition, int endPosition)
