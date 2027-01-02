@@ -24,7 +24,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 	const int systemUIOpeningMilliseconds = 275;
 	const int systemUIClosingMilliseconds = 340;
 
-	// System UI tells the app only after it started to move the keyboard. Without a head start the popup would be 10 to 50 ms late,
+	// System UI usually tells the app after it started to move the keyboard. Without a head start the popup would be 10 to 50 ms late,
 	// enough for the keyboard to cover the focused field on the way:
 	// https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/libs/WindowManager/Shell/src/com/android/wm/shell/common/DisplayImeController.java#L749-L754
 	const int openingHeadStartMilliseconds = 50;
@@ -260,7 +260,9 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		{
 			isRaisingKeyboardHeight &= fraction < 1;
 			isLoweringKeyboardHeight &= fraction < 1;
-			FollowKeyboard(fraction < 1 ? GetAnimatedKeyboardHeight(fraction) : settledKeyboardHeight);
+			FollowKeyboard(fraction < 1
+				? animatedKeyboardHeightStart + (int)((settledKeyboardHeight - animatedKeyboardHeightStart) * fraction)
+				: settledKeyboardHeight);
 			return;
 		}
 
@@ -298,11 +300,6 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 		return keyboardHeightAtAnimationStart + (int)Math.Round((settledKeyboardHeight - keyboardHeightAtAnimationStart) * share);
 	}
-
-	// System UI brings the keyboard in from below the window, so a popup that is still partly up waits there until the keyboard reaches it
-	int GetAnimatedKeyboardHeight(float fraction) => isRaisingKeyboardHeight
-		? Math.Max(animatedKeyboardHeightStart, (int)(settledKeyboardHeight * fraction))
-		: animatedKeyboardHeightStart + (int)((settledKeyboardHeight - animatedKeyboardHeightStart) * fraction);
 
 	[MemberNotNullWhen(true, nameof(keyboardAnimation))]
 	bool IsKeyboardAnimationAmong(IList<WindowInsetsAnimationCompat> runningAnimations)
@@ -408,8 +405,9 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 		if (isRaisingKeyboardHeight)
 		{
-			// System UI also opens a keyboard that is still closing from where it is:
+			// System UI opens a keyboard that is still closing with the same animation, and skips the share that is already open:
 			// https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/libs/WindowManager/Shell/src/com/android/wm/shell/common/DisplayImeController.java#L602-L603
+			animatedKeyboardHeightStart = 0;
 			keyboardHeightAnimator?.SetCurrentFraction(keyboardHeight / (float)settledKeyboardHeight + openingHeadStartMilliseconds / (float)systemUIOpeningMilliseconds);
 		}
 

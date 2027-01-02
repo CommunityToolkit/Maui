@@ -1,3 +1,4 @@
+using Android.Animation;
 using Android.App;
 using Android.Views.Animations;
 using CommunityToolkit.Maui.Views;
@@ -134,11 +135,20 @@ public partial class PopupKeyboardTests
 				try
 				{
 					// Act
-					var opening = await RecordUntilAtRestAsync(popupView, () => GetBottomOnScreen(movingView), () => keyboard.ReportHeight(openKeyboardHeight), () => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), openPosition, "With the keyboard open the popup"));
+					using var systemUIKeyboard = new SystemUIKeyboard(popupView, openPosition, openKeyboardHeight, 0);
+					var opening = await RecordUntilAtRestAsync(
+						popupView,
+						() => GetBottomOnScreen(movingView),
+						() =>
+						{
+							systemUIKeyboard.Open();
+							keyboard.ReportHeight(openKeyboardHeight);
+						},
+						() => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), openPosition, "With the keyboard open the popup"));
 
 					// Assert
 					AssertMovedStepByStep(opening, restingBottom, openPosition, "opening");
-					AssertStayedAheadOfTheKeyboard(opening, openPosition, openKeyboardHeight, 0);
+					AssertStayedAheadOfTheKeyboard(opening, systemUIKeyboard.Frames, openPosition);
 
 					// Act
 					var closing = await RecordUntilAtRestAsync(popupView, () => GetBottomOnScreen(movingView), () => keyboard.ReportHeight(0), () => AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), restingBottom, "Without the keyboard the popup"));
@@ -217,18 +227,26 @@ public partial class PopupKeyboardTests
 			keyboard.ReportHeight(openKeyboardHeight);
 			await popupBottom.AssertIsAboveAsync(openKeyboardHeight);
 			var openPosition = popupBottom.CurrentPosition;
-			var aThirdOfTheWayDown = openPosition + (popupBottom.RestingPosition - openPosition) / 3;
+			var twoThirdsOfTheWayDown = openPosition + (popupBottom.RestingPosition - openPosition) * 2 / 3;
 			keyboard.ReportHeight(0);
-			await AssertEventually(() => popupBottom.CurrentPosition > aThirdOfTheWayDown, timeout, message: "The popup never went down with the keyboard.");
+			await AssertEventually(() => popupBottom.CurrentPosition > twoThirdsOfTheWayDown, timeout, message: "The popup never went down with the keyboard.");
 			var reopeningPosition = popupBottom.CurrentPosition;
 			Assert.True(reopeningPosition < popupBottom.RestingPosition - positionTolerance, "The popup is already at rest, so the keyboard cannot reopen while it closes.");
-			var shareAtReopening = 1 - (reopeningPosition - openPosition) / (float)openKeyboardHeight;
+			using var systemUIKeyboard = new SystemUIKeyboard(popupView, openPosition, openKeyboardHeight, 1 - (reopeningPosition - openPosition) / (float)openKeyboardHeight);
 
 			// Act
-			var reopening = await RecordUntilAtRestAsync(popupView, () => popupBottom.CurrentPosition, () => keyboard.ReportHeight(openKeyboardHeight), () => popupBottom.AssertIsAboveAsync(openKeyboardHeight));
+			var reopening = await RecordUntilAtRestAsync(
+				popupView,
+				() => popupBottom.CurrentPosition,
+				() =>
+				{
+					systemUIKeyboard.Open();
+					keyboard.ReportHeight(openKeyboardHeight);
+				},
+				() => popupBottom.AssertIsAboveAsync(openKeyboardHeight));
 
 			// Assert
-			AssertStayedAheadOfTheKeyboard(reopening, openPosition, openKeyboardHeight, shareAtReopening);
+			AssertStayedAheadOfTheKeyboard(reopening, systemUIKeyboard.Frames, openPosition);
 		});
 	}
 
@@ -359,23 +377,23 @@ public partial class PopupKeyboardTests
 		return recorder.Frames;
 	}
 
-	// The keyboard as System UI moves it in multi-window mode, from the share of its way that it has already made: see PopupKeyboardFollower
-	static void AssertStayedAheadOfTheKeyboard(IReadOnlyList<DrawnFrame> frames, int openPosition, int openKeyboardHeight, float shareAtStart)
+	static void AssertStayedAheadOfTheKeyboard(IReadOnlyList<DrawnFrame> popupFrames, IReadOnlyList<DrawnFrame> keyboardFrames, int openPosition)
 	{
-		using var interpolator = new PathInterpolator(0.4f, 0, 0.2f, 1);
-		var highestPosition = frames[0].Position;
-		foreach (var frame in frames.Skip(1))
+		var description = $"The drawn positions were {Describe(popupFrames)}, those of the keyboard {Describe(keyboardFrames)}";
+		var startPosition = popupFrames[0].Position;
+		var highestPosition = startPosition;
+
+		// The first positions are from before the keyboard moved
+		foreach (var (popupFrame, keyboardFrame) in popupFrames.Zip(keyboardFrames).Skip(1))
 		{
-			var share = Math.Min(1, shareAtStart + (float)(frame.Time / TimeSpan.FromMilliseconds(275 * popupAnimationSlowDown)));
-			var positionOnTheKeyboard = openPosition + (int)(openKeyboardHeight * (1 - interpolator.GetInterpolation(share)));
-			Assert.True(
-				frame.Position <= Math.Max(positionOnTheKeyboard, openPosition) + positionTolerance,
-				$"After {frame.Time.TotalMilliseconds:F0} ms the popup was at {frame.Position} px, but the keyboard had already reached {positionOnTheKeyboard} px. The drawn positions were {Describe(frames)}.");
-			Assert.True(
-				frame.Position <= highestPosition + positionTolerance,
-				$"After {frame.Time.TotalMilliseconds:F0} ms the popup went back from {highestPosition} px to {frame.Position} px. The drawn positions were {Describe(frames)}.");
-			highestPosition = Math.Min(highestPosition, frame.Position);
+			Assert.True(popupFrame.Position <= keyboardFrame.Position + positionTolerance, $"The popup was still at {popupFrame.Position} px when the keyboard had reached {keyboardFrame.Position} px. {description}.");
+			Assert.True(popupFrame.Position <= highestPosition + positionTolerance, $"The popup went back from {highestPosition} px to {popupFrame.Position} px. {description}.");
+			highestPosition = Math.Min(highestPosition, popupFrame.Position);
 		}
+
+		Assert.True(
+			popupFrames.Any(frame => frame.Position < startPosition - positionTolerance && frame.Position > openPosition + positionTolerance),
+			$"The popup went from {startPosition} px to {openPosition} px in one step. {description}.");
 	}
 
 	static void AssertMovedInOneStep(IReadOnlyList<DrawnFrame> frames, int startPosition, int endPosition)
@@ -384,5 +402,39 @@ public partial class PopupKeyboardTests
 		Assert.True(
 			frames.All(frame => Math.Abs(frame.Position - startPosition) <= positionTolerance || Math.Abs(frame.Position - endPosition) <= positionTolerance),
 			$"The popup did not go from {startPosition} px to {endPosition} px in one step, the drawn positions were {Describe(frames)}.");
+	}
+
+	// The animation with which System UI moves the keyboard in multi-window mode, see PopupKeyboardFollower. It is already running when the app hears of it
+	sealed class SystemUIKeyboard : IDisposable
+	{
+		const int openingMilliseconds = 275;
+		const int millisecondsUntilTheAppHears = 20;
+
+		readonly ValueAnimator animator = ValueAnimator.OfFloat(0, 1) ?? throw new InvalidOperationException("Android created no animator.");
+		readonly DrawnFrameRecorder recorder;
+
+		public SystemUIKeyboard(AView popupView, int openPosition, int openKeyboardHeight, float openShare)
+		{
+			animator.SetDuration(openingMilliseconds);
+			animator.SetInterpolator(new PathInterpolator(0.4f, 0, 0.2f, 1));
+			animator.SetCurrentFraction(openShare + millisecondsUntilTheAppHears / (float)openingMilliseconds);
+			recorder = new DrawnFrameRecorder(popupView, () => openPosition + (int)(openKeyboardHeight * (1 - animator.AnimatedFraction)));
+		}
+
+		public IReadOnlyList<DrawnFrame> Frames => recorder.Frames;
+
+		public void Open()
+		{
+			recorder.StartRecording();
+			animator.Start();
+		}
+
+		public void Dispose()
+		{
+			recorder.StopRecording();
+			recorder.Dispose();
+			animator.Cancel();
+			animator.Dispose();
+		}
 	}
 }
