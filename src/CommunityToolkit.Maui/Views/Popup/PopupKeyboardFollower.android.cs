@@ -503,7 +503,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		}
 
 		wasPopupLaidOut = false;
-		MoveFieldBottomTo(currentBottom + slideDistance);
+		MoveFieldBottomTo(currentBottom);
 	}
 
 	void MoveFieldBottomTo(int newFieldBottom)

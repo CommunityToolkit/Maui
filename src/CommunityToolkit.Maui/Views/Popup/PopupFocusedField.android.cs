@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Android.Views;
 using Android.Widget;
 using AndroidX.Core.View;
 using AndroidRect = Android.Graphics.Rect;
@@ -6,6 +7,7 @@ using AndroidView = Android.Views.View;
 
 namespace CommunityToolkit.Maui.Views;
 
+// Measures where the layout has the field, not where it is drawn: a popup can slide, and an app can animate it in while the keyboard opens
 sealed class PopupFocusedField(AndroidView popupView)
 {
 	// Android rounds the position and the size of each view to whole pixels, so a parent can end one pixel before its content
@@ -13,7 +15,7 @@ sealed class PopupFocusedField(AndroidView popupView)
 
 	// Shared, because the field is checked in every frame in which the keyboard moves. Only the main thread uses them
 	static readonly AndroidRect area = new();
-	static readonly int[] locationInWindow = new int[2];
+	static readonly AndroidRect clipBounds = new();
 
 	AndroidView? lastFocusedView;
 	int lastAvailableHeight = int.MaxValue;
@@ -155,8 +157,11 @@ sealed class PopupFocusedField(AndroidView popupView)
 
 	static int GetTopInWindow(AndroidView view)
 	{
-		view.GetLocationInWindow(locationInWindow);
-		return locationInWindow[1];
+		// Not GetLocationInWindow, which applies the translation and the scale of every view around it. The drawing rectangle starts at the
+		// view's own scroll position, which OffsetDescendantRectToMyCoords subtracts again
+		view.GetDrawingRect(area);
+		(view.RootView as ViewGroup)?.OffsetDescendantRectToMyCoords(view, area);
+		return area.Top;
 	}
 
 	static int GetCursorBottom(AndroidView field)
@@ -184,7 +189,40 @@ sealed class PopupFocusedField(AndroidView popupView)
 
 		// Not GetLocalVisibleRect: with Material 3, a TextInputEditText answers it for the taller TextInputLayout around it
 		area.Set(0, 0, view.Width, view.Height);
-		return view.Parent?.GetChildVisibleRect(view, area, null) is true && area.Height() >= view.Height - roundingTolerance;
+		var child = view;
+		while (child.Parent is ViewGroup parent)
+		{
+			area.Offset(child.Left - parent.ScrollX, child.Top - parent.ScrollY);
+			if (!TryClipAreaTo(parent))
+			{
+				return false;
+			}
+
+			child = parent;
+		}
+
+		return area.Height() >= view.Height - roundingTolerance;
+	}
+
+	// The steps of Android's GetChildVisibleRect, which also applies the translation and the scale of every view:
+	// https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/view/ViewGroup.java#L6387
+	static bool TryClipAreaTo(ViewGroup view)
+	{
+		var isClippedToItsSize = view.Parent is not ViewGroup parent || parent.ClipChildren;
+		if (isClippedToItsSize && !area.Intersect(0, 0, view.Width, view.Height))
+		{
+			return false;
+		}
+
+		// ClipToPadding is on by default, and Android ignores it for a view without padding
+		if (view.ClipToPadding
+			&& (view.PaddingLeft | view.PaddingTop | view.PaddingRight | view.PaddingBottom) is not 0
+			&& !area.Intersect(view.PaddingLeft, view.PaddingTop, view.Width - view.PaddingRight, view.Height - view.PaddingBottom))
+		{
+			return false;
+		}
+
+		return !view.GetClipBounds(clipBounds) || area.Intersect(clipBounds);
 	}
 
 	bool TryGetTextField([NotNullWhen(true)] out AndroidView? field)
