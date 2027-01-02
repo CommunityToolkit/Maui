@@ -51,6 +51,17 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	/// </summary>
 	public Action? BeforeDispatch { get; set; }
 
+	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
+	// player's VolumeChanged and IsMutedChanged events each queue one, as does that of the session's rate. Its other handlers queue
+	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent.
+	// MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and SessionEventsAreCountedApart fail if these names stop matching.
+	public static bool IsPlayerEventUpdate(Action action) =>
+		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
+		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
+		|| action.Method.Name.Contains("OnPlaybackSessionPlaybackRateChanged", StringComparison.Ordinal)
+		|| action.Method.Name.Contains("RunOnUiThreadIfSourceUpdateIsCurrent", StringComparison.Ordinal)
+		|| action.Method.Name is "PlatformUpdatePosition";
+
 	public bool Dispatch(Action action)
 	{
 		if (IsPlayerEventUpdate(action))
@@ -69,17 +80,6 @@ public sealed class WinMediaDispatcher(Microsoft.Maui.Dispatching.IDispatcher in
 	public bool DispatchDelayed(TimeSpan delay, Action action) => inner.DispatchDelayed(delay, action);
 
 	public Microsoft.Maui.Dispatching.IDispatcherTimer CreateTimer() => inner.CreateTimer();
-
-	// The compiler names a lambda after the method that contains it (<OnMediaElementVolumeChanged>b__…), and MediaManager's handlers of the
-	// player's VolumeChanged and IsMutedChanged events each queue one, as does that of the session's rate. Its other handlers queue
-	// PlatformUpdatePosition itself, or what they change on the MediaElement through RunOnUiThreadIfSourceUpdateIsCurrent.
-	// MediaManagerPropertyWindowsTests.PlayerVolumeAndMuteEventsAreCountedApart and SessionEventsAreCountedApart fail if these names stop matching.
-	public static bool IsPlayerEventUpdate(Action action) =>
-		action.Method.Name.Contains("OnMediaElementVolumeChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("OnMediaElementIsMutedChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("OnPlaybackSessionPlaybackRateChanged", StringComparison.Ordinal)
-		|| action.Method.Name.Contains("RunOnUiThreadIfSourceUpdateIsCurrent", StringComparison.Ordinal)
-		|| action.Method.Name is "PlatformUpdatePosition";
 }
 
 /// <summary>
