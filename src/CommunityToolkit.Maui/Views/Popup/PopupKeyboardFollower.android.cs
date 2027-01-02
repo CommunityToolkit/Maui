@@ -108,11 +108,6 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		CancelLoweringKeyboardHeight();
 
 		keyboardAnimation = null;
-		isLaidOutForTheOpenKeyboard = false;
-		isSliding = false;
-		fieldBottomGap = 0;
-		didKeyboardRiseWithoutAnimation = false;
-		keyboardHeight = settledKeyboardHeight = keyboardAnimationTargetHeight = keyboardHeightToKeep = 0;
 		popupPageLayout.ClearValue(PopupPage.PopupPageLayout.PaddingProperty);
 		popupPageLayout.PopupBorder.ClearValue(VisualElement.TranslationYProperty);
 
@@ -180,8 +175,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 
 			if (isFieldMeasuredForSliding && keyboardHeight < settledKeyboardHeight && !OperatingSystem.IsAndroidVersionAtLeast(30))
 			{
-				// The simulated keyboard passes a low field late, so the slide is spread over the keyboard's whole way
-				MoveFieldBottomFrom(KeyboardTop + slideDistance);
+				SpreadSlideOverTheKeyboardsWay();
 			}
 		}
 
@@ -532,8 +526,7 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 		}
 		else if (isFirstMeasure && IsKeyboardMoving && !OperatingSystem.IsAndroidVersionAtLeast(30))
 		{
-			// The simulated keyboard passes a low field late, so the slide is spread over the keyboard's whole way
-			MoveFieldBottomFrom(KeyboardTop);
+			SpreadSlideOverTheKeyboardsWay();
 		}
 		else if (isFirstMeasure || didWindowChange || keyboardHeight is 0)
 		{
@@ -545,6 +538,9 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 			MoveFieldBottomFrom(fieldBottom);
 		}
 	}
+
+	// The simulated keyboard passes a low field late, so the slide is spread over the keyboard's whole way
+	void SpreadSlideOverTheKeyboardsWay() => MoveFieldBottomFrom(KeyboardTop + slideDistance);
 
 	// On the clock of its own animation, the popup would not arrive together with a keyboard that is on its way
 	void MoveFieldBottomFrom(int start)

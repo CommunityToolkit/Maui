@@ -20,7 +20,7 @@ sealed class PopupFocusedField(AndroidView popupView)
 	int lastFieldBottom = int.MaxValue;
 	int lastCursorBottom;
 
-	public static int GetBottomInWindow(AndroidView view) => GetTopInWindow(view) + view.Height;
+	static int GetBottomInWindow(AndroidView view) => GetTopInWindow(view) + view.Height;
 
 	public bool IsInsideScrollingContent()
 	{
