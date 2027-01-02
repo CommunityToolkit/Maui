@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<pages:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                xmlns:ios="clr-namespace:Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;assembly=Microsoft.Maui.Controls"
+                xmlns:pages="clr-namespace:CommunityToolkit.Maui.Sample.Pages"
+                xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+                xmlns:viewModels="clr-namespace:CommunityToolkit.Maui.Sample.ViewModels.Views"
+                x:TypeArguments="viewModels:MediaElementAudioInterruptionViewModel"
+                x:DataType="viewModels:MediaElementAudioInterruptionViewModel"
+                x:Class="CommunityToolkit.Maui.Sample.Pages.Views.MediaElementAudioInterruptionPage"
+                Title="MediaElement Audio Interruption">
+
+    <ScrollView>
+        <VerticalStackLayout Spacing="12">
+            <Label
+                TextColor="{StaticResource NormalLabelTextColor}"
+                Text="Play music in another app, then open this page: the muted video leaves the music alone. On iOS and Android, tap Unmute to stop the music, or pick MixWithOthers, the default of MediaElement, to keep it playing. On Windows and Mac, other apps keep playing in every mode." />
+
+            <toolkit:MediaElement
+                x:Name="MediaElement"
+                HeightRequest="220"
+                ShouldMute="True"
+                ShouldAutoPlay="True"
+                ShouldLoopPlayback="True"
+                ShouldShowPlaybackControls="True"
+                AudioInterruptionMode="{Binding SelectedAudioInterruptionMode}" />
+
+            <Button Text="Mute" Clicked="OnMuteClicked">
+                <Button.Triggers>
+                    <DataTrigger TargetType="Button"
+                                 x:DataType="toolkit:MediaElement"
+                                 Binding="{Binding ShouldMute, Source={x:Reference MediaElement}}"
+                                 Value="True">
+                        <Setter Property="Text" Value="Unmute" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Button"
+                                 x:DataType="toolkit:MediaElement"
+                                 Binding="{Binding ShouldMute, Source={x:Reference MediaElement}}"
+                                 Value="False">
+                        <Setter Property="Text" Value="Mute" />
+                    </DataTrigger>
+                </Button.Triggers>
+            </Button>
+
+            <Label Text="Audio interruption mode:" />
+            <!-- By default the iOS wheel applies each row it settles on, so passing DoNotMix would stop the user's music -->
+            <Picker
+                ios:Picker.UpdateMode="WhenFinished"
+                SemanticProperties.Description="Audio interruption mode"
+                ItemsSource="{Binding AudioInterruptionModes}"
+                SelectedItem="{Binding SelectedAudioInterruptionMode}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</pages:BasePage>

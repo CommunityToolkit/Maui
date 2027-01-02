@@ -385,7 +385,7 @@ public partial class MauiMediaElementWindowsTests
 		});
 	}
 
-	// MediaManager sets the video size from MediaPlaybackSession.NaturalVideoSizeChanged, which arrives on a worker thread
+	// MediaManager sets the video size on the UI thread, but nothing stops other code from setting a property on another thread
 	[Fact]
 	public async Task VideoSizeSetFromAWorkerThreadShowsTheButtonOnTheUIThread()
 	{

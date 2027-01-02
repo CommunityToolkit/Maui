@@ -17,7 +17,9 @@ sealed partial class MauiDrawingLinesLayer
 
 		var pixelWidth = session.ConvertDipsToPixels(dirtyRect.Width * session.Transform.M11, CanvasDpiRounding.Ceiling);
 		var pixelHeight = session.ConvertDipsToPixels(dirtyRect.Height * session.Transform.M22, CanvasDpiRounding.Ceiling);
-		if (!IsImageSizeSupported(pixelWidth, pixelHeight))
+		if (!IsImageSizeSupported(pixelWidth, pixelHeight)
+			// Win2D throws for an image with a longer side, even when it has few pixels in total
+			|| Math.Max(pixelWidth, pixelHeight) > session.Device.GetBitmapSizeLimitInPixels())
 		{
 			return false;
 		}

@@ -90,23 +90,28 @@ public class MediaManagerPropertiesAppleTests : AppleMediaElementTestBase
 	}
 
 	[Theory]
-	[InlineData(0.0)]
-	[InlineData(0.25)]
-	[InlineData(1.0)]
-	public async Task VolumeChangeSetsTheVolumeOfThePlayer(double volume)
+	[InlineData(0.6, 0.0)]
+	[InlineData(0.6, 0.25)]
+	[InlineData(0.6, 1.0)]
+	[InlineData(0.005, 0.0)]
+	[InlineData(0.0, 0.005)]
+	public async Task VolumeChangeSetsTheVolumeOfThePlayer(double startingVolume, double volume)
 	{
+		// Arrange
 		SetupApple();
 		var mediaElement = CreateMediaElement();
-		mediaElement.Volume = 0.6;
+		mediaElement.Volume = startingVolume;
 
 		await HostAsync(mediaElement, async handler =>
 		{
 			var player = handler.Manager!.NativePlayer!;
 			await handler.Manager.TakeSourceUpdates();
-			Assert.Equal(0.6, player.Volume, precision: 3);
+			Assert.Equal(startingVolume, player.Volume, precision: 3);
 
+			// Act
 			mediaElement.Volume = volume;
 
+			// Assert
 			Assert.Equal(volume, player.Volume, precision: 3);
 		});
 	}
