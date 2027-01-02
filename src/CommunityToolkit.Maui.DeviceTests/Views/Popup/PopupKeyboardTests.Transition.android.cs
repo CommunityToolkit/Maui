@@ -31,6 +31,8 @@ public partial class PopupKeyboardTests
 	static readonly TimeSpan longestKeyboardAnimation = GetLongestKeyboardAnimation(keyboardAnimationSlowDown);
 	static readonly TimeSpan shortestMoveWithTheKeyboard = TimeSpan.FromMilliseconds(750);
 	static readonly TimeSpan frameDelayAllowance = TimeSpan.FromSeconds(1);
+	// A frame of a display with 60 Hz, slowed down like the keyboard
+	static readonly TimeSpan longestFrameWithoutStall = TimeSpan.FromSeconds(keyboardAnimationSlowDown / 60);
 	static readonly TimeSpan timeAtRestBeforeAMoveIsOver = TimeSpan.FromSeconds(1);
 	static readonly TimeSpan transitionTimeout = TimeSpan.FromSeconds(30);
 
@@ -613,7 +615,7 @@ public partial class PopupKeyboardTests
 
 			firstMoveTime ??= frames[index].Time;
 			lastMoveTime = frames[index].Time;
-			Assert.True(Math.Abs(step) <= Math.Abs(distance) / 2, $"One frame moved the popup by {step} px, more than half of the whole way. {description}.");
+			Assert.True(Math.Abs(step) <= GetLargestStep(Math.Abs(distance) / 2, frames[index]), $"One frame moved the popup by {step} px, more than half of the whole way, and the longest stall before it took {frames[index].LongestStall.TotalMilliseconds:F0} ms. {description}.");
 
 			var progress = (frames[index].Position - startPosition) * direction;
 			Assert.True(progress >= furthestProgress - positionTolerance, $"The popup moved back by {furthestProgress - progress} px. {description}.");
@@ -625,6 +627,9 @@ public partial class PopupKeyboardTests
 		Assert.True(moveDuration >= shortestMoveWithTheKeyboard, $"The popup moved within {moveDuration.TotalMilliseconds:F0} ms, so not together with the keyboard, which takes {longestKeyboardAnimation.TotalMilliseconds:F0} ms here. {description}.");
 		Assert.True(moveDuration <= longestKeyboardAnimation + frameDelayAllowance, $"The popup still moved {moveDuration.TotalMilliseconds:F0} ms after it started, so after the keyboard's animation ended. {description}.");
 	}
+
+	// An animation goes on while a slow emulator draws nothing, so the first frame after a stall rightly shows the popup further on its way
+	static double GetLargestStep(double largestStepWithoutStall, DrawnFrame frame) => largestStepWithoutStall * Math.Max(1, frame.LongestStall / longestFrameWithoutStall);
 
 	static string Describe(IReadOnlyList<DrawnFrame> frames) => string.Join(", ", frames
 		.Where((frame, index) => index is 0 || frame.Position != frames[index - 1].Position)
@@ -785,21 +790,25 @@ public partial class PopupKeyboardTests
 		public void Dispose() => AnimatorDurationScale.TrySet(previousScale);
 	}
 
-	readonly record struct DrawnFrame(TimeSpan Time, int Position);
+	readonly record struct DrawnFrame(TimeSpan Time, int Position, TimeSpan LongestStall);
 
 	// OnDraw and not PreDraw: Android also raises PreDraw for a frame that a listener then keeps from being drawn
-	sealed class DrawnFrameRecorder : Java.Lang.Object, ViewTreeObserver.IOnDrawListener
+	// A popup that stands still isn't drawn either, and only the frame callback, which Android calls for every frame, tells that from a stall
+	sealed class DrawnFrameRecorder : Java.Lang.Object, ViewTreeObserver.IOnDrawListener, Choreographer.IFrameCallback
 	{
 		readonly Stopwatch stopwatch = Stopwatch.StartNew();
 		readonly List<DrawnFrame> frames;
 		readonly Func<int> getPosition;
 		readonly AView view;
 
+		TimeSpan lastFrameCallbackTime;
+		TimeSpan longestStall;
+
 		public DrawnFrameRecorder(AView view, Func<int> getPosition)
 		{
 			this.view = view;
 			this.getPosition = getPosition;
-			frames = [new DrawnFrame(TimeSpan.Zero, getPosition())];
+			frames = [new DrawnFrame(TimeSpan.Zero, getPosition(), TimeSpan.Zero)];
 		}
 
 		public IReadOnlyList<DrawnFrame> Frames => frames;
@@ -808,13 +817,36 @@ public partial class PopupKeyboardTests
 
 		public TimeSpan LastMoveTime { get; private set; }
 
-		public void StartRecording() => view.ViewTreeObserver?.AddOnDrawListener(this);
+		public void StartRecording()
+		{
+			lastFrameCallbackTime = stopwatch.Elapsed;
+			view.ViewTreeObserver?.AddOnDrawListener(this);
+			Choreographer.Instance?.PostFrameCallback(this);
+		}
 
-		public void StopRecording() => view.ViewTreeObserver?.RemoveOnDrawListener(this);
+		public void StopRecording()
+		{
+			view.ViewTreeObserver?.RemoveOnDrawListener(this);
+			Choreographer.Instance?.RemoveFrameCallback(this);
+		}
+
+		public void DoFrame(long frameTimeNanos)
+		{
+			var time = stopwatch.Elapsed;
+			var timeSinceLastFrameCallback = time - lastFrameCallbackTime;
+			if (timeSinceLastFrameCallback > longestStall)
+			{
+				longestStall = timeSinceLastFrameCallback;
+			}
+
+			lastFrameCallbackTime = time;
+			Choreographer.Instance?.PostFrameCallback(this);
+		}
 
 		public void OnDraw()
 		{
-			var frame = new DrawnFrame(stopwatch.Elapsed, getPosition());
+			var frame = new DrawnFrame(stopwatch.Elapsed, getPosition(), longestStall);
+			longestStall = TimeSpan.Zero;
 			if (frame.Position != frames[^1].Position)
 			{
 				LastMoveTime = frame.Time;
