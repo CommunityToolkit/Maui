@@ -424,7 +424,7 @@ public partial class PopupKeyboardTests
 		});
 	}
 
-	// AdjustPan did not move such a view, and what the user edits in it can be near its top
+	// AdjustPan does not move such a view either, and what the user edits in it can be near its top
 	[Fact]
 	public async Task PopupStaysInPlaceWhenATallTextEditorWithoutACursorLineGetsTheKeyboard()
 	{
