@@ -177,6 +177,12 @@ sealed class PopupKeyboardFollower(AndroidView decorView, PopupPage.PopupPageLay
 			didKeyboardAnimationStart = true;
 			keyboardAnimationTargetHeight = settledKeyboardHeight;
 			keyboardHeightAtAnimationStart = keyboardHeight;
+
+			if (isFieldMeasuredForSliding && keyboardHeight < settledKeyboardHeight && !OperatingSystem.IsAndroidVersionAtLeast(30))
+			{
+				// The simulated keyboard passes a low field late, so the slide is spread over the keyboard's whole way
+				MoveFieldBottomFrom(KeyboardTop + slideDistance);
+			}
 		}
 
 		return bounds;
