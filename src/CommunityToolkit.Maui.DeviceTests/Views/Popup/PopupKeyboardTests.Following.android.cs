@@ -27,6 +27,9 @@ public partial class PopupKeyboardTests
 	// Well within the popup's wait for a keyboard that is gone, which is 150 ms
 	const int withinThePopupsWaitMilliseconds = 75;
 
+	// Fast enough that a popup that is one frame behind the keyboard is further off than the position tolerance
+	const float frameByFrameSlowDown = 5;
+
 	// The frames that a display with 60 Hz draws of the 160 ms animation that AndroidX simulates
 	static readonly float[] androidXAnimationFractions = [0.027f, 0.103f, 0.222f, 0.371f, 0.533f, 0.691f, 0.830f, 0.933f, 0.990f, 1];
 	static readonly int[] restartingKeyboardPercentages = [0, 25, 50, 75, 100];
@@ -35,13 +38,15 @@ public partial class PopupKeyboardTests
 	{
 		TallPopup,
 		PopupWithAListAboveItsEntry,
+		PopupWithAScrollViewAboveItsEntry,
 		PopupThatShrinks
 	}
 
 	[Theory]
-	[InlineData(false)]
-	[InlineData(true)]
-	public async Task EntryBelowAContainerOfFixedHeightMovesWithTheKeyboardFromTheFirstFrameThatReachesIt(bool isContainerAList)
+	[InlineData(PopupKind.PopupWithAListAboveItsEntry)]
+	[InlineData(PopupKind.PopupWithAScrollViewAboveItsEntry)]
+	[InlineData(PopupKind.PopupThatShrinks)]
+	public async Task PopupStaysRightAboveTheKeyboardInEveryFrameFromTheFirstOneThatReachesIt(PopupKind kind)
 	{
 		// Arrange
 		SoftKeyboardHelpers.SkipWhenTheSoftKeyboardCannotShow();
@@ -52,12 +57,13 @@ public partial class PopupKeyboardTests
 
 		await RunInMauiWindowAsync(page, page, async activity =>
 		{
-			var popup = CreatePopupWithEntryBelowAContainerOfFixedHeight(page.Height, isContainerAList, out var entry);
+			var popup = CreatePopupOfKind(kind, page.Height, out var entry);
 			await ShowPopupAsync(page, popup);
 			var popupView = GetPlatformView(popup);
-			var editText = EditTextHelpers.GetEditText(entry);
-			var restingBottom = GetBottomOnScreen(editText);
-			var windowBottom = GetBottomOnScreen(editText.RootView ?? throw new InvalidOperationException("The entry is not in a window."));
+			var movingView = GetMovingView(kind, popup, entry);
+			var distanceToKeyboard = kind is PopupKind.PopupThatShrinks ? GetBottomMarginInPixels(popup) : 0;
+			var restingBottom = GetBottomOnScreen(movingView);
+			var windowBottom = GetBottomOnScreen(popupView.RootView ?? throw new InvalidOperationException("The popup is not in a window."));
 			SoftKeyboardHelpers.KeepFocusFromShowingTheKeyboard(entry);
 			var visibleFrame = await VisibleFrame.RecordWithoutKeyboardAsync(popupView);
 			entry.Focus();
@@ -72,18 +78,24 @@ public partial class PopupKeyboardTests
 				ViewCompat.SetOnApplyWindowInsetsListener(decorView, keyboard);
 				ViewCompat.SetWindowInsetsAnimationCallback(decorView, keyboard);
 				await WaitForFramesAsync(popupView, 2);
-				using var slowedAnimations = new SlowedAnimations(keyboardAnimationSlowDown);
+				using var slowedAnimations = new SlowedAnimations(frameByFrameSlowDown);
 				using var keyboardTops = new DrawnFrameRecorder(popupView, () => windowBottom - keyboard.KeyboardHeight);
 				keyboardTops.StartRecording();
 
-				int GetOpenPosition() => Math.Min(restingBottom, GetVisibleBottom(popupView));
-				async Task ShowTheKeyboardAsync() => Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
+				int GetOpenPosition() => Math.Min(restingBottom, GetVisibleBottom(popupView) - distanceToKeyboard);
+
+				// A slow keyboard can take longer to come than this fast move takes, and the popup must not count as at rest before that
+				async Task ShowTheKeyboardAsync()
+				{
+					Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
+					Assert.True(await Wait(() => visibleFrame.ShowsKeyboard, timeout, pollInterval), $"The keyboard did not open: {visibleFrame}.");
+				}
 
 				// Act
-				IReadOnlyList<DrawnFrame> entryBottoms;
+				IReadOnlyList<DrawnFrame> bottoms;
 				try
 				{
-					entryBottoms = await RecordMoveAsync(popupView, () => GetBottomOnScreen(editText), GetOpenPosition, ShowTheKeyboardAsync);
+					bottoms = await RecordMoveAsync(popupView, () => GetBottomOnScreen(movingView), GetOpenPosition, ShowTheKeyboardAsync, frameByFrameSlowDown);
 				}
 				finally
 				{
@@ -91,13 +103,10 @@ public partial class PopupKeyboardTests
 				}
 
 				// Assert
-				Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
-				var framesInReach = entryBottoms.Zip(keyboardTops.Frames, static (entryBottom, keyboardTop) => (EntryBottom: entryBottom.Position, KeyboardTop: keyboardTop.Position))
-					.Where(frame => frame.KeyboardTop < restingBottom)
-					.ToArray();
-				var description = $"The entry was drawn at {Describe(entryBottoms)}, and the keyboard's top at {Describe(keyboardTops.Frames)}";
-				Assert.True(framesInReach.Select(static frame => frame.KeyboardTop).Distinct().Count() > 2, $"The keyboard did not pass the entry, which rests at {restingBottom} px, in several steps, so the test cannot fail. {description}.");
-				Assert.True(framesInReach.All(static frame => Math.Abs(frame.EntryBottom - frame.KeyboardTop) <= positionTolerance), $"The entry did not stay on top of the keyboard. {description}.");
+				var frames = bottoms.Zip(keyboardTops.Frames, (bottom, keyboardTop) => (Bottom: bottom.Position, HighestBottomForTheKeyboard: keyboardTop.Position - distanceToKeyboard)).ToArray();
+				var description = $"The bottom that should stay {distanceToKeyboard} px above the keyboard was drawn at {Describe(bottoms)}, and the keyboard's top at {Describe(keyboardTops.Frames)}";
+				Assert.True(frames.Where(frame => frame.HighestBottomForTheKeyboard < restingBottom).Select(static frame => frame.HighestBottomForTheKeyboard).Distinct().Count() > 2, $"The keyboard did not pass the resting bottom at {restingBottom} px in several steps, so the test cannot fail. {description}.");
+				Assert.True(frames.All(frame => Math.Abs(frame.Bottom - Math.Min(restingBottom, frame.HighestBottomForTheKeyboard)) <= positionTolerance), $"The popup did not stay right above the keyboard. {description}.");
 			}
 			finally
 			{
@@ -495,7 +504,7 @@ public partial class PopupKeyboardTests
 			}
 
 			// Act
-			var frames = await RecordMoveAsync(popupView, () => GetBottomOnScreen(movingView), GetOpenPosition, ShowTheKeyboardAsync);
+			var frames = await RecordMoveAsync(popupView, () => GetBottomOnScreen(movingView), GetOpenPosition, ShowTheKeyboardAsync, keyboardAnimationSlowDown);
 
 			// Assert
 			Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
@@ -899,6 +908,8 @@ public partial class PopupKeyboardTests
 				return CreateTallPopup(pageHeight, out entry);
 			case PopupKind.PopupWithAListAboveItsEntry:
 				return CreatePopupWithEntryBelowAContainerOfFixedHeight(pageHeight, true, out entry);
+			case PopupKind.PopupWithAScrollViewAboveItsEntry:
+				return CreatePopupWithEntryBelowAContainerOfFixedHeight(pageHeight, false, out entry);
 			case PopupKind.PopupThatShrinks:
 				var popup = CreatePopupWithScrollableEntries(out var entries, out _);
 				entry = entries[0];

@@ -28,8 +28,7 @@ public partial class PopupKeyboardTests
 	// So slow that a move with the keyboard cannot be mistaken for the 250 ms in which Android pans a window
 	const float keyboardAnimationSlowDown = 20;
 
-	// The longest animation of the keyboard, Android's 340 ms for hiding it, slowed down
-	static readonly TimeSpan longestKeyboardAnimation = TimeSpan.FromMilliseconds(340 * keyboardAnimationSlowDown);
+	static readonly TimeSpan longestKeyboardAnimation = GetLongestKeyboardAnimation(keyboardAnimationSlowDown);
 	static readonly TimeSpan shortestMoveWithTheKeyboard = TimeSpan.FromMilliseconds(750);
 	static readonly TimeSpan frameDelayAllowance = TimeSpan.FromSeconds(1);
 	static readonly TimeSpan timeAtRestBeforeAMoveIsOver = TimeSpan.FromSeconds(1);
@@ -270,7 +269,7 @@ public partial class PopupKeyboardTests
 			async Task HideTheKeyboardAsync() => await entry.HideKeyboardAsync();
 
 			// Act
-			var opening = await RecordMoveAsync(popupView, GetPosition, GetOpenPosition, ShowTheKeyboardAsync);
+			var opening = await RecordMoveAsync(popupView, GetPosition, GetOpenPosition, ShowTheKeyboardAsync, keyboardAnimationSlowDown);
 
 			// Assert
 			Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
@@ -280,13 +279,13 @@ public partial class PopupKeyboardTests
 			var openBottom = GetPosition();
 
 			// Act
-			var closing = await RecordMoveAsync(popupView, GetPosition, () => restingBottom, HideTheKeyboardAsync);
+			var closing = await RecordMoveAsync(popupView, GetPosition, () => restingBottom, HideTheKeyboardAsync, keyboardAnimationSlowDown);
 
 			// Assert
 			AssertMovedStepByStep(closing, openBottom, restingBottom, "closing");
 
 			// Act
-			var reopening = await RecordMoveAsync(popupView, GetPosition, GetOpenPosition, ShowTheKeyboardAsync);
+			var reopening = await RecordMoveAsync(popupView, GetPosition, GetOpenPosition, ShowTheKeyboardAsync, keyboardAnimationSlowDown);
 
 			// Assert
 			AssertMovedStepByStep(reopening, restingBottom, GetOpenPosition(), "opening again");
@@ -416,7 +415,7 @@ public partial class PopupKeyboardTests
 			async Task ShowTheKeyboardAsync() => Assert.True(await SoftKeyboardHelpers.TryShowAsync(entry), "The keyboard could not be asked for.");
 
 			// Act
-			var opening = await RecordMoveAsync(popupView, () => border.Height, () => restingHeight, ShowTheKeyboardAsync);
+			var opening = await RecordMoveAsync(popupView, () => border.Height, () => restingHeight, ShowTheKeyboardAsync, keyboardAnimationSlowDown);
 
 			// Assert
 			Assert.True(visibleFrame.ShowsKeyboard, $"The keyboard did not open: {visibleFrame}.");
@@ -565,8 +564,11 @@ public partial class PopupKeyboardTests
 		decorView.DispatchTouchEvent(up);
 	}
 
+	// The longest animation of the keyboard is the 340 ms in which Android hides it
+	static TimeSpan GetLongestKeyboardAnimation(float slowDown) => TimeSpan.FromMilliseconds(340 * slowDown);
+
 	// Nothing under the library's decor view hears the keyboard's animation, so its end is only known by the time that it takes
-	static async Task<IReadOnlyList<DrawnFrame>> RecordMoveAsync(AView popupView, Func<int> getPosition, Func<int> getExpectedEndPosition, Func<Task> moveKeyboard)
+	static async Task<IReadOnlyList<DrawnFrame>> RecordMoveAsync(AView popupView, Func<int> getPosition, Func<int> getExpectedEndPosition, Func<Task> moveKeyboard, float slowDown)
 	{
 		using var recorder = new DrawnFrameRecorder(popupView, getPosition);
 		recorder.StartRecording();
@@ -575,7 +577,7 @@ public partial class PopupKeyboardTests
 			await moveKeyboard();
 
 			var isAtRest = await Wait(
-				() => recorder.Elapsed >= longestKeyboardAnimation + frameDelayAllowance
+				() => recorder.Elapsed >= GetLongestKeyboardAnimation(slowDown) + frameDelayAllowance
 					&& recorder.Elapsed - recorder.LastMoveTime >= timeAtRestBeforeAMoveIsOver
 					&& Math.Abs(getPosition() - getExpectedEndPosition()) <= positionTolerance,
 				(int)transitionTimeout.TotalMilliseconds,
