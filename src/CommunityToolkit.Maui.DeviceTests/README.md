@@ -193,7 +193,8 @@ previous values with `StaticPropertySnapshot` and restores them when the test en
 - **Limits of headless hosting on Android, iOS and Mac Catalyst.** The headless runner has no .NET MAUI `Window`:
   `Application.Current.Windows` is empty and a hosted page has no `Window`. So `Navigation.PushModalAsync`, popups and code
   that walks `Application.Current.Windows` cannot run there. On Windows the tests run inside the visual runner app, whose window
-  shows its home page.
+  shows its home page. An Android test that needs a real window, such as a popup keyboard test, can give its own `Window` to
+  `PopupHostActivity` (`Views/Popup/`), as `PopupKeyboardTests` does.
 - **iOS and Mac Catalyst behavior observed by the smoke tests:**
   - `MauiMediaElement` needs a parent `Page`, or a window in `Application.Current.Windows`, when it is created. Host
     `MediaElement` in a layout inside a `ContentPage`.

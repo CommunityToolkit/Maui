@@ -951,7 +951,8 @@ partial class PopupPage : ContentPage, IQueryAttributable
 			}
 
 			// Execute tapOutsideOfPopupCommand only if tap occurred outside the PopupBorder
-			if (PopupBorder.Bounds.Contains(position.Value) is false)
+			// On Android, a PopupBorder that slides up above the keyboard is translated, which Bounds leaves out
+			if (PopupBorder.Bounds.Offset(0, PopupBorder.TranslationY).Contains(position.Value) is false)
 			{
 				tryExecuteTapOutsideOfPopupCommand();
 			}
