@@ -524,8 +524,9 @@ public partial class PopupKeyboardTests
 					.Where(static frame => frame.Thousandths > 0 && frame.Thousandths <= thousandthsAfterAFifthOfTheTime)
 					.Select(static frame => frame.Share)
 					.ToArray();
+				// A popup that shrinks only moves once the keyboard is above the navigation bar, which can be just before that time
 				Assert.True(
-					sharesAtTheStart.Any(static share => share > 0) && sharesAtTheStart.All(static share => share <= 0.5),
+					(kind is PopupKind.PopupThatShrinks || sharesAtTheStart.Any(static share => share > 0)) && sharesAtTheStart.All(static share => share <= 0.5),
 					$"After a fifth of the keyboard's time the popup should have moved, and at most half of its {way} px. The drawn positions were {Describe(positions)}, and the shares of the way in that time {string.Join(", ", sharesAtTheStart)}.");
 			}
 			finally
@@ -556,8 +557,11 @@ public partial class PopupKeyboardTests
 			await FocusWithoutKeyboardAsync(entry);
 			var restingBottom = GetBottomOnScreen(movingView);
 			var decorView = GetDialogWindow(activity, popupView).DecorView;
-			var openKeyboardHeight = decorView.Height / 2;
-			var openPosition = Math.Min(restingBottom, GetBottomOnScreen(decorView) - openKeyboardHeight - distanceToKeyboard);
+			var windowBottom = GetBottomOnScreen(decorView);
+			// Twice as high as the entry is from the window's bottom, so that the tall popup slides half of the keyboard's way. With a
+			// higher keyboard, a popup that only starts to move when the keyboard reaches its entry would make no large step either
+			var openKeyboardHeight = kind is PopupKind.TallPopup ? (windowBottom - restingBottom) * 2 : decorView.Height / 2;
+			var openPosition = Math.Min(restingBottom, windowBottom - openKeyboardHeight - distanceToKeyboard);
 			Assert.True(restingBottom - openPosition > 2 * positionTolerance, "The keyboard does not move the popup, so the test cannot fail.");
 
 			var follower = CreateKeyboardFollower(activity, popup);
@@ -568,27 +572,52 @@ public partial class PopupKeyboardTests
 				var keyboard = new SimulatedKeyboard(follower, insetsReceiver);
 				// The curve that AndroidX puts into the insets
 				using var androidXOpeningCurve = new PathInterpolator(0, 1.1f, 0, 1);
-				var animation = keyboard.Prepare(openKeyboardHeight);
-				await WaitForFramesAsync(popupView, 5);
-				keyboard.Start(animation);
-				var positions = new List<int> { GetBottomOnScreen(movingView) };
 
 				// Act
-				foreach (var fraction in androidXAnimationFractions)
-				{
-					keyboard.Step(animation, fraction, (int)(openKeyboardHeight * androidXOpeningCurve.GetInterpolation(fraction)));
-					await WaitForFramesAsync(popupView, 3);
-					positions.Add(GetBottomOnScreen(movingView));
-				}
-
-				keyboard.End(animation);
+				var positionsOfTheFirstOpening = await OpenInAndroidXFramesAsync();
 
 				// Assert
-				await AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), openPosition, "With the keyboard open the popup's bottom");
-				var largestStep = (restingBottom - openPosition) * largestStepShare;
-				Assert.True(
-					positions.Zip(positions.Skip(1), static (previous, next) => previous - next).All(step => step >= -positionTolerance && step <= largestStep),
-					$"The popup should go up from {restingBottom} px to {openPosition} px in steps of at most {largestStep:F0} px, the positions were {string.Join(", ", positions)}.");
+				AssertRoseInSmallSteps(positionsOfTheFirstOpening, "the first time");
+
+				// Arrange
+				var closing = keyboard.Prepare(0);
+				keyboard.Start(closing);
+				keyboard.Step(closing, 1, 0);
+				keyboard.End(closing);
+				await AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), restingBottom, "With the keyboard closed the popup's bottom");
+
+				// Act
+				var positionsOfTheSecondOpening = await OpenInAndroidXFramesAsync();
+
+				// Assert
+				AssertRoseInSmallSteps(positionsOfTheSecondOpening, "again");
+
+				async Task<List<int>> OpenInAndroidXFramesAsync()
+				{
+					var animation = keyboard.Prepare(openKeyboardHeight);
+					await WaitForFramesAsync(popupView, 5);
+					keyboard.Start(animation);
+					var positions = new List<int> { GetBottomOnScreen(movingView) };
+					foreach (var fraction in androidXAnimationFractions)
+					{
+						keyboard.Step(animation, fraction, (int)(openKeyboardHeight * androidXOpeningCurve.GetInterpolation(fraction)));
+						await WaitForFramesAsync(popupView, 3);
+						positions.Add(GetBottomOnScreen(movingView));
+					}
+
+					keyboard.End(animation);
+					await AssertComesToRestAtAsync(() => GetBottomOnScreen(movingView), openPosition, "With the keyboard open the popup's bottom");
+
+					return positions;
+				}
+
+				void AssertRoseInSmallSteps(List<int> positions, string opening)
+				{
+					var largestStep = (restingBottom - openPosition) * largestStepShare;
+					Assert.True(
+						positions.Zip(positions.Skip(1), static (previous, next) => previous - next).All(step => step >= -positionTolerance && step <= largestStep),
+						$"Opening {opening}, the popup should go up from {restingBottom} px to {openPosition} px in steps of at most {largestStep:F0} px, the positions were {string.Join(", ", positions)}.");
+				}
 			}
 			finally
 			{
