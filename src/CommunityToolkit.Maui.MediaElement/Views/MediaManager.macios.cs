@@ -21,23 +21,23 @@ public partial class MediaManager : IDisposable
 	// (a seek, Stop()) and when playback starts or stops, so SeekTo and Stop don't update the Position themselves.
 	static readonly CMTime positionUpdateInterval = CMTime.FromSeconds(0.2, 1000);
 
-	// AVAudioSession is shared by the whole app, so only the last manager that activated it may deactivate it: deactivating it earlier would
-	// let the app that it interrupted resume while another MediaElement still uses the session
-	static int managersHoldingTheAudioSession;
-
 	Metadata? metaData;
 	StreamAssetResourceLoader? streamResourceLoader;
 	CancellationTokenSource? playerItemCancellationTokenSource;
 
 	PlayerViewControllerDelegate? playerViewControllerDelegate;
 	float? previousSpeed;
-	bool isHoldingTheAudioSession;
 
 	bool hasMediaOpened;
 	bool hasMediaFailed;
 
 	// Opened media without a video track shows its artwork as the poster, so a change of the artwork replaces the poster
 	bool showsArtworkPoster;
+
+	// Null without a player: Dispose releases the session only when there is a player, so one taken without a player would be held for good
+	AudioSessionParticipant? audioSessionParticipant;
+
+	NSObject? audioRouteChangeObserver;
 
 	// Only the player that added the observer can remove it (any other throws, which ends the app), so the token is kept with its player
 	(AVPlayer Player, NSObject Token)? periodicTimeObserver;
@@ -151,24 +151,15 @@ public partial class MediaManager : IDisposable
 #else
 		PlayerViewController.UpdatesNowPlayingInfoCenter = true;
 #endif
-		var avSession = AVAudioSession.SharedInstance();
-		avSession.SetCategory(AVAudioSessionCategory.Playback);
-		var activationError = avSession.SetActive(true);
-		if (activationError is not null)
-		{
-			// The session wasn't activated, so this manager interrupted no app and mustn't count as holding the session
-			Logger.LogWarning("{LogMessage}: {Error}", "Failed to activate the audio session", activationError.LocalizedDescription);
-		}
-		else if (!isHoldingTheAudioSession)
-		{
-			isHoldingTheAudioSession = true;
-			Interlocked.Increment(ref managersHoldingTheAudioSession);
-		}
+		var audioSessionNeed = GetAudioSessionNeed();
+		audioSessionParticipant ??= new(audioSessionNeed);
+		SharedAudioSession.Join(audioSessionParticipant, audioSessionNeed, Logger);
 
 		AddPlayerObservers(ValueObserverOptions);
 		RateObserver = AVPlayer.Notifications.ObserveRateDidChange(RateChanged);
 		AddPlayedToEndObserver();
 		AddErrorObservers();
+		audioRouteChangeObserver = AVAudioSession.Notifications.ObserveRouteChange(OnAudioRouteChanged);
 
 		return (Player, PlayerViewController);
 	}
@@ -180,6 +171,11 @@ public partial class MediaManager : IDisposable
 	{
 		Dispose(true);
 		GC.SuppressFinalize(this);
+	}
+
+	protected virtual partial void PlatformUpdateAudioInterruptionMode()
+	{
+		UpdateAudioSessionNeed(isModeChange: true);
 	}
 
 	protected virtual partial void PlatformPlay()
@@ -479,11 +475,14 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// A change to or from 0 is always applied, however small: at a Volume of 0 the player must be silent, in every mode
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01)
+		if (volumeDiff > 0.01 || MediaElement.Volume is 0.0 || Player.Volume is 0f)
 		{
 			Player.Volume = (float)MediaElement.Volume;
 		}
+
+		UpdateAudioSessionNeed(isModeChange: false);
 	}
 
 
@@ -506,6 +505,8 @@ public partial class MediaManager : IDisposable
 		}
 
 		Player.Muted = MediaElement.ShouldMute;
+
+		UpdateAudioSessionNeed(isModeChange: false);
 	}
 
 	protected virtual partial void PlatformUpdateShouldLoopPlayback()
@@ -533,13 +534,19 @@ public partial class MediaManager : IDisposable
 				// disable the idle timer so screen turns off when media is not playing
 				UIApplication.SharedApplication.IdleTimerDisabled = false;
 
-				ReleaseTheAudioSession();
+				if (audioSessionParticipant is AudioSessionParticipant participant)
+				{
+					SharedAudioSession.Leave(participant, Logger);
+					audioSessionParticipant = null;
+				}
 
 				DestroyErrorObservers();
 				DestroyPlayedToEndObserver();
 
 				RateObserver?.Dispose();
 				RateObserver = null;
+				audioRouteChangeObserver?.Dispose();
+				audioRouteChangeObserver = null;
 
 				DestroyPlayerItemStatusObserver();
 
@@ -622,6 +629,36 @@ public partial class MediaManager : IDisposable
 		// Default to MPEG-4 (MP4) - covers most cases
 		// Using UTI format for iOS/macOS
 		return "public.mpeg-4";
+	}
+
+	AudioSessionNeed GetAudioSessionNeed() => MediaElement.AudioInterruptionMode switch
+	{
+		Core.AudioInterruptionMode.MixWithOthers => AudioSessionNeed.MixingPlayback,
+		Core.AudioInterruptionMode.InterruptWhenAudible when !IsAudible => AudioSessionNeed.Ambient,
+		_ => AudioSessionNeed.ExclusivePlayback,
+	};
+
+	void UpdateAudioSessionNeed(bool isModeChange)
+	{
+		if (audioSessionParticipant is AudioSessionParticipant participant)
+		{
+			SharedAudioSession.UpdateNeed(participant, GetAudioSessionNeed(), isModeChange, Logger);
+		}
+	}
+
+	void UpdateAudioSessionPlayback()
+	{
+		if (Player is null || audioSessionParticipant is not AudioSessionParticipant participant)
+		{
+			return;
+		}
+
+		// A player that buffers starts by itself, so it counts as playing; one whose media failed can keep waiting, and never will
+		var isPlaying = Player.TimeControlStatus is not AVPlayerTimeControlStatus.Paused && !hasMediaFailed;
+
+		// A looping player reports Paused while it restarts, but keeps its rate: giving the session back then would switch the category twice per loop
+		var hasStopped = !isPlaying && (Player.Rate is 0 || hasMediaFailed);
+		SharedAudioSession.UpdateIsPlaying(participant, isPlaying, hasStopped, Logger);
 	}
 
 	static TimeSpan ConvertTime(CMTime cmTime) => TimeSpan.FromSeconds(double.IsNaN(cmTime.Seconds) ? 0 : cmTime.Seconds);
@@ -829,32 +866,12 @@ public partial class MediaManager : IDisposable
 		TimeControlStatusObserver = null;
 	}
 
-	void ReleaseTheAudioSession()
-	{
-		if (!isHoldingTheAudioSession)
-		{
-			return;
-		}
-
-		isHoldingTheAudioSession = false;
-		if (Interlocked.Decrement(ref managersHoldingTheAudioSession) > 0)
-		{
-			return;
-		}
-
-		// The session interrupted other apps' audio when it was activated (CreatePlatformView): NotifyOthersOnDeactivation lets an app
-		// that paused for it, such as a music app, resume
-		var deactivationError = AVAudioSession.SharedInstance().SetActive(false, AVAudioSessionSetActiveOptions.NotifyOthersOnDeactivation);
-		if (deactivationError is not null)
-		{
-			Logger.LogWarning("{LogMessage}: {Error}", "Failed to deactivate the audio session", deactivationError.LocalizedDescription);
-		}
-	}
-
 	void ReleasePreviousPlayer()
 	{
 		RateObserver?.Dispose();
 		RateObserver = null;
+		audioRouteChangeObserver?.Dispose();
+		audioRouteChangeObserver = null;
 		RemovePlayerObservers();
 
 		// Its remote command handlers target the player that is released below
@@ -978,8 +995,9 @@ public partial class MediaManager : IDisposable
 			return;
 		}
 
+		// Like PlatformUpdateVolume, a change to or from 0 is always copied, however small: a Volume of 0 means a silent player, in every mode
 		var volumeDiff = Math.Abs(Player.Volume - MediaElement.Volume);
-		if (volumeDiff > 0.01)
+		if (volumeDiff > 0.01 || (Player.Volume is 0f) != (MediaElement.Volume is 0.0))
 		{
 			MediaElement.Volume = Player.Volume;
 		}
@@ -1161,6 +1179,7 @@ public partial class MediaManager : IDisposable
 	void ReportMediaFailure(string message, Exception? exception = null)
 	{
 		hasMediaFailed = true;
+		UpdateAudioSessionPlayback();
 
 		// Only media that opens gets a size: a failed source must not keep the size of the previous media
 		MediaElement.MediaWidth = MediaElement.MediaHeight = 0;
@@ -1198,6 +1217,9 @@ public partial class MediaManager : IDisposable
 
 	void TimeControlStatusChanged(NSObservedChange obj)
 	{
+		// Before the early return, or a player that pauses because its item failed would still decide the audio session
+		UpdateAudioSessionPlayback();
+
 		if (Player is null || Player.Status is AVPlayerStatus.Unknown
 						   || Player.CurrentItem?.Error is not null)
 		{
@@ -1307,12 +1329,49 @@ public partial class MediaManager : IDisposable
 		metaData?.PublishPlaybackRate(MediaElement.Speed);
 	}
 
+	// AVPlayer pauses by itself on a disconnect, but since iOS 17 the system interrupts only Now Playing sessions, so mixed audio could play on
+	void OnAudioRouteChanged(object? sender, AVAudioSessionRouteChangeEventArgs args)
+	{
+		if (args.Reason is not AVAudioSessionRouteChangeReason.OldDeviceUnavailable)
+		{
+			return;
+		}
+
+		// The system posts this notification on a secondary thread
+		if (Dispatcher.IsDispatchRequired)
+		{
+			Dispatcher.Dispatch(PauseAudibleMediaAfterDisconnect);
+			return;
+		}
+
+		PauseAudibleMediaAfterDisconnect();
+	}
+
+	void PauseAudibleMediaAfterDisconnect()
+	{
+		// Pausing a paused player still reports its state, which would turn a stopped MediaElement into a paused one
+		if (Player is null
+			|| Player.TimeControlStatus is AVPlayerTimeControlStatus.Paused
+			|| !IsAudible)
+		{
+			return;
+		}
+
+		Pause();
+	}
+
 	void PlayAtSpeed()
 	{
 		// A player without media that is told to play waits for media, which would be reported as Buffering although there is no Source
 		if (Player is null || PlayerItem is null)
 		{
 			return;
+		}
+
+		// AVPlayer can activate the audio session, with the category that is there, before its observer reports the start
+		if (audioSessionParticipant is AudioSessionParticipant participant && !hasMediaFailed)
+		{
+			SharedAudioSession.UpdateIsPlaying(participant, isPlaying: true, hasStopped: false, Logger);
 		}
 
 		// AVPlayer.Play() starts playback at its default rate (1 unless PlatformUpdateSpeed set it), setting the rate starts playback at the requested Speed
@@ -1324,6 +1383,9 @@ public partial class MediaManager : IDisposable
 		{
 			Player.Rate = (float)MediaElement.Speed;
 		}
+
+		// The player can refuse the start
+		UpdateAudioSessionPlayback();
 	}
 
 	void OnFullScreenStateChanged(object? sender, FullScreenStateChangedEventArgs e)

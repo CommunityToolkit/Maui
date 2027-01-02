@@ -167,6 +167,16 @@ class AppleMediaElementHandler : MediaElementHandler
 	}
 }
 
+// An app's own handler that sets its category once the toolkit has created the player: nothing may replace it while the handler connects
+sealed class AppleOwnCategoryMediaElementHandler : AppleMediaElementHandler
+{
+	protected override void ConnectHandler(MauiMediaElement platformView)
+	{
+		base.ConnectHandler(platformView);
+		AVAudioSession.SharedInstance().SetCategory(AVAudioSessionCategory.SoloAmbient, 0);
+	}
+}
+
 /// <summary>
 /// The handler factory only uses the parameterless constructor, so a test passes the mappers through the static properties. The tests that
 /// use it run one at a time (DisableParallelization) and reset them.

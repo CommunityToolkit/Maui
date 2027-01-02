@@ -9,6 +9,7 @@ public static partial class DrawingViewService
 	/// <param name="token"><see cref="CancellationToken"/></param>
 	/// <returns>Image stream, or <see cref="Stream.Null"/> when there is nothing to draw (no points, or an image below one pixel).</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	public static ValueTask<Stream> GetImageStream(ImagePointOptions options, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(options);
@@ -23,6 +24,7 @@ public static partial class DrawingViewService
 	/// <param name="token"><see cref="CancellationToken"/></param>
 	/// <returns>Image stream, or <see cref="Stream.Null"/> when there is nothing to draw (no lines, or no line with points).</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown on Windows when the image would be larger than 2 GB (4 bytes for each pixel).</exception>
 	public static ValueTask<Stream> GetImageStream(ImageLineOptions options, CancellationToken token = default)
 	{
 		ArgumentNullException.ThrowIfNull(options);
@@ -63,7 +65,7 @@ public abstract class ImageOptions(Size desiredSize, Paint? background, Size? ca
 		? canvasSize
 		: throw new ArgumentException($"The width and height of the canvas size cannot be NaN or positive infinity, but the canvas size is {canvasSize}.", nameof(canvasSize));
 
-	// The resize factor is Math.Min(desired width / width, desired height / height) (GetMaximumBitmap, GetMaximumUIImage, GetMaximumCanvasRenderTarget).
+	// The resize factor is Math.Min(desired width / width, desired height / height) (GetMaximumBitmap, GetMaximumUIImage, GetImageSize).
 	// A NaN side, or two sides of positive infinity, make it NaN or infinite, and the platform image APIs then throw (Android) or abort the process
 	// (iOS, Mac Catalyst). One infinite side fits the image to the other side, and a negative side, -Infinity included, gives the minimum image of one pixel.
 	static bool IsValidDesiredSize(Size desiredSize) =>
@@ -71,7 +73,7 @@ public abstract class ImageOptions(Size desiredSize, Paint? background, Size? ca
 		&& !double.IsNaN(desiredSize.Height)
 		&& !(double.IsPositiveInfinity(desiredSize.Width) && double.IsPositiveInfinity(desiredSize.Height));
 
-	// The canvas size is the size of the image that is drawn before the resize (GetBitmap, GetUIImage, GetCanvasRenderTarget), so a NaN side or a side
+	// The canvas size is the size of the image that is drawn before the resize (GetBitmap, GetUIImage, TryGetDrawingArea), so a NaN side or a side
 	// of positive infinity reaches the platform image APIs, which then throw (Android) or abort the process (iOS, Mac Catalyst). A canvas with a side
 	// below one pixel, -Infinity included, gives Stream.Null.
 	static bool IsValidCanvasSize(Size canvasSize) =>

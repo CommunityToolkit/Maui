@@ -2,6 +2,7 @@ using System.Reflection;
 using AVFoundation;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Core.Views;
+using CommunityToolkit.Maui.Media.Services;
 using CommunityToolkit.Maui.Views;
 using CoreMedia;
 using Foundation;
@@ -165,6 +166,29 @@ public abstract class AppleMediaElementTestBase : MediaElementHandlerTestBase
 			});
 		}
 	}
+
+	// A MediaElement that an earlier test left undisposed would still hold the session, and disposing the last one of this test wouldn't release it
+	internal static void AssertNoManagerHoldsTheAudioSession() =>
+		Assert.True(SharedAudioSession.HolderCount is 0, $"{SharedAudioSession.HolderCount} MediaElements that earlier tests didn't dispose still hold the audio session.");
+
+	// The manager's observers are registered on the real player and read the manager's Player when they run.
+	internal static void Poke(AppleMediaManager manager, AVPlayer realPlayer, AVPlayer playerSeenByTheManager, string key)
+	{
+		manager.NativePlayer = playerSeenByTheManager;
+		try
+		{
+			realPlayer.WillChangeValue(key);
+			realPlayer.DidChangeValue(key);
+		}
+		finally
+		{
+			manager.NativePlayer = realPlayer;
+		}
+	}
+
+	// Runs the manager's own observer of the player's timeControlStatus, without loading media and waiting for it
+	internal static void ReportTimeControlStatus(AppleMediaManager manager, AVPlayerTimeControlStatus status) =>
+		Poke(manager, manager.NativePlayer!, new AppleFakeAVPlayer { StatusOverride = AVPlayerStatus.ReadyToPlay, TimeControlStatusOverride = status }, "timeControlStatus");
 
 	protected static MediaElement CreateMediaElement() => new() { WidthRequest = 200, HeightRequest = 100 };
 

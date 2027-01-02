@@ -10,9 +10,13 @@
     <ContentPage.Content>
         <ScrollView>
             <VerticalStackLayout Spacing="12">
+                <Label Text="These pages show what MediaElement can do. Choose one to try it." TextColor="{StaticResource NormalLabelTextColor}" />
+
                 <Button Text="MediaElement" Clicked="HandleMediaElementButtonClicked" />
 
                 <Button Text="MediaElement from Stream" Clicked="HandleMediaElementFromStreamButtonClicked" />
+
+                <Button Text="MediaElement Audio Interruption" Clicked="HandleMediaElementAudioInterruptionButtonClicked" />
 
                 <Button Text="MediaElement in a Multi-Window Application" Clicked="HandleMediaElementMultipleWindowsButtonClicked" />
 

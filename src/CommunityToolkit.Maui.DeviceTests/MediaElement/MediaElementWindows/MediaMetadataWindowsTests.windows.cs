@@ -109,7 +109,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 	}
 
 	// RandomAccessStreamReference.CreateFromUri accepts http, https, ms-appx and ms-appdata only, and the Android MediaElement takes a file path as
-	// the artwork. SetMetadata runs inside the async void MediaOpened handler, where an exception ends the app.
+	// the artwork. An exception of SetMetadata would end the update of the metadata.
 	[Theory]
 	[InlineData(@"C:\Users\Public\Pictures\cover.png")]
 	[InlineData("file:///C:/Users/Public/Pictures/cover.png")]
@@ -219,42 +219,156 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Same(metadata, WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
 
+	// BitmapImage is a XAML object, so only the queued update can create it
 	[Fact]
-	public async Task UpdateMetadataThatMustBeDispatchedQueuesThePosterUpdate()
-	{
-		SetupWindowsBuilder();
-		await RequireMediaPlayerAsync();
-
-		await using var server = WinMediaAssets.StartArtworkServer();
-
-		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri, dispatchRequired: true);
-
-		await UpdateMetadataAsync(fixture);
-
-		Assert.Equal(1, fixture.Dispatcher!.DispatchCount);
-		await InvokeOnMainThreadAsync(() =>
-		{
-			var poster = Assert.IsType<BitmapImage>(fixture.Element!.PosterSource);
-			Assert.Equal(ArtworkUri(server).AbsoluteUri, poster.UriSource.AbsoluteUri, ignoreCase: true);
-		});
-	}
-
-	[Fact]
-	public async Task UpdateMetadataFromABackgroundThreadDispatchesThePosterUpdate()
+	public async Task MediaOpenedOnAWorkerThreadQueuesOneUpdateThatSetsThePoster()
 	{
 		// Arrange
 		SetupWindowsBuilder();
 		await RequireMediaPlayerAsync();
 		await using var server = WinMediaAssets.StartArtworkServer();
-		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri);
+		var fixture = await CreateManagerAsync(view => view.MetadataArtworkUrl = ArtworkUri(server).AbsoluteUri, recordDispatches: true);
+		var element = fixture.Element ?? throw new InvalidOperationException("The manager created no platform view.");
+		var dispatcher = fixture.Dispatcher ?? throw new InvalidOperationException("The fixture records no dispatches.");
+		var dispatchesBefore = dispatcher.DispatchCount;
+		var playerEventsBefore = dispatcher.PlayerEventDispatchCount;
 
 		// Act
-		// BitmapImage is a XAML object, so only the dispatched arm can create it.
-		await Task.Run(async () => await WinMediaReflection.UpdateMetadataOfTheOpenedSource(fixture.Manager));
+		await Task.Run(() => WinMediaReflection.Invoke(fixture.Manager, "OnMediaElementMediaOpened", fixture.Player, null));
 
 		// Assert
-		await WaitUntilOnUiAsync(() => fixture.Element!.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set from the background-thread UpdateMetadataOfTheOpenedSource.");
-		await InvokeOnMainThreadAsync(() => Assert.Equal(ArtworkUri(server).AbsoluteUri, ((BitmapImage)fixture.Element!.PosterSource).UriSource.AbsoluteUri, ignoreCase: true));
+		await WaitUntilOnUiAsync(() => element.PosterSource is BitmapImage { UriSource: not null }, "The poster was never set for the opened media.");
+		await InvokeOnMainThreadAsync(() => Assert.Equal(ArtworkUri(server).AbsoluteUri, ((BitmapImage)element.PosterSource).UriSource.AbsoluteUri, ignoreCase: true));
+		Assert.Equal(playerEventsBefore + 1, dispatcher.PlayerEventDispatchCount);
+		Assert.Equal(dispatchesBefore, dispatcher.DispatchCount);
+	}
+
+	// The dispatcher reports a worker thread, as for the native MediaOpened, and hands the queued work to the test. The title that is set before the
+	// queue runs is published only when the manager reads the MediaElement in that queued work: on the UI thread, where the app changes it.
+	[Fact]
+	public async Task MetadataOfOpenedMediaIsReadOnTheUiThread()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireDisplayUpdaterAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			view.MetadataTitle = "set before the media opened";
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+
+			// Act
+			view.MetadataTitle = title;
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.Equal(title, player.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title);
+			Assert.DoesNotContain(loggerFactory.Entries, static entry => entry.Level >= LogLevel.Warning);
+		});
+	}
+
+	[Fact]
+	public async Task QueuedMetadataUpdateThatRunsAfterANewerSourceStartedPublishesNothing()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireDisplayUpdaterAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			view.MetadataTitle = title;
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+			var queuedUpdates = dispatcher.TakeQueued();
+			var newerSourceUpdateTask = manager.UpdateSource();
+
+			// Act
+			foreach (var runQueuedUpdate in queuedUpdates)
+			{
+				runQueuedUpdate();
+			}
+
+			// Assert
+			Assert.DoesNotContain(loggerFactory.Entries, static entry => entry.Level >= LogLevel.Warning);
+			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
+			Assert.NotEqual(MediaPlaybackType.Music, player.SystemMediaTransportControls.DisplayUpdater.Type);
+
+			RunQueued(dispatcher);
+			await newerSourceUpdateTask;
+		});
+	}
+
+	// A playlist app can skip to its next media in a MediaOpened handler. The metadata of the media that it leaves must not appear for the next one.
+	[Fact]
+	public async Task MediaOpenedHandlerThatStartsANewerSourceKeepsTheMetadataFromBeingPublished()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireDisplayUpdaterAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(async () =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			view.MetadataTitle = title;
+			Task? newerSourceUpdateTask = null;
+			view.MediaOpened += (_, _) => newerSourceUpdateTask = manager.UpdateSource().AsTask();
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+
+			// Act
+			RunQueued(dispatcher);
+
+			// Assert
+			Assert.DoesNotContain(loggerFactory.Entries, static entry => entry.Level >= LogLevel.Warning);
+			Assert.Null(WinMediaReflection.GetField<object?>(manager, "metadata"));
+			Assert.NotEqual(MediaPlaybackType.Music, player.SystemMediaTransportControls.DisplayUpdater.Type);
+
+			RunQueued(dispatcher);
+			await (newerSourceUpdateTask ?? throw new InvalidOperationException("MediaOpened was not raised."));
+		});
+	}
+
+	// As on Android, iOS and Mac Catalyst, the exception of the app's handler neither ends the app nor leaves the metadata out
+	[Fact]
+	public async Task ExceptionOfAMediaOpenedHandlerIsLoggedAndTheMetadataIsPublished()
+	{
+		// Arrange
+		var loggerFactory = new WinMediaLoggerFactory();
+		SetupWindowsBuilder(loggerFactory);
+		await RequireDisplayUpdaterAsync();
+		var dispatcher = new WinMediaCapturingDispatcher(isDispatchRequired: true);
+
+		await InvokeOnMainThreadAsync(() =>
+		{
+			var (view, manager, _) = CreateManagerWithDispatcher(dispatcher);
+			var player = manager.PlayerElement?.MediaPlayer ?? throw new InvalidOperationException("The manager created no player.");
+			view.MetadataTitle = title;
+			var failures = RecordFailures(view);
+			var handlerException = new InvalidOperationException("The MediaOpened handler failed.");
+			EventHandler throwHandlerException = (_, _) => throw handlerException;
+			view.MediaOpened += throwHandlerException;
+			WinMediaReflection.Invoke(manager, "OnMediaElementMediaOpened", player, null);
+
+			// Act
+			var exception = Record.Exception(() => RunQueued(dispatcher));
+
+			// Assert
+			Assert.Null(exception);
+			var error = Assert.Single(loggerFactory.Entries, static entry => entry.Level is LogLevel.Error);
+			Assert.Same(handlerException, error.Exception);
+			Assert.Empty(failures);
+			Assert.Equal(title, player.SystemMediaTransportControls.DisplayUpdater.MusicProperties.Title);
+			GC.KeepAlive(throwHandlerException);
+		});
 	}
 
 	[Fact]
@@ -290,9 +404,9 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		Assert.Null(WinMediaReflection.GetField<object?>(fixture.Manager, "metadata"));
 	}
 
-	// The native MediaOpened arrives on a worker thread, so its handler can still be running when the MediaElement's handler disconnects and
-	// disposes the manager, and reach UpdateMetadataOfTheOpenedSource after Dispose released the Metadata helper. A new helper would subscribe to the system media
-	// controls of the disposed player again, and they would keep the MediaElement reachable.
+	// A MediaOpened handler can navigate away, which disconnects the MediaElement's handler and disposes the manager before
+	// UpdateMetadataOfTheOpenedSource runs. A new Metadata helper would subscribe to the system media controls of the disposed player again, and they
+	// would keep the MediaElement reachable.
 	[Fact]
 	public async Task UpdateMetadataAfterDisposeCreatesNoNewMetadataHelper()
 	{
@@ -394,7 +508,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await AssertPosterIsTheDecodedArtworkAsync(fixture);
 	}
 
-	// UpdateMetadataOfTheOpenedSource runs inside the async void MediaOpened handler, where an exception ends the app.
+	// Artwork that cannot be loaded must not end the update of the metadata.
 	[Theory]
 	[InlineData("a missing file")]
 	[InlineData("a missing resource")]
@@ -1221,9 +1335,9 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
 
 		// Assert
-		// OnMediaElementMediaOpened awaits UpdateMetadataOfTheOpenedSource after raising MediaOpened.
-		await WaitUntilAsync(() => WinMediaReflection.GetField<object?>(fixture.Manager, "metadata") is not null, "MediaOpened never created the Metadata helper.");
-		Assert.Equal(MediaPlaybackType.Music, fixture.Player!.SystemMediaTransportControls.DisplayUpdater.Type);
+		// The manager publishes the metadata after MediaOpened
+		var controls = fixture.Player?.SystemMediaTransportControls ?? throw new InvalidOperationException("The manager created no player.");
+		await WaitUntilAsync(() => controls.DisplayUpdater.Type is MediaPlaybackType.Music, "MediaOpened never published the metadata.");
 	}
 
 	// What users get: a playing MediaElement with metadata, in the configuration the toolkit leaves its player in (nothing reconfigured here).
@@ -1307,7 +1421,7 @@ public class MediaMetadataWindowsTests : WinMediaTestBase
 		await OpenAsync(fixture.View, MediaSource.FromFile(WinMediaAssets.VideoPath), fixture.Manager);
 
 		// Assert
-		// SetMetadata runs on the thread that raised MediaOpened, and sets the display type after the state of the controls.
+		// The manager publishes the metadata after MediaOpened, and SetMetadata sets the display type after the state of the controls.
 		var controls = fixture.Player!.SystemMediaTransportControls;
 		await WaitUntilAsync(() => controls.DisplayUpdater.Type is MediaPlaybackType.Music, "MediaOpened never published the metadata.");
 		Assert.Equal(hasMetadata, controls.IsEnabled);
