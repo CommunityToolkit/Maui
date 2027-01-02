@@ -56,7 +56,10 @@ public sealed class PopupHostActivity : AppCompatActivity
 	protected override void OnCreate(Bundle? savedInstanceState)
 	{
 		var runnerContext = MauiProgramDefaults.DefaultContext;
-		TestActivity.UseMaterial3ThemeWhenEnabled(this);
+		if (TestActivity.Material3ThemeWhenEnabled is int material3Theme)
+		{
+			SetTheme(material3Theme);
+		}
 
 		// No saved fragments: a popup belongs to the test that showed it
 		base.OnCreate(null);
